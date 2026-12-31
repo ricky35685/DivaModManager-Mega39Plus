@@ -14,12 +14,24 @@ namespace DivaModManager
         internal static string DownloadCommand(string directory) =>
             $"\"{Path.Combine(directory, "DivaModManager.exe")}\" -download \"%1\"";
 
+        internal static bool CanRegister(string directory, string processPath) =>
+            String.Equals(Path.Combine(directory, "DivaModManager.exe"), processPath, StringComparison.OrdinalIgnoreCase) &&
+            File.Exists(processPath);
+
         public static bool InstallGBHandler()
         {
             LastError = null;
             try
             {
-                var command = DownloadCommand(Global.assemblyLocation);
+                // Only the running manager can take ownership of the protocol.
+                // A resource host or a temporary profile must never redirect it.
+                var directory = AppContext.BaseDirectory;
+                if (!CanRegister(directory, Environment.ProcessPath))
+                {
+                    LastError = "未找到正在运行的 DivaModManager.exe，已保留原有的一键安装关联。";
+                    return false;
+                }
+                var command = DownloadCommand(directory);
                 using var protocol = Registry.CurrentUser.CreateSubKey(ProtocolKey)
                     ?? throw new IOException("不能写入当前用户的下载协议。");
                 using var open = protocol.CreateSubKey(CommandKey)

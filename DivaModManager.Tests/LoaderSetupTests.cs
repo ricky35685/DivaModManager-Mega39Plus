@@ -99,6 +99,19 @@ public sealed class LoaderSetupTests
     }
 
     [Fact]
+    public void OnlyTheRunningManagerCanRegisterItsOwnExistingExecutable()
+    {
+        using var temp = new PackWorkspace();
+        var manager = Path.Combine(temp.Root, "DivaModManager.exe");
+        Assert.False(RegistryConfig.CanRegister(temp.Root, manager));
+        File.WriteAllText(manager, "test fixture");
+        Assert.False(RegistryConfig.CanRegister(temp.Root, null!));
+        Assert.False(RegistryConfig.CanRegister(temp.Root, Environment.ProcessPath!));
+        Assert.False(RegistryConfig.CanRegister(temp.Mods, manager));
+        Assert.True(RegistryConfig.CanRegister(temp.Root, manager));
+    }
+
+    [Fact]
     public void FirstInstallWritesOnlyKnownFilesAfterValidation()
     {
         using var temp = new PackWorkspace();

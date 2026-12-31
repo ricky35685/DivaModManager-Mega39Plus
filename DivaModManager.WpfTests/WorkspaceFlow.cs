@@ -17,8 +17,7 @@ namespace DivaModManager.WpfTests;
 public sealed class WorkspaceFlow
 {
     private string stage = "creating the dispatcher";
-    // One real WPF application, without invoking App.OnStartup (registry, protocol
-    // handling, and user settings). All dialogs and file operations use a fixture.
+
     [Fact]
     public async Task ManageModsAndBrowseBothCatalogsOffline()
     {
@@ -27,8 +26,12 @@ public sealed class WorkspaceFlow
         {
             try
             {
-                var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                // WPF posts Startup from the Application constructor, even without Run().
+                var app = new App(startManager: false) { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 app.InitializeComponent();
+                var frame = new DispatcherFrame();
+                var completed = false;
+                app.Exit += (_, _) => frame.Continue = false;
                 app.DispatcherUnhandledException += (_, e) =>
                 {
                     e.Handled = true;
@@ -37,15 +40,21 @@ public sealed class WorkspaceFlow
                 };
                 _ = app.Dispatcher.InvokeAsync(async () =>
                 {
-                    try { await ExerciseAsync(app); }
+                    try
+                    {
+                        Assert.Empty(app.Windows.OfType<Window>());
+                        await ExerciseAsync(app);
+                        completed = true;
+                    }
                     catch (Exception error) { result.TrySetException(error); }
                     finally
                     {
+                        stage = "shutting down the fixture application";
                         app.Shutdown();
-                        app.Dispatcher.BeginInvokeShutdown(DispatcherPriority.Background);
                     }
                 });
-                Dispatcher.Run();
+                Dispatcher.PushFrame(frame);
+                Assert.True(completed, "The dispatcher stopped before the test finished.");
                 result.TrySetResult();
             }
             catch (Exception error) { result.TrySetException(error); }
@@ -128,6 +137,8 @@ public sealed class WorkspaceFlow
             stage = "opening the local library";
             window.Show();
             await UntilAsync(() => window.Navigation.IsEnabled, "startup");
+            Assert.Same(window, Assert.Single(app.Windows.OfType<Window>()));
+            Assert.Equal(ShutdownMode.OnExplicitShutdown, app.ShutdownMode);
             Assert.Equal("zh-CN", CultureInfo.CurrentUICulture.Name);
             Assert.Equal(0, catalog.Requests);
             Assert.Contains(window.ModSearch.ContextMenu.Items.OfType<MenuItem>(), m => Equals(m.Header, "全选"));
@@ -222,9 +233,11 @@ public sealed class WorkspaceFlow
             Assert.Empty(unexpected);
             timer.Stop();
             window.Close();
+            Assert.Empty(app.Windows.OfType<Window>());
         }
         finally
         {
+            stage = "removing temporary files";
             root.Delete(recursive: true);
         }
     }

@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -11,10 +12,14 @@ namespace DivaModManager
 {
     public partial class App : Application
     {
+        private readonly bool startManager;
         private ManagerActivation activation;
 
-        public App()
+        public App() : this(startManager: Assembly.GetEntryAssembly() == typeof(App).Assembly) { }
+
+        internal App(bool startManager)
         {
+            this.startManager = startManager;
             // Localize WPF controls while leaving data formats and file parsing alone.
             CultureInfo.CurrentUICulture = CultureInfo.DefaultThreadCurrentUICulture =
                 CultureInfo.GetCultureInfo("zh-CN");
@@ -48,6 +53,11 @@ namespace DivaModManager
 
         protected override async void OnStartup(StartupEventArgs e)
         {
+            // WPF queues Startup when Application is constructed, even when a
+            // host only loads our resources and pumps its own dispatcher.
+            if (!startManager)
+                return;
+
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
             if (e.Args.Length == 1 && e.Args[0] == "--verify-install")
             {
@@ -121,7 +131,8 @@ namespace DivaModManager
                 var shell = new MainWindow(verifyOnly: true);
                 shell.ApplyTemplate();
                 ZipExtractor.VerifyNativeLibrary();
-                Shutdown(logo.PixelWidth > 0 ? 0 : 1);
+                var canRegister = RegistryConfig.CanRegister(AppContext.BaseDirectory, Environment.ProcessPath);
+                Shutdown(logo.PixelWidth > 0 && canRegister ? 0 : 1);
             }
             catch (Exception error)
             {
