@@ -8,7 +8,7 @@ using System.Text.RegularExpressions;
 
 namespace DivaModManager.SongPacks
 {
-    // GameBanana Mod IDs are stable across title, author and version changes.
+    // A release is identified by its source and post number, not by its mutable title.
     internal sealed record SongPackRelease
     {
         internal const int GameId = 16522;
@@ -25,14 +25,28 @@ namespace DivaModManager.SongPacks
         public string Changes { get; init; }
         public PackRevision Previous { get; init; }
         public PackSource[] Sources { get; init; } = Array.Empty<PackSource>();
+        public int LinkedGameBananaId { get; init; }
+        public bool DivaChanged { get; init; }
 
-        [JsonIgnore] public string Page => $"https://gamebanana.com/mods/{Id}";
-        [JsonIgnore] public bool HasUpdate => Updated > Published;
+        [JsonIgnore] public int MirrorId { get; init; }
+        [JsonIgnore] public string OriginalStamp { get; init; }
+        [JsonIgnore] public bool MirrorIsNewer { get; init; }
+        [JsonIgnore] public string CombinedStamp { get; init; }
+        [JsonIgnore] public bool? BananaUpdated { get; init; }
+        [JsonIgnore] public long MirrorDivaTime { get; init; }
+        [JsonIgnore] public long DivaTime => MirrorId != 0 ? MirrorDivaTime : Id < 0 ? Updated : 0;
+        [JsonIgnore] public string Page => PackPage.Url(Id);
+        [JsonIgnore] public bool HasDiva => Id < 0 || MirrorId < 0;
+        internal bool MatchesId(int key) => key != 0 && (Id == key || MirrorId == key);
+        internal bool MatchesStamp(string stamp) => stamp != null &&
+            (stamp == Stamp || !MirrorIsNewer && stamp == OriginalStamp);
+        [JsonIgnore] public bool HasUpdate => DivaChanged || (BananaUpdated ?? (Published > 0 && Updated > Published));
         [JsonIgnore] public string VersionLabel => String.IsNullOrWhiteSpace(Version) ? FormatDate(Updated) : Version;
 
         // Sorting, edits to descriptions and live download counters don't constitute a new release.
-        [JsonIgnore] public string Stamp => String.Join("\n", new[] { Updated.ToString(CultureInfo.InvariantCulture), Version }
-            .Concat(Sources.Select(s => s.Url).Distinct(StringComparer.Ordinal).OrderBy(s => s, StringComparer.Ordinal)));
+        [JsonIgnore] public string Stamp => CombinedStamp ?? String.Join("\n", new[] { Updated.ToString(CultureInfo.InvariantCulture), Version }
+            .Concat(Sources.Select(s => s.IsDiva && s.OnSite ? $"{s.Url}|{s.FileName}|{s.Size}" : s.Url)
+                .Distinct(StringComparer.Ordinal).OrderBy(s => s, StringComparer.Ordinal)));
 
         internal static string FormatDate(long seconds) =>
             seconds > 0 && seconds <= 253402300799
@@ -62,9 +76,14 @@ namespace DivaModManager.SongPacks
         }
     }
 
-    internal sealed record PackSource(string Label, string Url, bool OnSite = false)
+    internal sealed record PackSource(string Label, string Url, bool OnSite = false, string FileName = null, long? Size = null)
     {
         private static readonly TimeSpan Timeout = TimeSpan.FromMilliseconds(300);
+        // The first preview cached GB file sizes as localized, rounded text only.
+        // A few hundred bytes often means a "download from Drive" note inside a ZIP.
+        private static readonly Regex OldSmallSize = new(
+            @"^(?:[0-9]+(?:[,.][0-9]+)? Bytes|(?:[0-3](?:[,.][0-9]+)?|4[,.][01]) KB)$",
+            RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, Timeout);
         private static readonly Regex Links = new Regex(
             @"https?://[^\s<>""'\x60，。！？、【】（）]+",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
@@ -73,9 +92,18 @@ namespace DivaModManager.SongPacks
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
 
         [JsonIgnore] public string Host => TryParse(Url, out var url) ? url.IdnHost : String.Empty;
-        [JsonIgnore] public bool IsDrive => Host == "drive.google.com" || Host == "drive.usercontent.google.com";
-        [JsonIgnore] public string Provider => IsDrive ? "Google Drive" : OnSite ? "GameBanana" : Host;
+        [JsonIgnore] public bool IsDrive => Host is "drive.google.com" or "drive.usercontent.google.com" ||
+            Host == "docs.google.com" && DriveLink.Parse(Url) != null;
+        [JsonIgnore] public bool IsDiva => Host is "divamodarchive.com" or "www.divamodarchive.com";
+        [JsonIgnore] public long SourceUpdated { get; init; }
+        [JsonIgnore] public string SourceVersion { get; init; }
+        internal bool OlderThan(SongPackRelease release) => SourceUpdated > 0 && SourceUpdated < release.Updated &&
+            SongPackRelease.FormatDate(SourceUpdated) != SongPackRelease.FormatDate(release.Updated);
+        [JsonIgnore] public string Provider => IsDrive ? "Google Drive" : IsDiva ? "Diva 云盘" : OnSite ? "GameBanana" : Host;
         [JsonIgnore] public string DisplayLabel => String.IsNullOrWhiteSpace(Label) ? Provider : Label;
+        [JsonIgnore] public bool IsSmallFile => OnSite && !IsDiva && (Size is < 4096 ||
+            Size == null && (DisplayLabel.StartsWith("小文件", StringComparison.Ordinal) ||
+                DisplayLabel.Split("  ·  ", 3) is { Length: >= 2 } fields && OldSmallSize.IsMatch(fields[1])));
 
         internal static bool IsWebUrl(Uri url) =>
             url is { IsAbsoluteUri: true } && (url.Scheme == Uri.UriSchemeHttps || url.Scheme == Uri.UriSchemeHttp) &&

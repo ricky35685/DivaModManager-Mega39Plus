@@ -20,12 +20,12 @@
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button x:Name="FullButton" Click="Full_Click" Margin="0,0,8,0" Content="同步完整目录"
-                            ToolTip="从 GameBanana 补齐较早的发布页，方便按名称关联已有曲包。首次同步可能需要几分钟。"/>
+                            ToolTip="从 GameBanana 和 Diva 云盘补齐较早的发布页，方便关联已有曲包。首次同步可能需要几分钟。"/>
                     <Button x:Name="RefreshButton" Click="Refresh_Click" Style="{StaticResource Primary}" MinWidth="92" Content="刷新动态"/>
                 </StackPanel>
                 <fa5:ImageAwesome Icon="Solid_Music" Width="22" Height="22" Foreground="{StaticResource Accent}" Margin="2,0,13,0"/>
                 <TextBlock Text="曲包动态" FontSize="21" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                <TextBlock Text="GameBanana  /  Custom Songs" Foreground="{StaticResource Muted}" Margin="16,0,0,0"
+                <TextBlock Text="GameBanana  /  Diva 云盘" Foreground="{StaticResource Muted}" Margin="16,0,0,0"
                            VerticalAlignment="Center" FontSize="13"/>
             </DockPanel>
         </Border>
@@ -39,7 +39,7 @@
             <Border Background="#161B1F" BorderThickness="0,0,1,0" BorderBrush="{StaticResource Rule}">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Bottom" Margin="14,0,14,16">
-                        <Button x:Name="AddPageButton" Click="AddPage_Click" Content="＋ 添加发布页" ToolTip="粘贴 GameBanana 链接或编号并关注"/>
+                        <Button x:Name="AddPageButton" Click="AddPage_Click" Content="＋ 添加发布页" ToolTip="粘贴 GameBanana 或 Diva 云盘链接并关注"/>
                     </StackPanel>
                     <ListBox x:Name="Navigation" Margin="0,14,0,0" SelectionChanged="Navigation_Changed" AutomationProperties.Name="曲包分类">
                         <ListBox.ItemContainerStyle>
@@ -79,7 +79,7 @@
                 <Border Grid.Row="1" Padding="17,4,17,14" BorderThickness="0,0,0,1" BorderBrush="{StaticResource Rule}">
                     <Grid>
                         <TextBox x:Name="Search" Height="35" TextChanged="Search_Changed" KeyDown="Search_KeyDown"
-                                 Padding="11,6,32,6" AutomationProperties.Name="搜索曲包名称、作者、目录或 GameBanana 编号"/>
+                                 Padding="11,6,32,6" AutomationProperties.Name="搜索曲包名称、作者、目录或发布页编号"/>
                         <TextBlock x:Name="SearchHint" IsHitTestVisible="False" VerticalAlignment="Center" Margin="12,0,0,0"
                                    Foreground="#87979F" Text="搜索名称、作者、目录或编号"/>
                         <Button x:Name="ClearButton" Style="{StaticResource Link}" HorizontalAlignment="Right" Margin="2"
@@ -136,6 +136,8 @@
                         <DockPanel>
                             <Button x:Name="PageButton" Content="发布页 ↗" DockPanel.Dock="Right" Margin="8,0,0,0"
                                     Style="{StaticResource Link}" VerticalAlignment="Top" Click="Page_Click"/>
+                            <Button x:Name="MirrorButton" DockPanel.Dock="Right" Visibility="Collapsed"
+                                    Style="{StaticResource Link}" VerticalAlignment="Top" Click="Page_Click"/>
                             <TextBlock Text="{Binding Title}" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap"
                                        MaxHeight="84" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/>
                         </DockPanel>
@@ -185,16 +187,26 @@
                             <ItemsControl x:Name="Sources">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Button HorizontalContentAlignment="Stretch" Padding="11,8" Margin="0,0,0,6"
-                                                Background="#263035" BorderBrush="#37454A" Click="Source_Click" ToolTip="{Binding Url}">
-                                            <DockPanel>
-                                                <TextBlock DockPanel.Dock="Right" Text="↗" FontSize="15" Margin="9,0,1,0" VerticalAlignment="Center"
-                                                           Foreground="{StaticResource Muted}"/>
-                                                <TextBlock DockPanel.Dock="Left" Margin="0,0,12,0" MaxWidth="145" TextTrimming="CharacterEllipsis"
-                                                           VerticalAlignment="Center" Foreground="{StaticResource Accent}" Text="{Binding Provider}"/>
-                                                <TextBlock Text="{Binding DisplayLabel}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
-                                            </DockPanel>
-                                        </Button>
+                                        <Grid Margin="0,0,0,6">
+                                            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <Button HorizontalContentAlignment="Stretch" Padding="10,7"
+                                                    Background="#263035" BorderBrush="#37454A" Click="Source_Click"
+                                                    ToolTip="{Binding BrowserTip}" AutomationProperties.Name="{Binding BrowserTip}">
+                                                <DockPanel>
+                                                    <TextBlock DockPanel.Dock="Right" Text="↗" FontSize="14" Margin="8,0,0,0"
+                                                               VerticalAlignment="Center" Foreground="{StaticResource Muted}"/>
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Provider}" Foreground="{StaticResource Accent}" FontSize="12"
+                                                                   TextTrimming="CharacterEllipsis"/>
+                                                        <TextBlock Text="{Binding Label}" Visibility="{Binding LabelVisibility}"
+                                                                   FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </Button>
+                                            <Button Grid.Column="1" Margin="7,0,0,0" MinWidth="108" Style="{StaticResource Primary}"
+                                                    Content="{Binding Action}" Visibility="{Binding DownloadVisibility}"
+                                                    ToolTip="{Binding DownloadTip}" Click="Download_Click"/>
+                                        </Grid>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
@@ -215,25 +227,31 @@
                 <Border Grid.Row="1" x:Name="ImportPanel" Background="#1A2125" BorderBrush="{StaticResource Rule}" BorderThickness="0,1,0,0"
                         Padding="20,12">
                     <DockPanel>
-                        <Button x:Name="ImportButton" DockPanel.Dock="Right" Style="{StaticResource Primary}" MinWidth="107"
+                        <Button x:Name="ImportButton" DockPanel.Dock="Right" MinWidth="107"
                                 Click="Import_Click" Margin="12,0,0,0" VerticalAlignment="Center" Padding="12,9"/>
                         <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="下载后，将完整包拖到此窗口" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                            <TextBlock Text="ZIP、7z、RAR 或已解压的曲包目录" Style="{StaticResource Note}" Margin="0,3,0,0"/>
+                            <TextBlock x:Name="ImportHint" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                            <TextBlock Text="也可拖入 ZIP、7z、RAR 或曲包目录" Style="{StaticResource Note}" Margin="0,3,0,0"/>
                         </StackPanel>
                     </DockPanel>
                 </Border>
             </Grid>
         </Grid>
         <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="{StaticResource Rule}" Background="#151A1D" Padding="17,8">
-            <DockPanel>
-                <TextBlock x:Name="LastSync" DockPanel.Dock="Right" Foreground="{StaticResource Muted}" FontSize="12"
-                           VerticalAlignment="Center" Margin="12,0,0,0"/>
-                <ProgressBar x:Name="Activity" DockPanel.Dock="Left" Margin="0,0,12,0" IsIndeterminate="True"
-                             Foreground="{StaticResource Accent}" Height="4" Width="68" Visibility="Collapsed"/>
-                <TextBlock x:Name="StatusText" VerticalAlignment="Center" Foreground="{StaticResource Muted}" FontSize="12"
-                           TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
-            </DockPanel>
+            <StackPanel>
+                <DockPanel x:Name="TransferPanel" Visibility="Collapsed" Margin="0,2,0,6">
+                    <TextBlock x:Name="TransferStats" DockPanel.Dock="Right" Foreground="{StaticResource Accent}" Margin="14,0,0,0"/>
+                    <TextBlock x:Name="TransferName" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+                </DockPanel>
+                <DockPanel>
+                    <TextBlock x:Name="LastSync" DockPanel.Dock="Right" Foreground="{StaticResource Muted}" FontSize="12"
+                               VerticalAlignment="Center" Margin="12,0,0,0"/>
+                    <ProgressBar x:Name="Activity" DockPanel.Dock="Left" Margin="0,0,12,0" IsIndeterminate="True"
+                                 Maximum="100" Foreground="{StaticResource Accent}" Height="5" Width="68" Visibility="Collapsed"/>
+                    <TextBlock x:Name="StatusText" VerticalAlignment="Center" Foreground="{StaticResource Muted}" FontSize="12"
+                               TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                </DockPanel>
+            </StackPanel>
         </Border>
     </Grid>
 </Window>

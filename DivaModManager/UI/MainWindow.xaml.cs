@@ -146,29 +146,13 @@ namespace DivaModManager
             DescriptionWindow.Document = defaultFlow;
             SetDefaultPreview();
 
-            GameBox.IsEnabled = false;
-            ModGrid.IsEnabled = false;
-            ConfigButton.IsEnabled = false;
-            LaunchButton.IsEnabled = false;
-            OpenModsButton.IsEnabled = false;
-            UpdateButton.IsEnabled = false;
-            LauncherOptionsBox.IsEnabled = false;
-            LoadoutBox.IsEnabled = false;
-            EditLoadoutsButton.IsEnabled = false;
-            App.Current.Dispatcher.Invoke(async () =>
+            // Self-update is opt-in, even for release builds with an update repository.
+            if (AutoUpdater.IsConfigured)
             {
-                Global.logger.WriteLine("Checking for mod updates...", LoggerType.Info);
-                await ModUpdater.CheckForUpdates(Global.config.Configs[Global.config.CurrentGame].ModsFolder, this);
-                Global.logger.WriteLine("Checking for Diva Mod Manager update...", LoggerType.Info);
-                if (await AutoUpdater.CheckForDMMUpdate(new CancellationTokenSource()))
-                    Close();
-                // Check for DML update only if its already setup
-                if (!String.IsNullOrEmpty(Global.config.Configs[Global.config.CurrentGame].ModLoaderVersion))
-                {
-                    Global.logger.WriteLine("Checking for DivaModLoader update...", LoggerType.Info);
-                    await Setup.CheckForDMLUpdate(new CancellationTokenSource());
-                }
-            });
+                var checkManager = new MenuItem { Header = "手动检查管理器版本" };
+                checkManager.Click += CheckManager_Click;
+                UpdateButton.ContextMenu = new ContextMenu { Items = { checkManager } };
+            }
         }
         private async void WindowLoaded(object sender, RoutedEventArgs e)
         {
@@ -177,6 +161,7 @@ namespace DivaModManager
             LauncherOptionsBox.IsEnabled = true;
             LauncherOptionsBox.ItemsSource = LauncherOptions;
             LauncherOptionsBox.SelectedIndex = Global.config.Configs[Global.config.CurrentGame].LauncherOptionIndex;
+            RefreshPackBadge();
         }
         private void OnModified(object sender, FileSystemEventArgs e)
         {
@@ -1069,6 +1054,13 @@ namespace DivaModManager
             var cmw = new CreateModWindow();
             cmw.Show();
         }
+        private async void CheckManager_Click(object sender, RoutedEventArgs e)
+        {
+            using var cancellation = new CancellationTokenSource();
+            if (await AutoUpdater.CheckForDMMUpdate(cancellation))
+                Close();
+        }
+
         private void Update_Click(object sender, RoutedEventArgs e)
         {
             GameBox.IsEnabled = false;
@@ -1084,11 +1076,12 @@ namespace DivaModManager
             {
                 Global.logger.WriteLine("Checking for mod updates...", LoggerType.Info);
                 await ModUpdater.CheckForUpdates(Global.config.Configs[Global.config.CurrentGame].ModsFolder, this);
-                Global.logger.WriteLine("Checking for Diva Mod Manager update...", LoggerType.Info);
-                if (await AutoUpdater.CheckForDMMUpdate(new CancellationTokenSource()))
-                    Close();
-                Global.logger.WriteLine("Checking for DivaModLoader update...", LoggerType.Info);
-                await Setup.CheckForDMLUpdate(new CancellationTokenSource());
+                if (!String.IsNullOrWhiteSpace(Global.config.Configs[Global.config.CurrentGame].ModLoaderVersion))
+                {
+                    Global.logger.WriteLine("Checking for DivaModLoader update...", LoggerType.Info);
+                    using var cancellation = new CancellationTokenSource();
+                    await Setup.CheckForDMLUpdate(cancellation);
+                }
             });
         }
         private Paragraph ConvertToFlowParagraph(string text)
@@ -1519,6 +1512,11 @@ namespace DivaModManager
         {
             Button button = sender as Button;
             var item = button.DataContext as DivaModArchivePost;
+            if (item.IsSongPack)
+            {
+                ShowSongPacks(-item.ID);
+                return;
+            }
             new ModDownloader().DMABrowserDownload(Global.games[GameBox.SelectedIndex], item);
         }
         private void AltDownload_Click(object sender, RoutedEventArgs e)
@@ -1613,7 +1611,7 @@ namespace DivaModManager
             Button button = sender as Button;
             var item = button.DataContext as GameBananaRecord;
             TrackPackButton.Visibility = item.IsSongPack ? Visibility.Visible : Visibility.Collapsed;
-            if (item.Compatible)
+            if (item.Compatible && !item.IsSongPack)
                 DownloadButton.Visibility = Visibility.Visible;
             else
                 DownloadButton.Visibility = Visibility.Collapsed;
@@ -2005,6 +2003,7 @@ namespace DivaModManager
         }
         private void DMABrowserRefresh(object sender, RoutedEventArgs e)
         {
+            DMARefreshFilter();
         }
         private void BrowserRefresh(object sender, RoutedEventArgs e)
         {
@@ -2132,6 +2131,8 @@ namespace DivaModManager
             if (DMAFeedGenerator.error)
             {
                 DMALoadingBar.Visibility = Visibility.Collapsed;
+                DMASortBox.IsEnabled = DMAFilterBox.IsEnabled = DMASearchBar.IsEnabled = true;
+                DMASearchButton.IsEnabled = DMAClearCacheButton.IsEnabled = DMAPerPageBox.IsEnabled = true;
                 DMAErrorPanel.Visibility = Visibility.Visible;
                 DMABrowserRefreshButton.Visibility = Visibility.Visible;
                 if (DMAFeedGenerator.exception.Message.Contains("JSON tokens"))
@@ -2574,23 +2575,7 @@ namespace DivaModManager
                 LauncherOptionsBox.ItemsSource = LauncherOptions;
                 LauncherOptionsBox.SelectedIndex = Global.config.Configs[Global.config.CurrentGame].LauncherOptionIndex;
 
-                GameBox.IsEnabled = false;
-                ModGrid.IsEnabled = false;
-                ConfigButton.IsEnabled = false;
-                LaunchButton.IsEnabled = false;
-                OpenModsButton.IsEnabled = false;
-                UpdateButton.IsEnabled = false;
-                LauncherOptionsBox.IsEnabled = false;
-                LoadoutBox.IsEnabled = false;
-                EditLoadoutsButton.IsEnabled = false;
-                await App.Current.Dispatcher.Invoke(async () =>
-                {
-                    Global.logger.WriteLine("Checking for mod updates...", LoggerType.Info);
-                    await ModUpdater.CheckForUpdates(Global.config.Configs[Global.config.CurrentGame].ModsFolder, this);
-                    Global.logger.WriteLine("Checking for Diva Mod Manager update...", LoggerType.Info);
-                    if (await AutoUpdater.CheckForDMMUpdate(new CancellationTokenSource()))
-                        Close();
-                });
+                RefreshPackBadge();
                 handle = false;
             }
         }

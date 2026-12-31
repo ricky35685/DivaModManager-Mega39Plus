@@ -13,9 +13,43 @@ using Tomlyn.Model;
 namespace DivaModManager.SongPacks
 {
     internal sealed record PackInspection(string Name, string Author, string ConfigVersion,
-        string Folder, int Total, int Added, int Removed, string BackupPath, bool HasPlugin);
+        string Folder, int Total, int Added, int Removed, string BackupPath, bool HasPlugin, int PageId = 0,
+        bool HasDeclaredName = true)
+    {
+        // The user already chose "download and install". Only ask again if we
+        // cannot safely identify this exact release, or the change needs review.
+        internal string ReviewReason(SongPackRow row, PackSource source = null)
+        {
+            if (HasPlugin || Removed > 0)
+                return "安装前请核对以下变更。";
+            if (DriveLink.LooksPartial(Name))
+                return "包名疑似补丁，请确认这是可独立安装的完整包。";
+            if (source?.OlderThan(row.Release) == true)
+                return "另一站点的更新日期更晚。请确认这个文件对应哪个版本。";
+            // DMA generally publishes a dated file rather than an explicit version.
+            var datedPost = source is { IsDiva: true, OnSite: true } && row.Release.HasDiva &&
+                String.IsNullOrWhiteSpace(row.Release.Version);
+            if (!datedPost && !LocalSongPack.SameVersion(ConfigVersion, row.Release.Version))
+                return "包内版本与作者发布的版本不一致或缺失，请核对实际版本。";
+            if (row.Preference.Pending is PendingPack pending && !row.Release.MatchesStamp(pending.Revision.Stamp))
+                return "你之前还下载过其他版本，请核对本次记录。";
+            if (row.Installed && (!row.UpdateAvailable || SongPackRow.CompareVersions(row.Local?.Version, ConfigVersion) > 0))
+                return "可能会重装或降级现有曲包，请核对版本。";
+            if (!row.MatchesPage(PageId) && (!HasDeclaredName || !SameName(Name, row.Local?.Name ?? row.Title)))
+                return "包内名称与所选曲包不同，请核对安装目标。";
+            return null;
+        }
 
-    // The UI confirms a specific revision after validation. Null cancels before any change to Mods.
+        private static bool SameName(string left, string right)
+        {
+            static string Normalize(string text) => new string((text ?? "").Where(Char.IsLetterOrDigit).ToArray());
+            var a = Normalize(left);
+            var b = Normalize(right);
+            return a.Length > 0 && a.Equals(b, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    // Resolve the revision after validation. Null cancels before any change to Mods.
     internal sealed record PackImportRequest(SongPackRelease Release, LocalSongPack Target,
         Func<PackInspection, PackRevision> Confirm);
 }
@@ -27,7 +61,7 @@ namespace DivaModManager
         internal Task<SongEditResult> ImportTrackedPackAsync(
             string source, string modsFolder, PackImportRequest request, CancellationToken token = default)
         {
-            if (request?.Release == null || request.Release.Id <= 0 || request.Confirm == null)
+            if (request?.Release == null || !PackPage.IsRemote(request.Release.Id) || request.Confirm == null)
                 throw new ArgumentException("请先选择要安装的曲包。", nameof(request));
             return RunLockedAsync(() => ImportSongPackage(source, modsFolder, token, request), token);
         }
@@ -44,7 +78,7 @@ namespace DivaModManager
             ValidateDirectoryChain(modsFolder, path);
             ValidatePathUnderRoot(path, Path.Combine(path, "config.toml"));
             ValidatePathUnderRoot(path, Path.Combine(path, "mod.json"));
-            if (LocalSongPack.Read(path) != target || target.PageId > 0 && target.PageId != request.Release.Id)
+            if (LocalSongPack.Read(path) != target || target.PageId != 0 && !request.Release.MatchesId(target.PageId))
                 throw new InvalidDataException("本地曲包已变化，或属于另一个发布页。请刷新后重新核对。");
             return path;
         }
@@ -60,11 +94,12 @@ namespace DivaModManager
             var newIds = newSongs.Select(song => song.PvId).ToHashSet();
             if (replacing && !oldIds.Overlaps(newIds))
                 throw new InvalidDataException("新旧曲包没有共同的 PV ID。为避免覆盖其他曲包，请核对发布页及完整包。");
-            if (LocalSongPack.Scan(modsFolder, token).Any(pack => pack.PageId == release.Id &&
+            if (LocalSongPack.Scan(modsFolder, token).Any(pack => release.MatchesId(pack.PageId) &&
                 !pack.Folder.Equals(request.Target?.Folder, StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidDataException("发现同一发布页的其他本地目录，请刷新并核对，避免重复安装。");
-            if (LocalSongPack.Read(staging) is { PageId: > 0 } incoming && incoming.PageId != release.Id)
-                throw new InvalidDataException("压缩包内的 GameBanana 发布页与选中的曲包不同。");
+            var incoming = LocalSongPack.Read(staging);
+            if (incoming is { PageId: not 0 } && !release.MatchesId(incoming.PageId))
+                throw new InvalidDataException("压缩包内的发布页与选中的曲包不同。");
 
             var folder = Path.GetFileName(destination);
             var configPath = Path.Combine(staging, "config.toml");
@@ -87,10 +122,14 @@ namespace DivaModManager
                 backup = Path.Combine(backupFolder, folder);
             }
 
-            var inspection = new PackInspection(LocalSongPack.Value(config, "name") ?? folder,
+            var name = LocalSongPack.Value(config, "name");
+            var inspection = new PackInspection(name ?? folder,
                 LocalSongPack.Value(config, "author"), LocalSongPack.Value(config, "version"), folder,
                 newIds.Count, newIds.Except(oldIds).Count(), oldIds.Except(newIds).Count(), backup,
-                config.ContainsKey("dll") || Directory.EnumerateFiles(staging, "*.dll", SearchOption.AllDirectories).Any());
+                config.Keys.Any(key => key.Equals("dll", StringComparison.OrdinalIgnoreCase)) ||
+                Directory.EnumerateFiles(staging, "*", SearchOption.AllDirectories).Any(path =>
+                    Path.GetExtension(path).ToLowerInvariant() is ".dll" or ".asi" or ".exe" or ".bat" or ".cmd" or ".ps1" or ".vbs" or ".lnk"),
+                incoming?.PageId ?? 0, name != null);
             token.ThrowIfCancellationRequested();
             var revision = request.Confirm(inspection);
             if (revision == null)
@@ -150,11 +189,14 @@ namespace DivaModManager
                     // Invalid metadata stays intact in the backup.
                 }
             }
-            metadata.Remove("id"); // DMA post IDs are unrelated to GameBanana Mod IDs.
+            if (release.Id < 0)
+                metadata["id"] = -release.Id;
+            else
+                metadata.Remove("id");
             metadata.Remove("skippedupdate");
             metadata["homepage"] = release.Page;
             metadata["submitter"] = release.Author;
-            metadata["cat"] = "Custom Song";
+            metadata["cat"] = release.Id < 0 ? "Song" : "Custom Song";
             metadata["description"] = release.Description;
             metadata["lastupdate"] = revision.Updated > 0
                 ? DateTimeOffset.FromUnixTimeSeconds(revision.Updated).UtcDateTime : null;

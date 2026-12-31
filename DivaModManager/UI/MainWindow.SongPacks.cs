@@ -39,19 +39,36 @@ namespace DivaModManager
 
         private void PackSession_Changed() => UpdatePackBadge(packSession);
 
-        // The regular mod updater retains its old behavior until the user opens the song pack window.
+        private void RefreshPackBadge()
+        {
+            var path = Global.config.Configs[Global.config.CurrentGame].ModsFolder;
+            if (!IsLoaded || !Directory.Exists(path))
+                return;
+            try
+            {
+                var session = GetPackSession(path, false);
+                if (session != null)
+                    _ = CheckPackFeedAsync(session, scan: true);
+            }
+            catch (Exception ex)
+            {
+                Global.logger.WriteLine($"读取曲包记录失败。{UserErrorMessage.From(ex)}", LoggerType.Warning);
+            }
+        }
+
+        // The manual updater skips items already managed by the song pack window.
         internal async Task<HashSet<int>> BeginPackCheckAsync(string path)
         {
             try
             {
-                var session = GetPackSession(path, false);
+                var session = GetPackSession(path, true);
                 if (session != null)
                 {
                     await session.ScanAsync(CancellationToken.None);
                     UpdatePackBadge(session);
                     _ = CheckPackFeedAsync(session);
-                    return session.Rows.Where(row => row.Id > 0 && (row.Installed || row.Preference.Ignored))
-                        .Select(row => row.Id).ToHashSet();
+                    return session.Rows.Where(row => row.Id != 0 && (row.Installed || row.Preference.Ignored))
+                        .SelectMany(row => new[] { row.Id, row.Release?.MirrorId ?? 0 }).Where(PackPage.IsRemote).ToHashSet();
                 }
             }
             catch (Exception ex)
@@ -61,11 +78,11 @@ namespace DivaModManager
             return new HashSet<int>();
         }
 
-        private async Task CheckPackFeedAsync(SongPackSession session)
+        private async Task CheckPackFeedAsync(SongPackSession session, bool scan = false)
         {
             try
             {
-                await session.RefreshAsync(scan: false);
+                await session.RefreshAsync(scan: scan);
                 if (session != packSession)
                     return;
                 UpdatePackBadge(session);

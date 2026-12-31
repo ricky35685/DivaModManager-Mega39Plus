@@ -28,7 +28,11 @@ namespace DivaModManager
         [JsonPropertyName("post_type")]
         public string PostType { get; set; }
         [JsonIgnore]
-        public Uri Link => new Uri($"https://divamodarchive.com/posts/{ID}");
+        public Uri Link => new Uri($"https://divamodarchive.com/post/{ID}");
+        [JsonIgnore]
+        public bool IsSongPack => ID > 0 && PostType == "Song";
+        [JsonIgnore]
+        public string DownloadAction => IsSongPack ? "曲包动态" : "Download";
         [JsonPropertyName("like_count")]
         public int Likes { get; set; }
         [JsonPropertyName("download_count")]

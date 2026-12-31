@@ -11,16 +11,18 @@ namespace DivaModManager.SongPacks
     internal sealed class SongPackSession
     {
         private readonly SongPackClient client;
+        private readonly DivaPackClient diva;
         private readonly SongPackStore store;
         private IReadOnlyList<LocalSongPack> locals = Array.Empty<LocalSongPack>();
         private Task refresh;
         private CancellationTokenSource refreshCancellation;
 
-        internal SongPackSession(string modsFolder, SongPackStore store, SongPackClient client = null)
+        internal SongPackSession(string modsFolder, SongPackStore store, SongPackClient client = null, DivaPackClient diva = null)
         {
             ModsFolder = modsFolder;
             this.store = store;
             this.client = client ?? new SongPackClient();
+            this.diva = diva ?? new DivaPackClient();
             Preferences = store.ReadPreferences();
             Catalog = store.ReadCatalog();
             Rebuild();
@@ -60,7 +62,7 @@ namespace DivaModManager.SongPacks
 
         internal void Link(int id, LocalSongPack local)
         {
-            if (id <= 0 || !Catalog.Releases.ContainsKey(id) ||
+            if (!PackPage.IsRemote(id) || !Catalog.Releases.ContainsKey(id) ||
                 (local != null && (local.PageId != 0 || !Rows.Any(r => r.Id == 0 && r.Local == local))))
                 throw new InvalidOperationException("该目录已经关联发布页，请先核对。");
             if (local != null && Rows.Any(r => r.Id == id && r.Installed))
@@ -68,7 +70,7 @@ namespace DivaModManager.SongPacks
             Change(id, preference => preference with
             {
                 LinkedFolder = local?.Folder, Seen = true,
-                ObservedAt = local == null ? null : PackRevision.From(Catalog.Releases[id])
+                ObservedAt = local == null ? null : PackRevision.From(Rows.First(row => row.Id == id).Release)
             });
         }
 
@@ -120,12 +122,17 @@ namespace DivaModManager.SongPacks
                         ProgressChanged?.Invoke();
                     }
                 });
-                var result = await client.SyncAsync(SongPackLibrary.TrackedIds(Rows), Catalog.Releases,
-                    since, full, progress, token);
-                var next = Catalog.Merge(result, started);
+                var tracked = SongPackLibrary.TrackedIds(Rows).ToArray();
+                var bananaTask = client.SyncAsync(tracked, Catalog.Releases, since, full, progress, token);
+                var divaTask = diva.SyncAsync(Catalog, tracked, progress, token);
+                await Task.WhenAll(bananaTask, divaTask);
+                var bananaResult = await bananaTask;
+                var divaResult = await divaTask;
+                var next = Catalog.Merge(bananaResult, started).MergeDiva(divaResult, started);
                 await Task.Run(() => store.Save(next), token);
                 Catalog = next;
-                Warning = result.Error;
+                Warning = String.Join(" ", new[] { bananaResult.Error, divaResult.Error }
+                    .Where(error => !String.IsNullOrWhiteSpace(error)));
                 Rebuild(trackLocal: true);
             }
             finally
@@ -139,11 +146,11 @@ namespace DivaModManager.SongPacks
         {
             if (Refreshing)
                 await refresh.WaitAsync(token);
-            var release = await client.LookupAsync(id, token);
+            var release = id < 0 ? await diva.LookupAsync(id, token) : await client.LookupAsync(id, token);
             if (release == null)
-                throw new InvalidDataException("未找到公开的 MEGA39+ Custom Songs 曲包，请核对 GameBanana 地址或编号。");
-            var next = Catalog.Merge(new PackSyncResult(new[] { release }, Array.Empty<int>(), null, false),
-                DateTimeOffset.UtcNow);
+                throw new InvalidDataException("未找到公开的 MEGA39+ 曲包，请核对 GameBanana 或 Diva 云盘地址。");
+            var result = new PackSyncResult(new[] { release }, Array.Empty<int>(), null, false);
+            var next = id < 0 ? Catalog.MergeDiva(result, DateTimeOffset.UtcNow) : Catalog.Merge(result, DateTimeOffset.UtcNow);
             await Task.Run(() => store.Save(next), token);
             Catalog = next;
             Rebuild();

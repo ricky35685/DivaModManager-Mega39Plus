@@ -107,6 +107,8 @@ namespace DivaModManager
             return false;
         }
 
+        internal static bool IsConfigured => TryGetUpdateRepository(out _, out _);
+
         private static bool TryGetUpdateRepository(out string owner, out string repository)
         {
             var metadata = Assembly.GetExecutingAssembly()

@@ -61,7 +61,7 @@ namespace DivaModManager.SongPacks
         internal PackPreferences Change(IEnumerable<int> ids, Func<PackPreference, PackPreference> update)
         {
             var next = new Dictionary<int, PackPreference>(Items);
-            foreach (var id in ids.Where(id => id > 0).Distinct())
+            foreach (var id in ids.Where(PackPage.IsRemote).Distinct())
                 next[id] = update(Get(id));
             return this with { Items = next };
         }
@@ -70,6 +70,8 @@ namespace DivaModManager.SongPacks
     internal sealed record PackCatalog
     {
         public DateTimeOffset? LastRefresh { get; init; }
+        public DateTimeOffset? LastDivaRefresh { get; init; }
+        public int LastDivaId { get; init; }
         public Dictionary<int, SongPackRelease> Releases { get; init; } = new();
         public int[] Unavailable { get; init; } = Array.Empty<int>();
 
@@ -82,6 +84,33 @@ namespace DivaModManager.SongPacks
             {
                 Releases = items,
                 LastRefresh = result.DiscoveryComplete ? started : LastRefresh,
+                Unavailable = Unavailable.Union(result.Missing).Except(result.Releases.Select(item => item.Id)).ToArray()
+            };
+        }
+
+        internal PackCatalog MergeDiva(PackSyncResult result, DateTimeOffset started)
+        {
+            // DMA exposes modification time, not publication time. Establish a
+            // baseline from a complete listing. Never promote a bumped old ID.
+            var items = new Dictionary<int, SongPackRelease>(Releases);
+            var highest = LastDivaId;
+            foreach (var release in result.Releases.Where(release => release.Id < 0))
+            {
+                highest = Math.Max(highest, -release.Id);
+                var published = items.TryGetValue(release.Id, out var known) ? known.Published :
+                    LastDivaId > 0 && -release.Id > LastDivaId ? release.Updated : 0;
+                items[release.Id] = release with
+                {
+                    Published = published,
+                    DivaChanged = known != null && (known.DivaChanged || release.Updated > known.Updated ||
+                        release.Updated == known.Updated && release.Stamp != known.Stamp)
+                };
+            }
+            return this with
+            {
+                Releases = items,
+                LastDivaId = result.DiscoveryComplete ? highest : LastDivaId,
+                LastDivaRefresh = result.DiscoveryComplete ? started : LastDivaRefresh,
                 Unavailable = Unavailable.Union(result.Missing).Except(result.Releases.Select(item => item.Id)).ToArray()
             };
         }
@@ -111,7 +140,7 @@ namespace DivaModManager.SongPacks
             {
                 var state = JsonSerializer.Deserialize<PackPreferences>(File.ReadAllBytes(PreferencesPath));
                 if (state?.Schema != 1 || state.DiscoverFrom <= 0 || state.Items == null ||
-                    state.Items.Any(pair => pair.Key <= 0 || pair.Value?.History == null ||
+                    state.Items.Any(pair => !PackPage.IsRemote(pair.Key) || pair.Value?.History == null ||
                         pair.Value.History.Any(record => record?.Revision == null) ||
                         pair.Value.Pending is { Revision: null }))
                     throw new JsonException();
@@ -131,7 +160,7 @@ namespace DivaModManager.SongPacks
                 {
                     var catalog = JsonSerializer.Deserialize<PackCatalog>(File.ReadAllBytes(CatalogPath));
                     if (catalog?.Releases != null && catalog.Unavailable != null &&
-                        catalog.Releases.All(pair => pair.Key > 0 && pair.Value?.Id == pair.Key &&
+                        catalog.Releases.All(pair => PackPage.IsRemote(pair.Key) && pair.Value?.Id == pair.Key &&
                             !String.IsNullOrWhiteSpace(pair.Value.Title) && pair.Value.Sources != null &&
                             pair.Value.Sources.All(s => PackSource.TryParse(s?.Url, out _))))
                         return catalog;

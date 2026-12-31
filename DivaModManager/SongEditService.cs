@@ -448,7 +448,7 @@ namespace DivaModManager
                     return SongEditResult.Failed("请选择当前 Mods 目录以外的独立歌曲包。");
 
                 var fallbackName = archive
-                    ? Path.GetFileNameWithoutExtension(sourcePath)
+                    ? request?.Release.Title ?? Path.GetFileNameWithoutExtension(sourcePath)
                     : new DirectoryInfo(packageRoot).Name;
                 var desiredName = SanitizeFileName(ReadPackageName(packageRoot));
                 if (String.IsNullOrWhiteSpace(desiredName))

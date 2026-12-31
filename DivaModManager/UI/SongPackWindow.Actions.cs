@@ -77,7 +77,7 @@ namespace DivaModManager.UI
         private void Custom_Click(object sender, RoutedEventArgs e)
         {
             var dialog = new SongPackDialog(this, "保存网盘链接",
-                "粘贴此曲包的 HTTP 或 HTTPS 分享链接。只保存在本机，清空后保存可移除。", "保存", Selected.Preference.CustomUrl ?? "");
+                "粘贴 Google Drive 公开文件或文件夹链接，即可在管理器内安装。其他网页链接可用浏览器打开。仅保存在本机，清空后保存可移除。", "保存", Selected.Preference.CustomUrl ?? "");
             if (dialog.ShowDialog() != true)
                 return;
             if (dialog.Answer.Length > 0 && !PackSource.TryParse(dialog.Answer, out _))
@@ -108,14 +108,16 @@ namespace DivaModManager.UI
             }
         }
 
-        private void Page_Click(object sender, RoutedEventArgs e) => OpenWeb($"https://gamebanana.com/mods/{Selected.Id}");
+        private void Page_Click(object sender, RoutedEventArgs e) =>
+            OpenWeb(PackPage.Url(sender == MirrorButton ? Selected.Release.MirrorId : Selected.Id));
 
         private void Source_Click(object sender, RoutedEventArgs e)
         {
             var row = Selected;
-            if (sender is not Button { DataContext: PackSource source } || row?.Release == null)
+            if (sender is not Button { DataContext: SourceItem item } || row?.Release == null)
                 return;
-            if (row.Preference.Pending is PendingPack pending && pending.Revision.Stamp != row.Release.Stamp &&
+            var source = item.Source;
+            if (row.Preference.Pending is PendingPack pending && !row.Release.MatchesStamp(pending.Revision.Stamp) &&
                 MessageBox.Show(this, $"原有待导入记录是 {pending.Revision.Label}。改为跟踪当前发布的 {row.RemoteText}？",
                     "更换待导入版本", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
                 return;
@@ -152,14 +154,14 @@ namespace DivaModManager.UI
 
         private async void AddPage_Click(object sender, RoutedEventArgs e)
         {
-            var dialog = new SongPackDialog(this, "添加发布页", "粘贴 GameBanana 曲包地址或数字编号，例如 https://gamebanana.com/mods/123456 。",
+            var dialog = new SongPackDialog(this, "添加发布页", "粘贴 GameBanana 或 Diva 云盘的曲包地址。\n也可直接输入 GameBanana 编号（如 123456）或 DMA:134。",
                 "查找并关注", "");
             if (dialog.ShowDialog() == true)
             {
-                if (SongPackRelease.TryGetId(dialog.Answer, out var id))
+                if (PackPage.TryParse(dialog.Answer, out var id))
                     await LocateAsync(id, true);
                 else
-                    MessageBox.Show(this, "请填写有效的 GameBanana 模组地址或编号。", "添加发布页");
+                    MessageBox.Show(this, "请填写有效的 GameBanana 或 Diva 云盘地址或编号。", "添加发布页");
             }
         }
 
@@ -186,7 +188,9 @@ namespace DivaModManager.UI
             {
                 if (!session.Catalog.Releases.ContainsKey(id) || session.Catalog.Unavailable.Contains(id))
                     await session.LookupAsync(id, operation.Token);
-                var release = session.Catalog.Releases[id];
+                var found = session.Rows.First(row => row.MatchesPage(id));
+                var release = found.Release;
+                id = found.Id;
                 if (link != null)
                 {
                     if (!ConfirmLink(release, link))
@@ -206,7 +210,7 @@ namespace DivaModManager.UI
         }
 
         private bool ConfirmLink(SongPackRelease release, LocalSongPack local) =>
-            MessageBox.Show(this, $"将本地目录“{local.Folder}”关联到以下发布页？\n\n{release.Title}\n{release.Author}  ·  #{release.Id}\n\n" +
+            MessageBox.Show(this, $"将本地目录“{local.Folder}”关联到以下发布页？\n\n{release.Title}\n{release.Author}  ·  {PackPage.Label(release.Id)}\n\n" +
                 "仅保存跟踪关系，不会写入曲包或标记为已更新。", "核对曲包关联",
                 MessageBoxButton.OKCancel, MessageBoxImage.Question) == MessageBoxResult.OK;
 
@@ -219,12 +223,12 @@ namespace DivaModManager.UI
                 {
                     var options = session.Rows.Where(r => r.Release != null && !r.Installed && !r.Unavailable && !r.Preference.Ignored)
                         .OrderByDescending(r => SimilarName(r.Title, row.Local.Name)).ThenBy(r => r.Title)
-                        .Select(r => new PackOption(r.Title, $"{r.Author}   ·   #{r.Id}   ·   {r.RemoteText}", r.Id)).ToArray();
-                    var dialog = new SongPackDialog(this, "关联 GameBanana 发布页",
-                        $"{row.Local.Folder}\n搜索发布页名称、作者，或直接粘贴网址和编号。", "核对关联", "", options, true);
+                        .Select(r => new PackOption(r.Title, $"{r.Author}   ·   {PackPage.Label(r.Id)}   ·   {r.RemoteText}", r.Id)).ToArray();
+                    var dialog = new SongPackDialog(this, "关联曲包发布页",
+                        $"{row.Local.Folder}\n搜索名称、作者，或粘贴 GameBanana、Diva 云盘地址。", "核对关联", "", options, true);
                     if (dialog.ShowDialog() == true)
                     {
-                        var id = SongPackRelease.TryGetId(dialog.Answer, out var input) ? input : (int)dialog.Selected;
+                        var id = PackPage.TryParse(dialog.Answer, out var input) ? input : (int)dialog.Selected;
                         await LocateAsync(id, false, row.Local);
                     }
                 }
@@ -253,18 +257,29 @@ namespace DivaModManager.UI
             !String.IsNullOrWhiteSpace(b) && (a.Contains(b, StringComparison.OrdinalIgnoreCase) ||
             b.Contains(a, StringComparison.OrdinalIgnoreCase));
 
-        private PackRevision SelectRevision(SongPackRow row, PackInspection preview)
+        private PackRevision SelectRevision(SongPackRow row, PackInspection preview, string reviewReason = null,
+            PackSource downloaded = null)
         {
             var remote = row.Release;
             var pending = row.Preference.Pending?.Revision;
             var configured = preview == null ? row.Local.Version : preview.ConfigVersion;
             var choices = new List<PackOption>();
-            if (pending != null && pending.Stamp != remote.Stamp)
+            var pendingChanged = pending != null && !remote.MatchesStamp(pending.Stamp);
+            if (pendingChanged)
                 choices.Add(new PackOption(pending.Label, "上次打开下载链接时的版本，作者已再发更新。", pending));
+            if (downloaded?.OlderThan(remote) == true)
+            {
+                var date = SongPackRelease.FormatDate(downloaded.SourceUpdated);
+                choices.Add(new PackOption($"{downloaded.Provider}  ·  {date}", "按所选来源的日期记录，保留另一站的更新提醒。",
+                    new PackRevision(null, configured ?? date, downloaded.SourceUpdated)));
+            }
             choices.Add(new PackOption(remote.VersionLabel, $"作者当前发布  ·  {row.UpdatedText}", PackRevision.From(remote)));
             if (remote.Previous is PackRevision previous && previous.Updated != pending?.Updated &&
                 previous.Updated < remote.Updated)
                 choices.Add(new PackOption(previous.Label, $"上一次更新公告  ·  {SongPackRelease.FormatDate(previous.Updated)}", previous));
+            if (reviewReason != null && !String.IsNullOrWhiteSpace(configured) &&
+                !choices.Any(item => LocalSongPack.SameVersion(item.Title, configured)))
+                choices.Add(new PackOption(configured, "按包内配置记录，保留作者当前版本的提醒。", new PackRevision(null, configured, 0)));
             choices.Add(new PackOption("其他版本…", "手动填写版本号或日期，保留当前更新提醒。", "custom"));
             var prompt = preview == null
                 ? $"{row.Title}\n本地目录  {row.Local.Folder}\n请确认已手动装好的版本。此操作只修改记录。"
@@ -272,12 +287,14 @@ namespace DivaModManager.UI
                     $"目标目录  {preview.Folder}\n共 {preview.Total} 首  ·  新增 {preview.Added} 首  ·  移除 {preview.Removed} 首" +
                     (preview.BackupPath == null ? "" : $"\n\n将完整替换原目录并保留启用状态。本地改动保存在备份中。\n{preview.BackupPath}") +
                     (preview.Removed > 0 ? "\n注意：有旧歌曲将被移除，请确认拖入的是完整包。" : "") +
-                    (preview.HasPlugin ? "\n注意：此包包含 DLL 或插件配置，请核对来源。" : "");
+                    (preview.HasPlugin ? "\n注意：此包包含插件配置、可执行文件或脚本，请核对来源。" : "");
+            if (reviewReason != null)
+                prompt = reviewReason + "\n\n" + prompt;
             var matches = LocalSongPack.SameVersion(configured, remote.Version);
             prompt += $"\n\n配置版本  {configured ?? "未填写"}。请选择实际安装的版本。";
             var dialog = new SongPackDialog(this, preview == null ? "记录已装版本" : "核对完整曲包",
                 prompt, preview == null ? "确认记录" : preview.BackupPath == null ? "安装并记录" : "备份并更新",
-                options: choices, requireSelection: !matches || (pending != null && pending.Stamp != remote.Stamp) ||
+                options: choices, requireSelection: reviewReason != null || !matches || pendingChanged ||
                     preview?.Removed > 0 || preview?.HasPlugin == true);
             if (dialog.ShowDialog() != true)
                 return null;
@@ -349,6 +366,13 @@ namespace DivaModManager.UI
         {
             var row = Selected;
             StartOperation("正在解包、核对歌曲文件和 PV ID，确认前不会替换原目录…");
+            try { await InstallAsync(row, path); }
+            catch (Exception ex) { Report(ex); }
+            finally { EndOperation(); }
+        }
+
+        private async Task InstallAsync(SongPackRow row, string path, PackSource downloaded = null, string fileName = null)
+        {
             PackRevision revision = null;
             PackInspection inspection = null;
             try
@@ -358,7 +382,9 @@ namespace DivaModManager.UI
                 {
                     operation.Token.ThrowIfCancellationRequested();
                     inspection = preview;
-                    revision = SelectRevision(row, preview);
+                    var reason = downloaded == null ? null : preview.ReviewReason(row, downloaded);
+                    revision = downloaded != null && reason == null
+                        ? PackRevision.From(row.Release) : SelectRevision(row, preview, reason, downloaded);
                     return revision;
                 }));
                 var result = await new SongEditService().ImportTrackedPackAsync(path, session.ModsFolder, request, operation.Token);
@@ -369,8 +395,9 @@ namespace DivaModManager.UI
                     return;
                 }
                 ModsChanged = true;
-                var source = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
-                if (row.Preference.Pending is PendingPack opened && opened.Revision == revision)
+                var source = downloaded == null ? Path.GetFileName(Path.TrimEndingDirectorySeparator(path)) :
+                    $"{downloaded.Provider}  ·  {fileName}";
+                if (downloaded == null && row.Preference.Pending is PendingPack opened && opened.Revision == revision)
                     source += $"  ·  上次打开 {opened.Source}";
                 var entry = new InstalledPack(inspection.Folder, inspection.ConfigVersion, revision,
                     source, DateTimeOffset.UtcNow, result.BackupPath);
@@ -387,12 +414,7 @@ namespace DivaModManager.UI
                 Navigate(PackView.Installed, row.Key);
                 Status(result.Message + (result.BackupPath == null ? "" : "，旧目录已备份。可在安装记录中打开。"));
             }
-            catch (Exception ex) { Report(ex); }
-            finally
-            {
-                ImportingChanged?.Invoke(false);
-                EndOperation();
-            }
+            finally { ImportingChanged?.Invoke(false); }
         }
     }
 }

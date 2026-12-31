@@ -8,6 +8,7 @@ DivaModManager 社区版使用或随二进制发布以下第三方组件。下�
 | --- | --- | --- | --- |
 | [FontAwesome5](https://github.com/MartinTopfstedt/FontAwesome5) | 2.1.11 | MIT | WPF 图标控件 |
 | [GongSolutions.WPF.DragDrop](https://github.com/punker76/gong-wpf-dragdrop) | 3.1.1 | BSD-3-Clause | 模组列表拖放 |
+| [Html Agility Pack](https://github.com/zzzprojects/html-agility-pack) | 1.13.2 | MIT | 解析 Google Drive 公开文件夹和下载确认页 |
 | [Octokit.net](https://github.com/octokit/octokit.net) | 0.51.0 | MIT | GitHub Release API |
 | [Onova](https://github.com/Tyrrrz/Onova) | 2.6.2 | LGPL-3.0-only | 应用更新 |
 | [SevenZipExtractor](https://github.com/adoconnection/SevenZipExtractor) | 1.0.17 | MIT | 7-Zip 托管封装 |
@@ -44,3 +45,27 @@ Font Awesome 名称和图标可能还受其自身商标或图标许可约束；�
 - Microsoft、GitHub、SEGA、Crypton Future Media 和其他名称、标志及商标均属于其各自权利人。
 
 二进制分发者应把本文件、根目录 `LICENSE` 和 MikuMikuLibrary 的 `LICENSE.md` 与发布包一同提供，并保留所有原有版权和许可证声明。
+
+## Html Agility Pack
+
+The MIT License (MIT)
+
+Copyright © ZZZ Projects Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

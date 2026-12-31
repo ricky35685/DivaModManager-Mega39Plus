@@ -55,9 +55,13 @@ namespace DivaModManager.SongPacks
                     if (root.ValueKind == JsonValueKind.Object)
                     {
                         if (root.TryGetProperty("homepage", out var homepage))
-                            SongPackRelease.TryGetId(homepage.ToString(), out pageId);
+                            PackPage.TryParse(homepage.ToString(), out pageId);
                         if (root.TryGetProperty("cat", out var cat))
                             category = cat.ToString();
+                        // Older DMA imports sometimes only recorded id and cat.
+                        if (pageId == 0 && String.Equals(category, "Song", StringComparison.OrdinalIgnoreCase) &&
+                            root.TryGetProperty("id", out var post) && Int32.TryParse(post.ToString(), out var number) && number > 0)
+                            pageId = -number;
                         if (root.TryGetProperty("lastupdate", out var update) && update.ValueKind == JsonValueKind.String &&
                             update.TryGetDateTime(out var date))
                         {
@@ -85,6 +89,7 @@ namespace DivaModManager.SongPacks
             (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0;
 
         private static bool SongCategory(string category) =>
+            String.Equals(category, "Song", StringComparison.OrdinalIgnoreCase) ||
             category?.Contains("Custom Song", StringComparison.OrdinalIgnoreCase) == true ||
             category?.Contains("Additional Difficult", StringComparison.OrdinalIgnoreCase) == true;
 

@@ -4,7 +4,7 @@ using System.Linq;
 
 namespace DivaModManager.SongPacks
 {
-    internal enum PackView { New, Updates, Pending, Following, Installed, Recent, All, Ignored }
+    internal enum PackView { New, Updates, Pending, Following, Installed, Recent, Diva, All, Ignored }
 
     internal sealed class SongPackRow
     {
@@ -21,9 +21,9 @@ namespace DivaModManager.SongPacks
                 Local.Folder.Equals(receipt.Folder, StringComparison.OrdinalIgnoreCase) &&
                 String.Equals(Local.Version, receipt.ConfigVersion, StringComparison.OrdinalIgnoreCase))
                 Receipt = receipt;
-            IsNew = release != null && release.Published >= discoverFrom && !preference.Seen &&
+            IsNew = release != null && release.Published > 0 && release.Published >= discoverFrom && !preference.Seen &&
                 !Installed && !preference.Ignored && !unavailable;
-            Skipped = release != null && release.Stamp == preference.Skipped;
+            Skipped = release?.MatchesStamp(preference.Skipped) == true;
             UpdateAvailable = !unavailable && !preference.Ignored && !Skipped && HasNewRelease();
         }
 
@@ -39,10 +39,11 @@ namespace DivaModManager.SongPacks
         public bool UpdateAvailable { get; }
         public bool Skipped { get; }
         public bool Unavailable { get; }
-        public bool HasDrive => Release?.Sources.Any(source => source.IsDrive) == true;
-        public string Title => Release?.Title ?? Locals.FirstOrDefault()?.Name ?? $"GameBanana #{Id}";
+        public bool HasDrive => Release?.Sources.Any(source => source.IsDrive) == true || DriveLink.Parse(Preference.CustomUrl) != null;
+        public string Title => Release?.Title ?? Locals.FirstOrDefault()?.Name ?? PackPage.Label(Id);
+        public bool MatchesPage(int key) => key != 0 && (key == Id || Release?.MirrorId == key);
         public string Author => Release?.Author ?? Locals.FirstOrDefault()?.Author ?? "未知作者";
-        public string Key => Id > 0 ? Id.ToString() : "local:" + Local?.Folder;
+        public string Key => Id != 0 ? Id.ToString() : "local:" + Local?.Folder;
         public string VersionText => !Installed ? "未安装" : Locals.Length > 1 ? $"{Locals.Length} 个目录" :
             Receipt?.Revision.Label ?? Local?.Version ?? "未填版本";
         public string RemoteText => Release?.VersionLabel ?? "暂无记录";
@@ -50,7 +51,7 @@ namespace DivaModManager.SongPacks
             (local.Version == null ? "" : $"  ·  配置版本 {local.Version}")));
         public string PublishedText => SongPackRelease.FormatDate(Release?.Published ?? 0);
         public string UpdatedText => SongPackRelease.FormatDate(Release?.Updated ?? 0);
-        public bool NeedsReview => Installed && (Locals.Length > 1 || Id <= 0 || Receipt == null &&
+        public bool NeedsReview => Installed && (Locals.Length > 1 || Id == 0 || Receipt == null &&
             !UpdateAvailable && !LocalSongPack.SameVersion(Local?.Version, Release?.Version));
 
         public string Status =>
@@ -59,15 +60,15 @@ namespace DivaModManager.SongPacks
             Skipped ? "已跳过本次" : Locals.Length > 1 ? "多个目录" :
             UpdateAvailable ? "有更新" : NeedsReview ? "待核对" :
             Installed ? (Receipt == null ? "版本号相同" : "已安装") :
-            Following ? "已关注" : IsNew ? "新发布" : Release.HasUpdate ? "有更新公告" :
-            Preference.Seen ? "已读" : "历史发布";
+            Following ? "已关注" : IsNew ? "新发布" : Release.DivaChanged ? "云盘有变动" :
+            Release.HasUpdate ? "有更新公告" : Preference.Seen ? "已读" : Release.Published == 0 ? "已收录" : "历史发布";
 
         private bool HasNewRelease()
         {
             if (Release == null || Locals.Length > 1)
                 return false;
             if (Receipt != null)
-                return ChangedSince(Receipt.Revision);
+                return ChangedSince(Receipt.Revision, Receipt.Recorded.ToUnixTimeSeconds());
             if (Local != null)
             {
                 // lastupdate was also written by Skip and Fetch Metadata. An older date is
@@ -82,10 +83,16 @@ namespace DivaModManager.SongPacks
             return Following && ChangedSince(Preference.FollowedAt);
         }
 
-        private bool ChangedSince(PackRevision revision) =>
-            Release.Updated >= revision.Updated && Release.Stamp != revision.Stamp;
+        private bool ChangedSince(PackRevision revision, long recorded = 0)
+        {
+            if (Release.Updated < revision.Updated || Release.MatchesStamp(revision.Stamp))
+                return false;
+            // Discovering a second mirror for a previously installed revision is not an update.
+            return Release.OriginalStamp == null || Release.OriginalStamp != revision.Stamp ||
+                Release.Updated > Math.Max(recorded, revision.Updated);
+        }
 
-        private static int? CompareVersions(string local, string remote)
+        internal static int? CompareVersions(string local, string remote)
         {
             static Version Parse(string value)
             {
@@ -111,6 +118,7 @@ namespace DivaModManager.SongPacks
                 PackView.Following => Following,
                 PackView.Installed => Installed,
                 PackView.Recent => Release?.HasUpdate == true && !Unavailable,
+                PackView.Diva => (Release == null ? Id < 0 : Release.DivaTime > 0) && !Unavailable,
                 PackView.All => Release != null || Installed || Following || Preference.Pending != null,
                 _ => false
             };
@@ -124,7 +132,7 @@ namespace DivaModManager.SongPacks
             return Title.Contains(search, StringComparison.OrdinalIgnoreCase) ||
                 Author.Contains(search, StringComparison.OrdinalIgnoreCase) ||
                 LocalDetails.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-                (SongPackRelease.TryGetId(search, out var id) && Id == id);
+                (PackPage.TryParse(search, out var id) && MatchesPage(id));
         }
     }
 
@@ -134,20 +142,25 @@ namespace DivaModManager.SongPacks
             PackCatalog catalog, PackPreferences preferences, IReadOnlyList<LocalSongPack> locals)
         {
             var rows = new List<SongPackRow>();
+            var merged = PackMirrors.Combine(catalog, preferences, locals);
+            var aliases = merged.Values.Where(release => release.MirrorId != 0)
+                .ToDictionary(release => release.MirrorId, release => release.Id);
+            int Resolve(int key) => aliases.TryGetValue(key, out var primary) ? primary : key;
             var links = preferences.Items.Where(pair => !String.IsNullOrWhiteSpace(pair.Value.LinkedFolder))
                 .ToLookup(pair => pair.Value.LinkedFolder, pair => pair.Key, StringComparer.OrdinalIgnoreCase);
             var grouped = locals.ToLookup(local =>
             {
-                if (local.PageId > 0)
-                    return local.PageId;
+                if (local.PageId != 0)
+                    return Resolve(local.PageId);
                 var matches = links[local.Folder].ToArray();
                 return matches.Length == 1 ? matches[0] : 0;
             });
-            foreach (var id in catalog.Releases.Keys.Union(preferences.Items.Keys).Union(grouped.Select(g => g.Key)).Where(id => id > 0))
+            foreach (var id in merged.Keys.Union(preferences.Items.Keys).Union(grouped.Select(g => g.Key)).Where(PackPage.IsRemote))
             {
-                catalog.Releases.TryGetValue(id, out var release);
+                merged.TryGetValue(id, out var release);
                 rows.Add(new SongPackRow(id, release, preferences.Get(id), grouped[id].ToArray(),
-                    preferences.DiscoverFrom, catalog.Unavailable.Contains(id)));
+                    preferences.DiscoverFrom, catalog.Unavailable.Contains(id) &&
+                        (release?.MirrorId is null or 0 || catalog.Unavailable.Contains(release.MirrorId))));
             }
             rows.AddRange(grouped[0].Select(local => new SongPackRow(
                 0, null, new PackPreference(), new[] { local }, preferences.DiscoverFrom, false)));
@@ -155,16 +168,19 @@ namespace DivaModManager.SongPacks
         }
 
         internal static IEnumerable<int> TrackedIds(IEnumerable<SongPackRow> rows) =>
-            rows.Where(row => row.Id > 0 && !row.Preference.Ignored &&
-                (row.Installed || row.Following || row.Preference.Pending != null)).Select(row => row.Id);
+            rows.Where(row => row.Id != 0 && !row.Preference.Ignored &&
+                (row.Installed || row.Following || row.Preference.Pending != null))
+                .SelectMany(row => new[] { row.Id, row.Release?.MirrorId ?? 0 }).Where(PackPage.IsRemote);
 
         internal static IEnumerable<SongPackRow> Filter(IEnumerable<SongPackRow> rows, PackView view, string search)
         {
             var result = rows.Where(row => row.InView(view) && row.Matches(search));
             return view switch
             {
-                PackView.New or PackView.All => result.OrderByDescending(row => row.Release?.Published),
+                PackView.New or PackView.All => result.OrderByDescending(row =>
+                    row.Release?.Published > 0 ? row.Release.Published : row.Release?.Updated),
                 PackView.Pending => result.OrderByDescending(row => row.Preference.Pending.Opened),
+                PackView.Diva => result.OrderByDescending(row => row.Release?.DivaTime),
                 PackView.Installed or PackView.Following => result.OrderByDescending(row => row.UpdateAvailable)
                     .ThenByDescending(row => row.NeedsReview).ThenBy(row => row.Title, StringComparer.CurrentCultureIgnoreCase),
                 _ => result.OrderByDescending(row => row.Release?.Updated)

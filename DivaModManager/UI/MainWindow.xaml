@@ -543,7 +543,7 @@
                             <ColumnDefinition/>
                         </Grid.ColumnDefinitions>
                         <Button Grid.Column="0" Foreground="#f2f2f2" FontFamily="{StaticResource AnekLatin}" FontWeight="Medium" Height="30" Width="95" Background="#303030" BorderBrush="#353535" VerticalAlignment="Bottom" Content="More Info" Click="DMAMoreInfo_Click"/>
-                        <Button Grid.Column="1" Foreground="#f2f2f2" FontFamily="{StaticResource AnekLatin}" FontWeight="Medium" Height="30" Width="95" Background="#303030" BorderBrush="#353535" VerticalAlignment="Top" Content="Download" Click="DMADownload_Click"/>
+                        <Button Grid.Column="1" Foreground="#f2f2f2" FontFamily="Microsoft YaHei UI" FontWeight="Medium" Height="30" Width="95" Background="#303030" BorderBrush="#353535" VerticalAlignment="Top" Content="{Binding DownloadAction}" Click="DMADownload_Click"/>
                     </Grid>
                 </Grid>
             </Border>
@@ -637,7 +637,7 @@
                         <Button Name="OpenModsButton" Margin="0,0,10,0" Height="35" VerticalAlignment="Center" HorizontalAlignment="Stretch" Grid.Column="6" Background="#181818" BorderBrush="#252525" Click="CreateMod_Click">
                             <TextBlock Text="Create Mod" TextTrimming="CharacterEllipsis" Foreground="#f2f2f2" FontFamily="{StaticResource AnekLatin}" FontSize="20" FontWeight="Medium"/>
                         </Button>
-                        <Button FontWeight="Medium" Name="UpdateButton" Margin="0,0,10,0"  Height="34" VerticalAlignment="Center" Grid.Column="7" Background="#181818" BorderBrush="#252525"  Click="Update_Click">
+                        <Button FontWeight="Medium" Name="UpdateButton" Margin="0,0,10,0"  Height="34" VerticalAlignment="Center" Grid.Column="7" Background="#181818" BorderBrush="#252525"  Click="Update_Click" ToolTip="手动检查模组、曲包和已安装的 DivaModLoader">
                             <TextBlock Text="Update" TextTrimming="CharacterEllipsis" Foreground="#f2f2f2" FontFamily="{StaticResource AnekLatin}" FontSize="20" FontWeight="Medium"/>
                         </Button>
                         <StackPanel Grid.Column="8" Orientation="Horizontal" VerticalAlignment="Center"
@@ -1141,7 +1141,7 @@
                         <RichTextBox Margin="5" Name="DMADescText" Grid.Row="2" FontFamily="{StaticResource AnekLatin}" Background="Transparent" BorderThickness="0" IsDocumentEnabled="True" VerticalScrollBarVisibility="Auto" IsReadOnly="True" Foreground="#f2f2f2" Padding="10,0,10,10" FontSize="20"/>
                         <StackPanel Grid.ColumnSpan="2" Margin="20" Orientation="Horizontal" Grid.Row="3" HorizontalAlignment="Right" VerticalAlignment="Center">
                             <Border Name="DMADownloadButton" Margin="0,0,20,0" Height="50" Width="200" CornerRadius="2" Background="#006ac1">
-                                <Button Margin="3" Click="DMADownload_Click" Content="Download" FontFamily="{StaticResource AnekLatin}" FontSize="25" FontWeight="SemiBold" Foreground="#f2f2f2">
+                                <Button Margin="3" Click="DMADownload_Click" Content="{Binding DownloadAction}" FontFamily="Microsoft YaHei UI" FontSize="24" FontWeight="SemiBold" Foreground="#f2f2f2">
                                     <Button.Resources>
                                         <Style TargetType="{x:Type Border}">
                                             <Setter Property="CornerRadius" Value="2"/>

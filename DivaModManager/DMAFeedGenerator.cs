@@ -57,11 +57,10 @@ namespace DivaModManager
                 CurrentFeed = new();
                 try
                 {
-                    var response = await httpClient.GetAsync(requestUrl);
-                    var posts = JsonSerializer.Deserialize<ObservableCollection<DivaModArchivePost>>(await response.Content.ReadAsStringAsync());
-                    CurrentFeed.Posts = posts;
-                    response = await httpClient.GetAsync($"https://divamodarchive.com/api/v1/posts/count?query={search}&limit={limit}");
-                    var numPosts = Double.Parse(await response.Content.ReadAsStringAsync());
+                    CurrentFeed.Posts = JsonSerializer.Deserialize<ObservableCollection<DivaModArchivePost>>(
+                        await httpClient.GetStringAsync(requestUrl)) ?? new();
+                    var countUrl = "https://divamodarchive.com/api/v1/posts/count?" + SearchQuery(filter, search);
+                    var numPosts = Double.Parse(await httpClient.GetStringAsync(countUrl));
                     var totalPages = Math.Ceiling(numPosts / limit);
                     if (totalPages == 0)
                         totalPages = 1;
@@ -95,32 +94,18 @@ namespace DivaModManager
                     url += "like_count:desc";
                     break;
             }
-            switch (filter)
-            {
-                case DMAFeedFilter.Song:
-                    url += "&filter=post_type=Song";
-                    break;
-                case DMAFeedFilter.Cover:
-                    url += "&filter=post_type=Cover";
-                    break;
-                case DMAFeedFilter.Module:
-                    url += "&filter=post_type=Module";
-                    break;
-                case DMAFeedFilter.Ui:
-                    url += "&filter=post_type=UI";
-                    break;
-                case DMAFeedFilter.Plugin:
-                    url += "&filter=post_type=Plugin";
-                    break;
-                case DMAFeedFilter.Other:
-                    url += "&filter=post_type=Other";
-                    break;
-            }
-            url += $"&query={search}";
+            url += "&" + SearchQuery(filter, search);
             var offset = (page - 1) * limit;
             url += $"&offset={offset}";
             url += $"&limit={limit}";
             return url;
+        }
+
+        internal static string SearchQuery(DMAFeedFilter filter, string search)
+        {
+            var type = filter == DMAFeedFilter.Ui ? "UI" : filter.ToString();
+            var prefix = filter == DMAFeedFilter.None ? "" : $"filter=post_type={type}&";
+            return prefix + "query=" + Uri.EscapeDataString(search ?? "");
         }
     }
 }

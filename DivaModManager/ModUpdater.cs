@@ -67,9 +67,12 @@ namespace DivaModManager
                     continue;
                 }
                 Uri url = null;
+                if (metadata?.id is > 0 && trackedPacks.Contains(-metadata.id.Value) &&
+                    String.Equals(metadata.cat, "Song", StringComparison.OrdinalIgnoreCase))
+                    continue;
                 if (metadata?.homepage != null)
                 {
-                    if (SongPacks.SongPackRelease.TryGetId(metadata.homepage.ToString(), out var packId) &&
+                    if (SongPacks.PackPage.TryParse(metadata.homepage.ToString(), out var packId) &&
                         trackedPacks.Contains(packId))
                         continue;
                     url = CreateUri(metadata.homepage.ToString());

@@ -14,14 +14,14 @@ namespace DivaModManager.SongPacks
     internal sealed record PackSyncResult(
         IReadOnlyList<SongPackRelease> Releases, IReadOnlyList<int> Missing, string Error, bool DiscoveryComplete);
 
-    /// <summary>Reads public submission metadata only. All file links are opened by the user.</summary>
+    /// <summary>Only sync public metadata. File transfers require a separate user action.</summary>
     internal sealed class SongPackClient
     {
         private const int PageSize = 50;
         private const string Properties = "_idRow,_sName,_sVersion,_aSubmitter,_tsDateUpdated,_tsDateAdded," +
             "_aCategory,_aRootCategory,_aGame,_bIsNsfw,_aAlternateFileSources,_aLatestUpdates,_aFiles,_sDescription,_sText";
 
-        private static readonly HttpClient Shared = new HttpClient(new HttpClientHandler
+        internal static readonly HttpClient Shared = new HttpClient(new HttpClientHandler
         {
             AutomaticDecompression = DecompressionMethods.All
         })
@@ -211,7 +211,7 @@ namespace DivaModManager.SongPacks
                 var info = PackSource.PlainText(Text(file, "_sDescription"), 180);
                 if (!String.IsNullOrEmpty(info))
                     label += "  ·  " + info;
-                sources.Add(new PackSource(label, $"https://gamebanana.com/dl/{fileId}", true));
+                sources.Add(new PackSource(label, $"https://gamebanana.com/dl/{fileId}", true, name, size > 0 ? size : null));
             }
 
             return new SongPackRelease
