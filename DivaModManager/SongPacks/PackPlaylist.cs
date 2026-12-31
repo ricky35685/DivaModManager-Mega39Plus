@@ -93,8 +93,7 @@ namespace DivaModManager.SongPacks
             PreviewStart = song.PreviewStart;
             Added = added;
             Unavailable = ExplainMissing(song);
-            searchText = String.Join("\n", songs.SelectMany(s => new[]
-                { s.SongName, s.SongNameEnglish, s.SongNameReading, s.AuthorSummary, s.ModName, s.RawPvId })
+            searchText = String.Join("\n", songs.Select(s => s.SearchText)
                 .Concat(Files.Select(file => file.Label + " " + Path.GetFileName(file.Path))).Append(Pv).Append(Difficulties));
         }
 
@@ -112,7 +111,7 @@ namespace DivaModManager.SongPacks
         public string Unavailable { get; }
         internal IReadOnlyList<PreviewAudioFile> Files { get; }
         internal bool Matches(string query) => String.IsNullOrWhiteSpace(query) ||
-            searchText.Contains(query.Trim(), StringComparison.OrdinalIgnoreCase) || Id.ToString() == query.Trim();
+            searchText.Contains(query.Trim(), StringComparison.OrdinalIgnoreCase);
 
         internal static string ExplainMissing(SongEntry song)
         {

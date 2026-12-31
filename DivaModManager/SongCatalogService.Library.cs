@@ -97,7 +97,7 @@ namespace DivaModManager
         {
             library.OrderNote = !loader.LoaderEnabled ? "DivaModLoader 已关闭" :
                 !String.IsNullOrEmpty(loader.ConfigIssue) ? loader.ConfigIssue :
-                loader.RestrictsMods ? "按 config.toml 的 priority 加载，靠前优先" : "未指定 priority，按目录名估算顺序";
+                loader.RestrictsMods ? "按加载器的优先级列表加载，靠前优先" : "未指定加载优先级，按目录名估算顺序";
             var byRoot = entries.ToLookup(s => s.ModRoot, StringComparer.OrdinalIgnoreCase);
             var plugins = contexts.Where(c => c.IsActiveByLoader && c.Config.PluginsEnabled)
                 .SelectMany(c => c.Config.Plugins).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -121,7 +121,7 @@ namespace DivaModManager
                         : "  ·  小图标合并已启用，尚未找到缓存";
                 }
                 else
-                    library.OrderNote += "  ·  检查 MegaMixThumbnailManager 的首位顺序和 include";
+                    library.OrderNote += "  ·  检查小图标合并插件是否排在首位，并核对挂载目录";
             }
             var fileChecks = new SongFileChecks();
             foreach (var context in contexts)
@@ -252,20 +252,20 @@ namespace DivaModManager
             void Add(string title, string advice, string file) =>
                 pack.Notices.Add(new SongFinding(Visibility, title, advice, file));
             if (!loader.LoaderEnabled)
-                Add("加载器已关闭", "核对游戏目录中 config.toml 的 enabled 设置。", game);
+                Add("加载器已关闭", "核对游戏目录中 config.toml 的启用开关（enabled）。", game);
             else if (!context.IsActiveByLoader)
-                Add("未列入加载顺序", "当前 priority 只加载清单内的目录。请在主窗口检查此配置下是否启用该包。", game);
+                Add("未列入加载顺序", "当前仅加载优先级列表（priority）中的目录。请在主窗口检查此配置下是否启用该包。", game);
             if (!String.IsNullOrEmpty(loader.ConfigIssue))
                 Add("检查加载器配置", loader.ConfigIssue, game);
             if (!File.Exists(path))
                 Add("曲包根目录没有 config.toml", "把包含 config.toml 的完整模组目录放到 Mods 下，避免多套一层文件夹。", pack.Root);
             else if (!config.CanScan || config.ContentRoots.Count == 0)
-                Add("配置或 include 无效", config.Warnings.FirstOrDefault(w => w.Contains("enabled")) ??
-                    "用文本编辑器检查 TOML 语法和 include 数组，确认至少挂载一个内容目录。", path);
+                Add("配置或挂载目录无效", config.Warnings.FirstOrDefault(w => w.Contains("enabled")) ??
+                    "用文本编辑器检查 TOML 语法和挂载列表（include），确认至少挂载一个内容目录。", path);
             else if (!config.IsEnabled)
             {
                 if (config.PluginsEnabled || config.Warnings.Any(w => w.Contains("include")))
-                    Add("缺少 include", "加载器只挂载 include 列出的目录。若 rom 在根目录，通常应设置 include = [\".\"]。", path);
+                    Add("缺少挂载列表", "加载器只挂载 include 列出的目录。若 rom 在根目录，通常应设置 include = [\".\"]。", path);
                 else
                     Add("曲包已停用", "如需在游戏中使用，请在主窗口对应的配置里启用。", path);
             }
@@ -276,12 +276,12 @@ namespace DivaModManager
                 {
                     var nested = File.Exists(Path.Combine(parent, "config.toml")) && !String.Equals(pack.Root, parent, StringComparison.OrdinalIgnoreCase);
                     var hint = nested ? "检查多层解压目录。这里还有一份 config.toml，请核对是否应将内层整个模组安装到 Mods 下。" :
-                        "检查多层解压目录和 include。按作者说明核对要加载的子目录和 DLC 依赖。";
+                        "检查多层解压目录和挂载列表（include）。按作者说明核对要加载的子目录和 DLC 依赖。";
                     Add("发现未挂载的歌曲库", $"{Path.GetRelativePath(pack.Root, database)}。{hint}", database);
                     pack.UnmountedRoots.Add(parent);
                 }
                 else
-                    Add("没有读到有效曲目", "检查数据库是否为空、格式是否正确。Legacy 使用 pv_编号.字段，New Classics 需要 [[songs]] 和整数 id。", database);
+                    Add("没有读到有效曲目", "检查数据库是否为空、格式是否正确。传统谱面使用 pv_编号.字段，新经典谱面需要 [[songs]] 和整数编号（id）。", database);
             }
             if (databases.Length == 0 && !context.Complete && context.Config.CanScan && File.Exists(path))
                 Add("扫描不完整", "检查 include 路径和歌曲数据库格式。列表可能缺少部分曲目。", path);
@@ -296,7 +296,7 @@ namespace DivaModManager
             if (e.PvId <= 0 || String.IsNullOrWhiteSpace(e.SongName) && !e.IsSongPatch)
                 song.Add(Visibility, "编号或标题为空", "检查正整数 PV ID 和 song_name，确认曲包包含完整歌曲定义。", db);
             if (e.PvId == 2119)
-                song.Add(Conflict, "PV 2119 登记有疑问", "Diva Mod Archive 将这个编号列为 MM+。请核对作者说明和本机曲目，管理器不会据此阻止安装。", db);
+                song.Add(Conflict, "PV 2119 登记有疑问", "Diva 云盘将这个编号列为游戏本体曲目。请核对作者说明和本机曲目，管理器不会据此阻止安装。", db);
             if (e.HasInvalidOfficialChartOverride)
                 song.Add(Conflict | Visibility, "谱面可能覆盖官曲", "检查作者是否明确要求替换官曲。不要只改数据库中的 PV 编号。", db);
             if (e.HasStockExtension)
@@ -317,24 +317,24 @@ namespace DivaModManager
                 charts.Any(d => d.NormalizedName is "extreme" or "ex_extreme" && d.ScriptExists && !d.IsDeclaredByNewClassicsDatabase))
             {
                 var onlyHigh = !charts.Any(d => d.ScriptExists && d.NormalizedName is not ("extreme" or "ex_extreme"));
-                song.Add(Dependency | (onlyHigh ? Visibility : None), "没有 Hard，需核对高难度解锁",
-                    "通常要先通关 Hard 才能选择 Extreme 或 Ex Extreme。未检测到启用的 ExPatch，请核对已有解锁状态或作者要求的插件。", db);
+                song.Add(Dependency | (onlyHigh ? Visibility : None), "缺少困难谱面，请核对高难度解锁条件",
+                    "通常要先通关困难，才能选择极限或追加极限。未检测到启用的 ExPatch，请核对已有解锁状态或作者要求的插件。", db);
             }
             var ncCharts = charts.Where(d => d.IsDeclaredByNewClassicsDatabase).ToArray();
             if (ncCharts.Length != 0 && !plugins.Contains("NewClassics.dll"))
             {
                 var standalone = !charts.Any(d => !d.IsDeclaredByNewClassicsDatabase && d.ScriptExists);
                 song.Add(Dependency | (standalone ? Visibility : None), "未检测到启用的 New Classics",
-                    standalone ? "这些谱面依赖该插件。核对插件的 dll 列表、文件和加载顺序。" : "普通谱面仍可能可用，附加玩法需要 New Classics。", nc);
+                    standalone ? "这些谱面依赖该插件。核对插件的动态库列表（dll）、文件和加载顺序。" : "普通谱面仍可能可用，附加玩法需要 New Classics 插件。", nc);
             }
             foreach (var group in ncCharts.GroupBy(d => d.NormalizedName))
             {
                 if (group.Any(d => d.UsesNestedNewClassicsKey))
                     song.Add(Visibility, "旧版嵌套难度写法", $"当前公开的 New Classics 源码读取 [[songs.{group.Key}]]，请核对作者要求的版本。", nc);
                 if (group.Count() > 3 || group.GroupBy(d => String.IsNullOrWhiteSpace(d.Style) ? "ARCADE" : d.Style).Any(g => g.Count() > 1))
-                    song.Add(Visibility | Conflict, "玩法槽位可能被替换", $"{group.Key} 最多读取 3 项，同一玩法的重复条目可能互相覆盖。", nc);
+                    song.Add(Visibility | Conflict, "玩法槽位可能被替换", $"{SongDifficulty.NameForDisplay(group.Key)} 最多读取 3 项，同一玩法的重复条目可能互相覆盖。", nc);
                 if (group.Any(d => d.Style is not ("" or "ARCADE" or "CONSOLE" or "MIXED")))
-                    song.Add(Visibility, "玩法名称未识别", "核对 style 和作者要求的 New Classics 版本。", nc);
+                    song.Add(Visibility, "玩法名称未识别", "核对玩法字段（style）和作者要求的 New Classics 版本。", nc);
             }
             if (charts.Any(d => !String.IsNullOrEmpty(d.Level) && d.NumericLevel == null))
                 song.Add(Visibility, "星级字段异常", "检查 level 格式和范围，例如 PV_LV_07_5。", db.Length > 0 ? db : nc);
@@ -350,7 +350,7 @@ namespace DivaModManager
             {
                 var missing = new[] { e.ThumbnailExists ? null : "小图标", e.JacketExists ? null : "封面", e.BackgroundExists ? null : "背景" };
                 var reason = !Directory.Exists(dir) ? "包里没有 rom/2d，先查看作者是否另发了图片包。" :
-                    File.Exists(e.ArtworkPath) ? "已找到图片档，检查 mod_spr_db.bin 的编号、Sprite 名和贴图范围。" :
+                    File.Exists(e.ArtworkPath) ? "已找到图片档，检查 mod_spr_db.bin 的编号、图块名称和贴图范围。" :
                     "核对图片补丁是否启用，检查 spr_sel_pv*.farc 和小图标图集。";
                 song.Add(Artwork, "缺少" + String.Join("、", missing.Where(x => x != null)), reason,
                     File.Exists(e.ArtworkPath) ? e.ArtworkPath : Directory.Exists(dir) ? dir : e.ContentRoot);
@@ -395,7 +395,7 @@ namespace DivaModManager
                 .Select(d => (Song: song, Slot: d.NormalizedName))).Distinct().GroupBy(x => x.Slot);
             foreach (var shared in slots.Where(slot => slot.Count() > 1))
                 foreach (var item in shared)
-                    item.Song.Add(Conflict | Visibility, $"多个包定义 New Classics 的 {shared.Key}",
+                    item.Song.Add(Conflict | Visibility, $"多个包定义 New Classics 的{SongDifficulty.NameForDisplay(shared.Key)}谱面",
                         "相同 PV 和难度的玩法列表可能互相替换。请核对各包 nc_db.toml，单独启用后对比。",
                         item.Song.Entry.NewClassicsDatabasePath);
         }

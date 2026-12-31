@@ -145,7 +145,7 @@ namespace DivaModManager
                 throw new InvalidDataException("请选择完整曲包。");
             source = Path.TrimEndingDirectorySeparator(Path.GetFullPath(source));
             if (IsUnderRoot(target.Mods, source) || IsUnderRoot(source, target.Mods))
-                throw new InvalidDataException("请选择 Mods 目录以外的完整包或备份。");
+                throw new InvalidDataException("请选择模组目录以外的完整包或备份。");
 
             var workspace = Path.Combine(target.Parent, ".dmm-pack-repair-" + Guid.NewGuid().ToString("N"));
             var staging = Path.Combine(workspace, "ready", target.Folder);

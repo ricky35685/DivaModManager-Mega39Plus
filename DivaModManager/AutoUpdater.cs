@@ -1,235 +1,98 @@
-﻿using System;
-using System.Windows;
-using System.Collections.Generic;
+﻿using DivaModManager.UI;
+using Onova;
+using Onova.Models;
+using Onova.Services;
+using System;
+using System.IO;
 using System.Linq;
-using System.Text.Json;
-using System.Text.RegularExpressions;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Net.Http;
-using Onova;
-using Onova.Services;
-using System.Diagnostics;
-using System.Reflection;
-using System.IO;
-using DivaModManager.UI;
-using Octokit;
-using Onova.Models;
-using System.Windows.Media.Imaging;
 
 namespace DivaModManager
 {
     public class AutoUpdater
     {
-        private static ProgressBox progressBox;
-        private static GitHubClient client = new GitHubClient(new ProductHeaderValue("DivaModManager"));
-        private static HttpClient httpClient = new();
+        private static readonly Assembly ManagerAssembly = typeof(AutoUpdater).Assembly;
+        private static readonly string Owner = Metadata("DmmUpdateOwner");
+        private static readonly string Repository = Metadata("DmmUpdateRepository");
+        private static int checking;
 
+        internal static bool IsConfigured => !String.IsNullOrWhiteSpace(Owner) && !String.IsNullOrWhiteSpace(Repository);
+
+        private static string Metadata(string key) => ManagerAssembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .FirstOrDefault(attribute => key.Equals(attribute.Key, StringComparison.OrdinalIgnoreCase))?.Value?.Trim();
+
+        // When hosted by 'dotnet xxx.dll', the process path points to the
+        // system-wide runtime. An updater must never target that directory.
+        internal static bool IsManagerExecutable(string location, string process) =>
+            !String.IsNullOrWhiteSpace(location) && !String.IsNullOrWhiteSpace(process) &&
+            Path.IsPathFullyQualified(process) && String.Equals(Path.GetFullPath(process),
+                Path.GetFullPath(Path.Combine(location, "DivaModManager.exe")), StringComparison.OrdinalIgnoreCase);
+
+        // This method is called only by the explicit manager update command.
         public static async Task<bool> CheckForDMMUpdate(CancellationTokenSource cancellationToken)
         {
-            // Get Version Number
-            var localVersion = Assembly.GetExecutingAssembly().GetName().Version.ToString();
-            if (!TryGetUpdateRepository(out var owner, out var repo))
+            if (!IsConfigured)
             {
-                Global.logger.WriteLine(
-                    "This community build has no configured self-update repository.",
-                    LoggerType.Info);
+                Global.logger?.WriteLine("此版本未指定管理器更新仓库。", LoggerType.Info);
+                return false;
+            }
+            if (Interlocked.Exchange(ref checking, 1) != 0)
+            {
+                Global.logger?.WriteLine("正在检查管理器更新，请稍后再试。", LoggerType.Info);
                 return false;
             }
 
             try
             {
-                Release release = await client.Repository.Release.GetLatest(owner, repo);
-                Match onlineVersionMatch = Regex.Match(
-                    release.TagName ?? String.Empty,
-                    @"(?<!\d)(?<version>\d+(?:\.\d+){1,3})(?!\d)");
-                string onlineVersion = onlineVersionMatch.Success
-                    ? onlineVersionMatch.Groups["version"].Value
-                    : null;
-                if (UpdateAvailable(onlineVersion, localVersion))
+                var release = await LoaderSetupRelease.LatestAsync(Owner, Repository, cancellationToken.Token);
+                var version = LoaderSetupRelease.ParseVersion(release.TagName);
+                var preview = ManagerAssembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
+                    .InformationalVersion.Split('+')[0].Contains('-') == true;
+                if (!LoaderSetupRelease.IsNewer(version, ManagerAssembly.GetName().Version, preview))
                 {
-                    ChangelogBox notification = new ChangelogBox(release, "Diva Mod Manager", $"A new version of Diva Mod Manager is available (v{onlineVersion})!", null, false);
-                    notification.ShowDialog();
-                    notification.Activate();
-                    if (notification.YesNo)
+                    Global.logger?.WriteLine("模组管理器已是最新版本。", LoggerType.Info);
+                    return false;
+                }
+                if (!IsManagerExecutable(Global.assemblyLocation, Environment.ProcessPath))
+                    throw new InvalidDataException("请直接运行原目录中的 DivaModManager.exe 后再更新管理器。");
+                var asset = release.Assets?.FirstOrDefault(a => LoaderSetupRelease.IsManagerArchive(a.Name)) ??
+                    throw new InvalidDataException("发布页没有适用于 Windows x64 的管理器安装包。");
+                var dialog = new ChangelogBox(release, "模组管理器",
+                    $"是否安装模组管理器 {version}？下载完成后会重启管理器，请先保存更改。", null);
+                dialog.ShowDialog();
+                if (!dialog.YesNo)
+                {
+                    Global.logger?.WriteLine("已取消更新模组管理器。", LoggerType.Info);
+                    return false;
+                }
+
+                await LoaderSetupRelease.UsePackageAsync(asset, version, Owner, Repository,
+                    "更新模组管理器", cancellationToken, async (path, token) =>
                     {
-                        var releaseAsset = release.Assets.FirstOrDefault(asset =>
-                                asset.Name.EndsWith("-win-x64.zip", StringComparison.OrdinalIgnoreCase) &&
-                                !asset.Name.Contains("symbols", StringComparison.OrdinalIgnoreCase)) ??
-                            release.Assets.FirstOrDefault(asset =>
-                                asset.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) &&
-                                !asset.Name.Contains("symbols", StringComparison.OrdinalIgnoreCase));
-                        if (releaseAsset == null)
-                        {
-                            Global.logger.WriteLine(
-                                "The release does not contain a supported Windows runtime ZIP.",
-                                LoggerType.Error);
-                            return false;
-                        }
-
-                        string downloadUrl = releaseAsset.BrowserDownloadUrl;
-                        string fileName = releaseAsset.Name;
-                        // Download the update
-                        if (!await DownloadDMM(
-                                downloadUrl,
-                                fileName,
-                                onlineVersion,
-                                new Progress<DownloadProgress>(ReportUpdateProgress),
-                                cancellationToken))
-                        {
-                            return false;
-                        }
-                        // Notify that the update is about to happen
-                        MessageBox.Show($"Finished downloading {fileName}!\nDiva Mod Manager will now restart.", "Notification", MessageBoxButton.OK);
-                        // Update DMM
-                        UpdateManager updateManager = new UpdateManager(AssemblyMetadata.FromAssembly(Assembly.GetEntryAssembly(), Process.GetCurrentProcess().MainModule.FileName), 
-                            new LocalPackageResolver($"{Global.assemblyLocation}{Global.s}Downloads{Global.s}DMMUpdate"), new ZipExtractor());
-                        if (!Version.TryParse(onlineVersion, out Version version))
-                        {
-                            MessageBox.Show($"Error parsing {onlineVersion}!\nCancelling update.", "Notification", MessageBoxButton.OK);
-                            return false;
-                        }
-                        // Updates and restarts DMM
-                        await updateManager.PrepareUpdateAsync(version);
-                        updateManager.LaunchUpdater(version);
-                        return true;
-                    }
-                    else
-                        Global.logger.WriteLine("Update for Diva Mod Manager cancelled.", LoggerType.Info);
-                }
-                else
-                    Global.logger.WriteLine("No update for Diva Mod Manager available.", LoggerType.Info);
-            }
-            catch (Exception ex)
-            {
-                Global.logger.WriteLine(ex.Message, LoggerType.Error);
-            }
-            return false;
-        }
-
-        internal static bool IsConfigured => TryGetUpdateRepository(out _, out _);
-
-        private static bool TryGetUpdateRepository(out string owner, out string repository)
-        {
-            var metadata = Assembly.GetExecutingAssembly()
-                .GetCustomAttributes<AssemblyMetadataAttribute>()
-                .Where(attribute =>
-                    !String.IsNullOrWhiteSpace(attribute.Key) &&
-                    !String.IsNullOrWhiteSpace(attribute.Value))
-                .ToDictionary(
-                    attribute => attribute.Key,
-                    attribute => attribute.Value,
-                    StringComparer.OrdinalIgnoreCase);
-            metadata.TryGetValue("DmmUpdateOwner", out owner);
-            metadata.TryGetValue("DmmUpdateRepository", out repository);
-            return !String.IsNullOrWhiteSpace(owner) &&
-                !String.IsNullOrWhiteSpace(repository);
-        }
-        private static async Task<bool> DownloadDMM(string uri, string fileName, string version, Progress<DownloadProgress> progress, CancellationTokenSource cancellationToken)
-        {
-            var updateDirectory = Path.Combine(Global.assemblyLocation, "Downloads", "DMMUpdate");
-            var temporaryPath = Path.Combine(updateDirectory, $"{version}.download");
-            var packagePath = Path.Combine(updateDirectory, $"{version}.zip");
-            try
-            {
-                // Create the downloads folder if necessary
-                Directory.CreateDirectory(updateDirectory);
-                File.Delete(temporaryPath);
-                progressBox = new ProgressBox(cancellationToken);
-                progressBox.progressBar.Value = 0;
-                progressBox.progressText.Text = $"Downloading {fileName}";
-                progressBox.Title = "Diva Mod Manager Update Progress";
-                progressBox.finished = false;
-                progressBox.Show();
-                progressBox.Activate();
-                // Write and download the file
-                using (var fs = new FileStream(temporaryPath, System.IO.FileMode.Create, FileAccess.Write, FileShare.None))
-                {
-                    await httpClient.DownloadAsync(uri, fs, fileName, progress, cancellationToken.Token);
-                }
-                File.Move(temporaryPath, packagePath, true);
-                progressBox.Close();
+                        using var manager = new UpdateManager(
+                            AssemblyMetadata.FromAssembly(ManagerAssembly, Environment.ProcessPath),
+                            new LocalPackageResolver(Path.GetDirectoryName(path), Path.GetFileName(path)),
+                            new ZipExtractor());
+                        await manager.PrepareUpdateAsync(version, cancellationToken: token);
+                        token.ThrowIfCancellationRequested();
+                        manager.LaunchUpdater(version);
+                    }, release.Assets.FirstOrDefault(a =>
+                        String.Equals(a.Name, "SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase)));
                 return true;
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                // Remove the file is it will be a partially downloaded one and close up
-                File.Delete(temporaryPath);
-                if (progressBox != null)
-                {
-                    progressBox.finished = true;
-                    progressBox.Close();
-                }
-                return false;
+                Global.logger?.WriteLine("已取消更新模组管理器。", LoggerType.Info);
             }
-            catch (Exception e)
+            catch (Exception error)
             {
-                File.Delete(temporaryPath);
-                Console.WriteLine($"[ERROR] Error whilst downloading {fileName} {e.Message}");
-                if (progressBox != null)
-                {
-                    progressBox.finished = true;
-                    progressBox.Close();
-                }
-                return false;
+                Global.logger?.WriteLine($"管理器更新失败。{UserErrorMessage.From(error)}", LoggerType.Error);
             }
-        }
-        private static void ReportUpdateProgress(DownloadProgress progress)
-        {
-            if (progress.Percentage == 1)
+            finally
             {
-                progressBox.finished = true;
-            }
-            progressBox.progressBar.Value = progress.Percentage * 100;
-            progressBox.taskBarItem.ProgressValue = progress.Percentage;
-            progressBox.progressTitle.Text = $"Downloading {progress.FileName}...";
-            progressBox.progressText.Text = $"{Math.Round(progress.Percentage * 100, 2)}% " +
-                $"({StringConverters.FormatSize(progress.DownloadedBytes)} of {StringConverters.FormatSize(progress.TotalBytes)})";
-        }
-        private static bool UpdateAvailable(string onlineVersion, string localVersion)
-        {
-            if (onlineVersion is null || localVersion is null)
-            {
-                return false;
-            }
-            string[] onlineVersionParts = onlineVersion.Split('.');
-            string[] localVersionParts = localVersion.Split('.');
-            // Pad the version if one has more parts than another (e.g. 1.2.1 and 1.2)
-            if (onlineVersionParts.Length > localVersionParts.Length)
-            {
-                for (int i = localVersionParts.Length; i < onlineVersionParts.Length; i++)
-                {
-                    localVersionParts = localVersionParts.Append("0").ToArray();
-                }
-            }
-            else if (localVersionParts.Length > onlineVersionParts.Length)
-            {
-                for (int i = onlineVersionParts.Length; i < localVersionParts.Length; i++)
-                {
-                    onlineVersionParts = onlineVersionParts.Append("0").ToArray();
-                }
-            }
-            // Decide whether the online version is new than local
-            for (int i = 0; i < onlineVersionParts.Length; i++)
-            {
-                if (!int.TryParse(onlineVersionParts[i], out _))
-                {
-                    MessageBox.Show($"Couldn't parse {onlineVersion}");
-                    return false;
-                }
-                if (!int.TryParse(localVersionParts[i], out _))
-                {
-                    MessageBox.Show($"Couldn't parse {localVersion}");
-                    return false;
-                }
-                if (int.Parse(onlineVersionParts[i]) > int.Parse(localVersionParts[i]))
-                {
-                    return true;
-                }
-                else if (int.Parse(onlineVersionParts[i]) != int.Parse(localVersionParts[i]))
-                {
-                    return false;
-                }
+                Interlocked.Exchange(ref checking, 0);
             }
             return false;
         }

@@ -199,7 +199,7 @@ public sealed class SongPackInstallerTests
         switch (scenario)
         {
             case "conflict":
-                Directory.Move(temp.CreatePack("conflict", "1", 9951), Path.Combine(temp.Mods, "second"));
+                SongEditService.MovePackageDirectory(temp.CreatePack("conflict", "1", 9951), Path.Combine(temp.Mods, "second"));
                 break;
             case "wrong page":
                 File.WriteAllText(Path.Combine(next, "mod.json"),
@@ -227,7 +227,7 @@ public sealed class SongPackInstallerTests
     {
         var old = temp.CreatePack("original", "1", 9950);
         var dest = Path.Combine(temp.Mods, "My folder");
-        Directory.Move(old, dest);
+        SongEditService.MovePackageDirectory(old, dest);
         return dest;
     }
 }

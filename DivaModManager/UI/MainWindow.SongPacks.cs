@@ -135,30 +135,15 @@ namespace DivaModManager
         private void SongPacksForMod_Click(object sender, RoutedEventArgs e) =>
             ShowSongPacks(folder: (ModGrid.SelectedItem as Mod)?.name);
 
-        private void TrackPack_Click(object sender, RoutedEventArgs e)
-        {
-            if (sender is Button { DataContext: GameBananaRecord item } &&
-                SongPackRelease.TryGetId(item.Link?.ToString(), out var id))
-                ShowSongPacks(id);
-        }
-
-        private void FeedAction_Click(object sender, RoutedEventArgs e)
-        {
-            if (sender is Button { DataContext: GameBananaRecord { IsSongPack: true } })
-                TrackPack_Click(sender, e);
-            else
-                Download_Click(sender, e);
-        }
-
         internal bool ShowSongPacks(int id = 0, string folder = null, Window parent = null)
         {
-            if (!UpdateButton.IsEnabled)
+            if (busy && !handlingActivation)
                 return false;
 
             var path = Global.config.Configs[Global.config.CurrentGame].ModsFolder;
             if (String.IsNullOrWhiteSpace(path) || !Directory.Exists(path))
             {
-                MessageBox.Show(this, "请先通过 Setup 设置 MEGA39+ 目录。", "曲包动态", MessageBoxButton.OK, MessageBoxImage.Information);
+                ManagerPrompt.Show(this, "请先在“游戏设置”中选择 MEGA39+ 目录。", "曲包动态", MessageBoxButton.OK, MessageBoxImage.Information);
                 return false;
             }
 
@@ -190,8 +175,8 @@ namespace DivaModManager
             }
             catch (Exception ex)
             {
-                Global.logger.WriteLine(ex.ToString(), LoggerType.Error);
-                MessageBox.Show(parent ?? this, UserErrorMessage.From(ex), "曲包动态", MessageBoxButton.OK, MessageBoxImage.Warning);
+                Global.logger.WriteLine(UserErrorMessage.From(ex), LoggerType.Error);
+                ManagerPrompt.Show(parent ?? this, UserErrorMessage.From(ex), "曲包动态", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return false;
             }
         }

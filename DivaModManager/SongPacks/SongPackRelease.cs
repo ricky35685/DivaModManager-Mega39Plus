@@ -82,7 +82,7 @@ namespace DivaModManager.SongPacks
         // The first preview cached GB file sizes as localized, rounded text only.
         // A few hundred bytes often means a "download from Drive" note inside a ZIP.
         private static readonly Regex OldSmallSize = new(
-            @"^(?:[0-9]+(?:[,.][0-9]+)? Bytes|(?:[0-3](?:[,.][0-9]+)?|4[,.][01]) KB)$",
+            @"^(?:[0-9]+(?:[,.][0-9]+)? (?:Bytes|字节)|(?:[0-3](?:[,.][0-9]+)?|4[,.][01]) KB)$",
             RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, Timeout);
         private static readonly Regex Links = new Regex(
             @"https?://[^\s<>""'\x60，。！？、【】（）]+",
@@ -100,10 +100,29 @@ namespace DivaModManager.SongPacks
         internal bool OlderThan(SongPackRelease release) => SourceUpdated > 0 && SourceUpdated < release.Updated &&
             SongPackRelease.FormatDate(SourceUpdated) != SongPackRelease.FormatDate(release.Updated);
         [JsonIgnore] public string Provider => IsDrive ? "Google Drive" : IsDiva ? "Diva 云盘" : OnSite ? "GameBanana" : Host;
-        [JsonIgnore] public string DisplayLabel => String.IsNullOrWhiteSpace(Label) ? Provider : Label;
+        [JsonIgnore]
+        public string DisplayLabel
+        {
+            get
+            {
+                if (String.IsNullOrWhiteSpace(Label))
+                    return Provider;
+                // Only the generated size field in old labels needs translating.
+                // Leave the archived name and the author's description untouched.
+                if (!OnSite || !Label.Contains(" Bytes", StringComparison.OrdinalIgnoreCase))
+                    return Label;
+                var fields = Label.Split("  ·  ", 4);
+                int size = Label.StartsWith("小文件", StringComparison.Ordinal) ? 2 : 1;
+                if (size >= fields.Length || !OldSmallSize.IsMatch(fields[size]) ||
+                    !fields[size].EndsWith(" Bytes", StringComparison.OrdinalIgnoreCase))
+                    return Label;
+                fields[size] = fields[size][..^5] + "字节";
+                return String.Join("  ·  ", fields);
+            }
+        }
         [JsonIgnore] public bool IsSmallFile => OnSite && !IsDiva && (Size is < 4096 ||
-            Size == null && (DisplayLabel.StartsWith("小文件", StringComparison.Ordinal) ||
-                DisplayLabel.Split("  ·  ", 3) is { Length: >= 2 } fields && OldSmallSize.IsMatch(fields[1])));
+            Size == null && Label != null && (Label.StartsWith("小文件", StringComparison.Ordinal) ||
+                Label.Split("  ·  ", 3) is { Length: >= 2 } fields && OldSmallSize.IsMatch(fields[1])));
 
         internal static bool IsWebUrl(Uri url) =>
             url is { IsAbsoluteUri: true } && (url.Scheme == Uri.UriSchemeHttps || url.Scheme == Uri.UriSchemeHttp) &&

@@ -210,7 +210,7 @@ namespace DivaModManager
                     var document = TextDocument.Load(song.DatabasePath);
                     var updated = RemovePvRecord(document.Text, song.PvId, out var removedLineCount);
                     if (removedLineCount == 0)
-                        return SongEditResult.Failed("未找到与所选 PV ID 精确匹配的 Legacy 数据库记录，未删除任何文件。");
+                        return SongEditResult.Failed("未找到与所选 PV ID 精确匹配的传统谱面数据库记录，未删除任何文件。");
                     if (!String.Equals(updated, document.Text, StringComparison.Ordinal))
                     {
                         changedDocuments.Add(song.DatabasePath, document);
@@ -309,7 +309,7 @@ namespace DivaModManager
             if (!Path.GetExtension(preparedFarcPath).Equals(".farc", StringComparison.OrdinalIgnoreCase))
                 return SongEditResult.Failed("封面必须是 MEGA39+ 可用的 .farc 资源，普通图片不能直接写入游戏。");
             if (String.IsNullOrWhiteSpace(song.ArtworkPath) || !File.Exists(song.ArtworkPath))
-                return SongEditResult.Failed("此歌曲没有现有的 spr_sel_pv<ID>.farc，无法在不重写 Sprite DB 的情况下安全替换。");
+                return SongEditResult.Failed("此歌曲没有现有的 spr_sel_pv<ID>.farc，无法在不重写图片索引 的情况下安全替换。");
 
             string backupPath = null;
             try
@@ -329,7 +329,7 @@ namespace DivaModManager
                 WriteAtomically(song.ArtworkPath, preparedBytes);
 
                 return SongEditResult.Succeeded(
-                    "主封面 FARC 已替换。缩略图资源未自动改写，以免破坏共享 Sprite DB。",
+                    "主封面 FARC 已替换。缩略图资源未自动改写，以免破坏共享图片索引。",
                     backupPath);
             }
             catch (OperationCanceledException)
@@ -405,15 +405,15 @@ namespace DivaModManager
             SongPacks.PackImportRequest request = null)
         {
             if (String.IsNullOrWhiteSpace(sourcePath) || (!Directory.Exists(sourcePath) && !File.Exists(sourcePath)))
-                return SongEditResult.Failed("请选择 MEGA39+ 歌曲包目录或 ZIP、7z、RAR 文件。");
+                return SongEditResult.Failed("请选择 MEGA39+ 曲包目录或 ZIP、7z、RAR 文件。");
             if (String.IsNullOrWhiteSpace(modsFolder) || !Directory.Exists(modsFolder))
-                return SongEditResult.Failed("Mod 目录不存在，请先完成管理器设置。");
+                return SongEditResult.Failed("模组目录不存在，请先完成管理器设置。");
 
             var fullModsFolder = Path.GetFullPath(modsFolder)
                 .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             var parent = Path.GetDirectoryName(fullModsFolder);
             if (String.IsNullOrWhiteSpace(parent))
-                return SongEditResult.Failed("不能将驱动器根目录用作 Mods 目录。");
+                return SongEditResult.Failed("不能将驱动器根目录用作模组目录。");
             // Extract on the same volume as Mods. Large packs only need one temporary copy.
             var importWorkspace = Path.Combine(parent, ".dmm-song-import-" + Guid.NewGuid().ToString("N"));
             var stagingPath = Path.Combine(importWorkspace, "ready", "pack");
@@ -431,7 +431,7 @@ namespace DivaModManager
                     if (!extension.Equals(".zip", StringComparison.OrdinalIgnoreCase) &&
                         !extension.Equals(".7z", StringComparison.OrdinalIgnoreCase) &&
                         !extension.Equals(".rar", StringComparison.OrdinalIgnoreCase))
-                        return SongEditResult.Failed("歌曲包文件必须是 ZIP、7z 或 RAR。");
+                        return SongEditResult.Failed("曲包文件必须是 ZIP、7z 或 RAR。");
                     var contents = Path.Combine(importWorkspace, "unpacked");
                     Directory.CreateDirectory(contents);
                     ExtractArchiveSafely(sourcePath, contents, cancellationToken);
@@ -445,7 +445,7 @@ namespace DivaModManager
                 if (packageRoot == null)
                     return SongEditResult.Failed("请提供一个含 config.toml 和歌曲数据库的完整 MEGA39+ 曲包。若压缩包内有多个模组，请解压后单独拖入曲包目录。");
                 if (IsUnderRoot(fullModsFolder, packageRoot) || IsUnderRoot(packageRoot, fullModsFolder))
-                    return SongEditResult.Failed("请选择当前 Mods 目录以外的独立歌曲包。");
+                    return SongEditResult.Failed("请选择当前模组目录以外的独立曲包。");
 
                 var fallbackName = archive
                     ? request?.Release.Title ?? Path.GetFileNameWithoutExtension(sourcePath)
@@ -454,7 +454,7 @@ namespace DivaModManager
                 if (String.IsNullOrWhiteSpace(desiredName))
                     desiredName = SanitizeFileName(fallbackName);
                 if (String.IsNullOrWhiteSpace(desiredName))
-                    desiredName = "Imported Song";
+                    desiredName = "导入的歌曲";
                 Directory.CreateDirectory(Path.GetDirectoryName(stagingPath));
                 if (archive)
                     MovePackageDirectory(packageRoot, stagingPath, cancellationToken);
@@ -473,7 +473,7 @@ namespace DivaModManager
                 MovePackageDirectory(stagingPath, targetPath, cancellationToken);
 
                 return SongEditResult.Succeeded(
-                    $"歌曲包已作为独立 Mod 导入：{Path.GetFileName(targetPath)}" + ModLoader.RegisterInstall(targetPath),
+                    $"已导入独立曲包　{Path.GetFileName(targetPath)}" + ModLoader.RegisterInstall(targetPath),
                     installedModPath: targetPath);
             }
             catch (OperationCanceledException)
@@ -809,7 +809,7 @@ namespace DivaModManager
                         ? String.Empty
                         : $" 诊断：{song.RunStatusReasonsDisplay}";
                     throw new InvalidDataException(
-                        $"PV {song.PvId} 包含 Legacy 或未在 nc_db.toml 注册的官曲谱面。{detail}");
+                        $"PV {song.PvId} 包含传统谱面或未在 nc_db.toml 注册的官曲谱面。{detail}");
                 }
 
                 if (song.Format == SongFormat.AdditionalDifficulty)
@@ -1185,32 +1185,37 @@ namespace DivaModManager
             const int maximumFiles = 100000;
             long expandedBytes = 0;
             var fileCount = 0;
+            var buffer = new byte[64 * 1024];
             while (reader.MoveToNextEntry())
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var entry = reader.Entry;
+                if (!String.IsNullOrWhiteSpace(entry.LinkTarget))
+                    throw new InvalidDataException("压缩包包含符号链接，拒绝导入。");
                 if (entry.IsDirectory)
                     continue;
                 if (entry.IsEncrypted)
-                    throw new InvalidDataException("歌曲包已加密，无法导入。");
-                if (!String.IsNullOrWhiteSpace(entry.LinkTarget))
-                    throw new InvalidDataException("歌曲包包含符号链接，拒绝导入。");
+                    throw new InvalidDataException("压缩包已加密，无法导入。");
                 fileCount++;
                 expandedBytes = checked(expandedBytes + Math.Max(0, entry.Size));
                 if (fileCount > maximumFiles || expandedBytes > maximumExpandedBytes)
-                    throw new InvalidDataException("歌曲包解压后的文件数量或大小超过安全限制。");
+                    throw new InvalidDataException("解压后的文件数量或大小超过安全限制。");
 
                 var destination = GetSafeArchiveDestination(destinationRoot, entry.Key);
                 if (preview != null && !preview.ShouldExtract(destination, entry.Size))
                     continue;
                 Directory.CreateDirectory(Path.GetDirectoryName(destination));
                 using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                if (preview == null)
-                    reader.WriteEntryTo(output);
-                else
+                using var input = reader.OpenEntryStream();
+                try
                 {
-                    using var input = reader.OpenEntryStream();
-                    SongPacks.PreviewArchive.Copy(input, output, entry.Size, cancellationToken);
+                    StreamExtensions.CopyExact(input, output, entry.Size, buffer, cancellationToken);
+                }
+                catch
+                {
+                    // Avoid draining a cancelled entry while the reader is disposed.
+                    reader.Cancel();
+                    throw;
                 }
             }
         }
@@ -1225,6 +1230,7 @@ namespace DivaModManager
             const int maximumFiles = 100000;
             long expandedBytes = 0;
             var fileCount = 0;
+            var buffer = new byte[64 * 1024];
             using var archive = ZipFile.OpenRead(zipPath);
             foreach (var entry in archive.Entries)
             {
@@ -1233,7 +1239,9 @@ namespace DivaModManager
                     continue;
                 if (((entry.ExternalAttributes >> 16) & 0xF000) == 0xA000 ||
                     (entry.ExternalAttributes & (int)FileAttributes.ReparsePoint) != 0)
-                    throw new InvalidDataException("歌曲包包含符号链接，拒绝导入。");
+                    throw new InvalidDataException("压缩包包含符号链接，拒绝导入。");
+                if (entry.IsEncrypted)
+                    throw new InvalidDataException("压缩包已加密，无法导入。");
                 var destination = GetSafeArchiveDestination(destinationRoot, entry.FullName);
                 if (String.IsNullOrEmpty(entry.Name))
                 {
@@ -1244,18 +1252,15 @@ namespace DivaModManager
                 fileCount++;
                 expandedBytes = checked(expandedBytes + Math.Max(0, entry.Length));
                 if (fileCount > maximumFiles || expandedBytes > maximumExpandedBytes)
-                    throw new InvalidDataException("歌曲包解压后的文件数量或大小超过安全限制。");
+                    throw new InvalidDataException("解压后的文件数量或大小超过安全限制。");
                 if (preview != null && !preview.ShouldExtract(destination, entry.Length, entry.FullName))
                     continue;
                 Directory.CreateDirectory(Path.GetDirectoryName(destination));
+                using (var input = entry.Open())
+                using (var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    StreamExtensions.CopyExact(input, output, entry.Length, buffer, cancellationToken);
                 if (preview == null)
-                    entry.ExtractToFile(destination, false);
-                else
-                {
-                    using var input = entry.Open();
-                    using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                    SongPacks.PreviewArchive.Copy(input, output, entry.Length, cancellationToken);
-                }
+                    File.SetLastWriteTime(destination, entry.LastWriteTime.DateTime);
             }
         }
 
@@ -1445,11 +1450,11 @@ namespace DivaModManager
             var fullTarget = Path.GetFullPath(targetDirectory)
                 .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             if (!IsUnderRoot(fullRoot, fullTarget))
-                throw new InvalidDataException("歌曲内容目录越过 Mod 根目录。");
+                throw new InvalidDataException("歌曲内容目录超出模组根目录。");
 
             var current = new DirectoryInfo(fullRoot);
             if (current.Exists && IsReparsePoint(current))
-                throw new IOException("Mod 或 include 路径包含符号链接或联接点，拒绝执行写入。");
+                throw new IOException("模组或 include 路径包含符号链接或联接点，拒绝执行写入。");
             var relative = Path.GetRelativePath(fullRoot, fullTarget);
             if (relative == ".")
                 return;
@@ -1459,7 +1464,7 @@ namespace DivaModManager
                     continue;
                 current = new DirectoryInfo(Path.Combine(current.FullName, segment));
                 if (current.Exists && IsReparsePoint(current))
-                    throw new IOException("Mod 或 include 路径包含符号链接或联接点，拒绝执行写入。");
+                    throw new IOException("模组或 include 路径包含符号链接或联接点，拒绝执行写入。");
             }
         }
 
@@ -1522,7 +1527,7 @@ namespace DivaModManager
         private static void ValidateMetadataValue(string value, string label)
         {
             if (value != null && (value.IndexOf('\r') >= 0 || value.IndexOf('\n') >= 0 || value.IndexOf('\0') >= 0))
-                throw new InvalidDataException($"{label}不能包含换行或 NUL 字符。");
+                throw new InvalidDataException($"{label}不能包含换行或空字符。");
         }
 
         private static void WriteAtomically(string path, byte[] bytes)
@@ -1558,7 +1563,7 @@ namespace DivaModManager
                 if (!Directory.Exists(candidate) && !File.Exists(candidate))
                     return candidate;
             }
-            throw new IOException("无法生成唯一的 Mod 文件夹名称。");
+            throw new IOException("无法生成唯一的模组文件夹名称。");
         }
 
         private static string SanitizeFileName(string value)

@@ -24,7 +24,7 @@ namespace DivaModManager
             catch (Exception ex) when (ModLoader.IsConfigError(ex) || ex is JsonException)
             {
                 config = new Config();
-                logger?.WriteLine($"无法读取 Config.json，本次不会覆盖原配置。请修复或移走该文件并重启管理器。{ex.Message}", LoggerType.Error);
+                logger?.WriteLine($"无法读取 Config.json，本次不会覆盖原配置。请修复或移走该文件并重启管理器。{UserErrorMessage.From(ex)}", LoggerType.Error);
             }
         }
 
@@ -42,7 +42,7 @@ namespace DivaModManager
             }
             catch (Exception ex) when (ModLoader.IsConfigError(ex) || ex is JsonException)
             {
-                logger?.WriteLine($"无法保存管理器 Config.json。{ex.Message}", LoggerType.Error);
+                logger?.WriteLine($"无法保存管理器 Config.json。{UserErrorMessage.From(ex)}", LoggerType.Error);
             }
         }
     }

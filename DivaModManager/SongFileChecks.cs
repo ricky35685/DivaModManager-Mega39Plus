@@ -101,16 +101,16 @@ namespace DivaModManager
                 if (stream.Length == 0)
                     return "文件为 0 字节。请重新获取完整包并检查解压结果。";
                 Span<byte> data = stackalloc byte[128];
-                var read = stream.Read(data);
+                var read = stream.ReadAtLeast(data, data.Length, throwOnEndOfStream: false);
                 data = data[..read];
                 switch (Path.GetExtension(path).ToLowerInvariant())
                 {
                     case ".ogg":
                     case ".oga":
-                        if (read < 28 || Encoding.ASCII.GetString(data[..4]) != "OggS" || data[4] != 0)
+                        if (read < 28 || !data[..4].SequenceEqual("OggS"u8) || data[4] != 0)
                             return "Ogg 文件头不完整或格式与扩展名不符。请核对源文件。";
                         var begin = 27 + data[26];
-                        if (begin + 7 <= read && (data[begin] != 1 || Encoding.ASCII.GetString(data.Slice(begin + 1, 6)) != "vorbis"))
+                        if (begin + 7 <= read && (data[begin] != 1 || !data.Slice(begin + 1, 6).SequenceEqual("vorbis"u8)))
                             return "不是可识别的 Vorbis 音轨。请核对作者说明及实际编码。";
                         if (begin + 30 > stream.Length)
                             return "Vorbis 标识头不完整。请检查下载是否中断。";
@@ -118,8 +118,8 @@ namespace DivaModManager
                             return "Ogg 末尾至少 64 KiB 全为零，可能是下载或解压不完整。请用深度检查核对页校验。";
                         break;
                     case ".wav":
-                        if (read < 12 || Encoding.ASCII.GetString(data[..4]) != "RIFF" ||
-                            Encoding.ASCII.GetString(data.Slice(8, 4)) != "WAVE" ||
+                        if (read < 12 || !data[..4].SequenceEqual("RIFF"u8) ||
+                            !data.Slice(8, 4).SequenceEqual("WAVE"u8) ||
                             BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(4, 4)) + 8L > stream.Length)
                             return "WAV 头或文件长度异常。请重新获取完整音频。";
                         break;
@@ -135,7 +135,7 @@ namespace DivaModManager
                             return "未识别到常见 MP4 文件头。请核对视频是否完整。";
                         break;
                     case ".usm":
-                        if (read < 8 || Encoding.ASCII.GetString(data[..4]) != "CRID")
+                        if (read < 8 || !data[..4].SequenceEqual("CRID"u8))
                             return "未识别到 USM 文件头。请核对视频是否完整。";
                         break;
                 }
@@ -184,7 +184,7 @@ namespace DivaModManager
             progress?.Report($"正在静音检查选歌片段  0 / {candidates.Length}");
             // Each worker owns a different row, including all of its vocal
             // variants. Keep I/O and working set bounded on large libraries.
-            Parallel.ForEach(candidates, options, song =>
+            Parallel.ForEach(candidates, options, () => new float[4096], (song, _, buffer) =>
             {
                 token.ThrowIfCancellationRequested();
                 var e = song.Entry;
@@ -201,16 +201,15 @@ namespace DivaModManager
                         if (start >= reader.Duration.TotalSeconds)
                         {
                             song.Add(Selection, "选歌试听起点超出音频",
-                                $"{file.Label} 长 {reader.Duration.TotalSeconds:0.##} 秒，sabi.start_time 为 {start:0.##} 秒。请核对数据库与音频版本。", e.DatabasePath);
+                                $"{file.Label} 长 {reader.Duration.TotalSeconds:0.##} 秒，试听起点（sabi.start_time）为 {start:0.##} 秒。请核对数据库与音频版本。", e.DatabasePath);
                             // Check file integrity and decode its beginning too.
                         }
                         else if (length > 0 && start + length > reader.Duration.TotalSeconds + 0.25)
-                            song.Add(Selection, "选歌片段超出音频结尾", $"核对 {file.Label} 的时长及 sabi.play_time。", e.DatabasePath);
+                            song.Add(Selection, "选歌片段超出音频结尾", $"核对 {file.Label} 的时长及试听片段长度（sabi.play_time）。", e.DatabasePath);
                         if (start > 0 && start < reader.Duration.TotalSeconds)
                             reader.Seek(TimeSpan.FromSeconds(start));
                         // A bounded sample at the menu cue catches data that has
                         // a valid-looking header but cannot actually be decoded.
-                        var buffer = new float[4096];
                         var left = Math.Min(192000, reader.WaveFormat.SampleRate) * reader.WaveFormat.Channels;
                         var total = 0;
                         while (left > 0)
@@ -227,14 +226,15 @@ namespace DivaModManager
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
                     {
-                        var detail = ex is InvalidDataException ? ex.Message : "核对文件完整性、编码和试听起点。";
+                        var detail = ex is InvalidDataException ? UserErrorMessage.From(ex) : "核对文件完整性、编码和试听起点。";
                         song.Add(Selection, "选歌片段无法解码", $"无法读取 {file.Label}。{detail}", file.Path, audioFailure: true);
                     }
                 }
                 var count = Interlocked.Increment(ref completed);
                 if (count % 10 == 0 || count == candidates.Length)
                     progress?.Report($"正在静音检查选歌片段  {count} / {candidates.Length}");
-            });
+                return buffer;
+            }, _ => { });
         }
     }
 }

@@ -7,6 +7,8 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "DivaModManager", "DivaModMa
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "DivaModManager.Tests", "DivaModManager.Tests\DivaModManager.Tests.csproj", "{A1949272-78FC-4BAD-B151-06F69BFC0D7B}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "DivaModManager.WpfTests", "DivaModManager.WpfTests\DivaModManager.WpfTests.csproj", "{443444B1-1532-4E1B-A546-AAD8E38DE45C}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -21,6 +23,10 @@ Global
 		{A1949272-78FC-4BAD-B151-06F69BFC0D7B}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{A1949272-78FC-4BAD-B151-06F69BFC0D7B}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{A1949272-78FC-4BAD-B151-06F69BFC0D7B}.Release|Any CPU.Build.0 = Release|Any CPU
+		{443444B1-1532-4E1B-A546-AAD8E38DE45C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{443444B1-1532-4E1B-A546-AAD8E38DE45C}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{443444B1-1532-4E1B-A546-AAD8E38DE45C}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{443444B1-1532-4E1B-A546-AAD8E38DE45C}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

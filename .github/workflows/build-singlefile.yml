@@ -39,6 +39,13 @@ jobs:
       - name: Test
         run: dotnet test DivaModManager.sln -c Release --no-restore
 
+      - name: Check Chinese interface text
+        shell: pwsh
+        run: |
+          dotnet run --project scripts/ZhAudit/ZhAudit.csproj -c Release -- --self-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet run --project scripts/ZhAudit/ZhAudit.csproj -c Release --no-build -- --check
+
       - name: Package and verify the Windows executable
         id: package
         shell: pwsh

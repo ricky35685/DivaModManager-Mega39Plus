@@ -17,7 +17,7 @@ namespace DivaModManager.UI
         private IReadOnlyList<RepairSource> candidates;
         private string origin;
 
-        private IReadOnlyList<Item> ReadBackups(CancellationToken token)
+        private static IReadOnlyList<Item> ReadBackups(RepairTarget target, RepairJournal latest, CancellationToken token)
         {
             var result = new List<Item>();
             void TryAdd(string path, string title)
@@ -127,7 +127,7 @@ namespace DivaModManager.UI
         private async void PasteLink_Click(object sender, RoutedEventArgs e)
         {
             var dialog = new SongPackDialog(this, "指定修复来源",
-                "粘贴公开的 Google Drive 文件或文件夹链接，或输入 GameBanana、Diva 云盘的发布页地址或编号（如 DMA 158）。\n\n下载后先检查，确认修复前不改动已安装的曲包。", "继续", "");
+                "粘贴公开的 Google Drive 文件或文件夹链接，或输入发布页地址或编号（如“香蕉网 158”“Diva 云盘 158”）。\n\n下载后先检查，确认修复前不改动已安装的曲包。", "继续", "");
             if (dialog.ShowDialog() != true)
                 return;
             if (DriveLink.Parse(dialog.Answer) is DriveLink link)
@@ -135,7 +135,7 @@ namespace DivaModManager.UI
                 await DownloadAsync(new PackDownloadLink(link), null);
                 return;
             }
-            if (!PackPage.TryParse(dialog.Answer, out var id))
+            if (!PackPage.TryParseInput(dialog.Answer, out var id))
             {
                 SetStatus("请粘贴 Google Drive 分享链接或支持的曲包发布页。", true);
                 return;
@@ -174,16 +174,11 @@ namespace DivaModManager.UI
                 {
                     if (!transferring || operation?.Token != token || token.IsCancellationRequested)
                         return;
-                    Activity.IsIndeterminate = value.Length is not > 0;
-                    var percent = "";
-                    if (value.Length is > 0)
-                    {
-                        Activity.Value = value.Received * 100.0 / value.Length.Value;
-                        percent = $" / {StringConverters.FormatSize(value.Length.Value)}  ·  {Activity.Value:F1}%";
-                    }
+                    Activity.IsIndeterminate = value.Percent == null;
+                    if (value.Percent is double percent)
+                        Activity.Value = percent;
                     SetStatus((value.Retry > 0 ? $"正在续传（第 {value.Retry} 次）  ·  " : "") +
-                        $"{value.Name}  ·  {StringConverters.FormatSize(value.Received)}{percent}  ·  " +
-                        StringConverters.FormatSize((long)value.BytesPerSecond) + "/s");
+                        $"{value.Name}  ·  {value.Summary}");
                 });
                 using var archive = await client.DownloadAsync(link, library.Folder, description =>
                     Dispatcher.InvokeAsync(() =>

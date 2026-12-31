@@ -5,7 +5,7 @@
         Title="修复曲包" Width="880" Height="675" MinWidth="745" MinHeight="530"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         Background="#1B2125" Foreground="#EFF4F5" FontFamily="Microsoft YaHei UI" FontSize="13"
-        Loaded="Window_Loaded" Closing="Window_Closing" Closed="Window_Closed"
+        Loaded="Window_Loaded" Closing="Window_Closing" Closed="Window_Closed" PreviewKeyDown="Window_KeyDown"
         AllowDrop="True" PreviewDragOver="Window_DragOver" Drop="Window_Drop">
     <Window.Resources>
         <ResourceDictionary Source="SongPackResources.xaml"/>
@@ -47,15 +47,19 @@
             </Grid.RowDefinitions>
             <StackPanel x:Name="Modes" Orientation="Horizontal" Margin="0,0,0,15">
                 <Button x:Name="Sources" Content="重新下载与修复" Style="{StaticResource Primary}" Click="Sources_Click" Margin="0,0,8,0"/>
-                <Button x:Name="Mounts" Content="挂载子目录" Click="Mounts_Click" Margin="0,0,8,0"/>
-                <Button x:Name="Cues" Content="调整选歌时间" Click="Cues_Click"/>
+                <Button x:Name="Mounts" Content="挂载子目录" Click="Mounts_Click" Margin="0,0,8,0"
+                        ToolTip="让加载器识别曲包内遗漏的歌曲目录。保留文件位置、启用状态和加载顺序。"/>
+                <Button x:Name="Cues" Content="调整选歌时间" Click="Cues_Click"
+                        ToolTip="检查选歌试听片段是否超出音轨时长。只调整勾选歌曲的起点与时长。"/>
             </StackPanel>
             <DockPanel Grid.Row="1" Margin="0,0,0,9">
                 <StackPanel x:Name="SourceTools" Orientation="Horizontal" DockPanel.Dock="Right">
-                    <Button x:Name="Online" Content="联网查找" Padding="10,5" Margin="0,0,7,0" Click="Online_Click"/>
+                    <Button x:Name="Online" Content="联网查找" Padding="10,5" Margin="0,0,7,0" Click="Online_Click"
+                            ToolTip="刷新 GameBanana 和 Diva 云盘的曲包目录后重新匹配。"/>
                     <Button x:Name="PasteLink" Content="粘贴链接…" Padding="10,5" Margin="0,0,7,0" Click="PasteLink_Click"
                             ToolTip="Google Drive 分享链接、GameBanana 或 Diva 云盘发布页"/>
-                    <Button x:Name="Browse" Content="本地文件…" Padding="10,5" Click="Browse_Click"/>
+                    <Button x:Name="Browse" Content="本地文件…" Padding="10,5" Click="Browse_Click"
+                            ToolTip="选择 ZIP、7z、RAR 完整包，或选择曲包目录里的 config.toml。"/>
                 </StackPanel>
                 <StackPanel x:Name="CompareTools" Visibility="Collapsed" Orientation="Horizontal" DockPanel.Dock="Right">
                     <Button x:Name="Back" Style="{StaticResource Link}" Content="更换来源" Margin="6,0,8,0" Click="Sources_Click"/>
@@ -65,7 +69,8 @@
                 <TextBlock x:Name="Heading" Style="{StaticResource Heading}" Text="选择完整曲包" TextTrimming="CharacterEllipsis"/>
             </DockPanel>
             <StackPanel Grid.Row="2">
-                <TextBlock x:Name="Hint" Style="{StaticResource Note}" Margin="0,0,0,10" LineHeight="19"/>
+                <TextBlock x:Name="Hint" Style="{StaticResource Note}" Margin="0,0,0,10" LineHeight="19"
+                           TextTrimming="CharacterEllipsis" MaxHeight="57" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                 <Border x:Name="Notices" Background="#332F25" Padding="12,8" CornerRadius="5" Visibility="Collapsed" Margin="0,0,0,10">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="85">
                         <TextBlock x:Name="Warning" TextWrapping="Wrap" Foreground="#FFD494" FontSize="12" LineHeight="19"/>
@@ -151,7 +156,10 @@
         <Border Grid.Row="2" Background="{StaticResource Surface}" BorderBrush="{StaticResource Rule}" BorderThickness="0,1,0,0"
                 Padding="23,11">
             <DockPanel>
-                <Button x:Name="Dismiss" DockPanel.Dock="Right" Content="关闭" Click="Dismiss_Click" Padding="17,6" Margin="12,0,0,0"/>
+                <Button x:Name="Dismiss" DockPanel.Dock="Right" Content="关闭" Click="Dismiss_Click" Padding="17,6"
+                        Margin="12,0,0,0" ToolTip="操作中按 Esc 取消，空闲时按 Esc 关闭。"/>
+                <Button x:Name="Retry" DockPanel.Dock="Right" Content="重新检查" Click="Retry_Click"
+                        Style="{StaticResource Primary}" Padding="17,6" Margin="12,0,0,0" Visibility="Collapsed"/>
                 <ProgressBar x:Name="Activity" DockPanel.Dock="Left" Width="95" Height="5" Foreground="{StaticResource Accent}"
                              BorderThickness="0" Margin="0,0,13,0" IsIndeterminate="True" Visibility="Collapsed"/>
                 <ScrollViewer MaxHeight="59" VerticalScrollBarVisibility="Auto" VerticalAlignment="Center">

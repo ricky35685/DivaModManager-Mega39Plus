@@ -361,10 +361,11 @@
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Top" Margin="11,12,11,5">
                         <Grid>
-                            <TextBox x:Name="PackSearch" TextChanged="PackSearch_Changed" ToolTip="按曲包、目录、作者或版本查找" Padding="8,6,24,6"/>
+                            <TextBox x:Name="PackSearch" TextChanged="PackSearch_Changed" ToolTip="按曲包、目录、作者或版本查找" Padding="8,6,24,6"
+                                     AutomationProperties.Name="搜索曲包"/>
                             <TextBlock x:Name="PackPlaceholder" Style="{StaticResource Metadata}" IsHitTestVisible="False" Text="搜索曲包或作者" Margin="10,0"/>
                             <Button x:Name="ClearPackSearch" HorizontalAlignment="Right" Style="{StaticResource Link}"
-                                    Click="ClearPack_Click" Content="×" Visibility="Collapsed"/>
+                                    Click="ClearPack_Click" Content="×" Visibility="Collapsed" AutomationProperties.Name="清空曲包搜索" ToolTip="清空曲包搜索"/>
                         </Grid>
                         <Button x:Name="AllPacksButton" Margin="0,7,0,0" Style="{StaticResource Link}"
                                 Content="全部曲包" Click="AllPacks_Click" HorizontalContentAlignment="Left"/>
@@ -393,7 +394,7 @@
                             <TextBlock x:Name="ScopeTitle" Text="全部曲包" Style="{StaticResource Label}" FontSize="16"/>
                         </DockPanel>
                         <DockPanel Margin="0,3,0,8">
-                            <ComboBox x:Name="SortBox" DockPanel.Dock="Right" Height="26" FontSize="12" Width="104"
+                            <ComboBox x:Name="SortBox" DockPanel.Dock="Right" Height="26" FontSize="12" Width="116"
                                       Margin="8,0,0,0" ToolTip="歌曲排序方式" AutomationProperties.Name="歌曲排序"
                                       SelectionChanged="Sort_Changed" SelectedIndex="0">
                                 <ComboBoxItem Content="PV 编号" Tag="Id"/>
@@ -407,11 +408,11 @@
                         </DockPanel>
                         <Grid>
                             <TextBox x:Name="SearchBox" TextChanged="SearchBox_TextChanged" Padding="9,6,28,6"
-                                     ToolTip="搜索歌名、作者、PV ID、模组、资源文件名或诊断"/>
-                            <TextBlock x:Name="SearchPlaceholder" Text="搜索歌曲、作者、PV ID 或文件" Style="{StaticResource Metadata}"
+                                     ToolTip="搜索歌名、作者、PV 编号、模组、难度、资源文件名或诊断" AutomationProperties.Name="搜索歌曲"/>
+                            <TextBlock x:Name="SearchPlaceholder" Text="搜索歌曲、作者、PV 编号或文件" Style="{StaticResource Metadata}"
                                        Margin="10,0" IsHitTestVisible="False"/>
                             <Button x:Name="ClearSearchButton" Style="{StaticResource Link}" HorizontalAlignment="Right"
-                                    Content="×" Click="ClearSearchButton_Click" Visibility="Collapsed"/>
+                                    Content="×" Click="ClearSearchButton_Click" Visibility="Collapsed" AutomationProperties.Name="清空歌曲搜索" ToolTip="清空歌曲搜索"/>
                         </Grid>
                         <Grid Margin="0,8,0,0">
                             <Grid.ColumnDefinitions>
@@ -419,12 +420,12 @@
                                 <ColumnDefinition Width="0.95*"/>
                                 <ColumnDefinition Width="1.15*"/>
                             </Grid.ColumnDefinitions>
-                            <ComboBox x:Name="DifficultyFilterBox" DisplayMemberPath="DisplayName" ToolTip="按谱面难度筛选"
+                            <ComboBox x:Name="DifficultyFilterBox" DisplayMemberPath="DisplayName" ToolTip="按谱面难度筛选" AutomationProperties.Name="难度筛选"
                                       SelectionChanged="FilterComboBox_SelectionChanged"/>
                             <ComboBox x:Name="LevelFilterBox" Grid.Column="1" Margin="6,0,0,0" DisplayMemberPath="DisplayName"
-                                      ToolTip="按星级筛选" SelectionChanged="FilterComboBox_SelectionChanged"/>
+                                      ToolTip="按星级筛选" AutomationProperties.Name="星级筛选" SelectionChanged="FilterComboBox_SelectionChanged"/>
                             <ComboBox x:Name="RunStatusFilterBox" Grid.Column="2" Margin="6,0,0,0" DisplayMemberPath="DisplayName"
-                                      ToolTip="按最终判定或未登记资源筛选" SelectionChanged="FilterComboBox_SelectionChanged"/>
+                                      ToolTip="按最终判定或未登记资源筛选" AutomationProperties.Name="状态筛选" SelectionChanged="FilterComboBox_SelectionChanged"/>
                         </Grid>
                     </StackPanel>
                 </Border>
@@ -451,7 +452,7 @@
                                         <TextBlock x:Name="RowTitle" Text="{Binding SongName}" Style="{StaticResource Label}"/>
                                         <TextBlock Text="{Binding Secondary}" Style="{StaticResource Metadata}" Margin="0,4,0,0"/>
                                     </StackPanel>
-                                    <StackPanel Grid.Column="3" VerticalAlignment="Center" HorizontalAlignment="Right">
+                                    <StackPanel Grid.Column="3" VerticalAlignment="Center" HorizontalAlignment="Right" MaxWidth="98">
                                         <TextBlock Text="{Binding Diagnosis}" Foreground="{Binding DiagnosisColor}" FontSize="12" HorizontalAlignment="Right"/>
                                         <TextBlock Text="{Binding LevelSummary}" Style="{StaticResource Metadata}" HorizontalAlignment="Right" Margin="0,4,0,0"/>
                                     </StackPanel>
@@ -520,7 +521,7 @@
                             </DockPanel>
                             <UniformGrid Columns="4" Margin="0,8,0,10">
                                 <RadioButton x:Name="ChecksTab" Content="检查" Style="{StaticResource DetailSection}" IsChecked="True"/>
-                                <RadioButton x:Name="ArtTab" Content="图片" Style="{StaticResource DetailSection}" Checked="ArtTab_Checked"/>
+                                <RadioButton x:Name="ArtTab" Content="图片" Style="{StaticResource DetailSection}" Checked="ArtTab_Checked" Unchecked="ArtTab_Unchecked"/>
                                 <RadioButton x:Name="FilesTab" Content="资源" Style="{StaticResource DetailSection}"/>
                                 <RadioButton x:Name="EditTab" Content="编辑" Style="{StaticResource DetailSection}"/>
                             </UniformGrid>
@@ -598,7 +599,7 @@
                                     </StackPanel>
                                 </Border>
                                 <Button x:Name="ReplaceArtworkButton" Content="替换当前图片" Click="ReplaceArtworkButton_Click"
-                                        IsEnabled="False" ToolTip="只改写选中的 Sprite，写入前备份 FARC"/>
+                                        IsEnabled="False" ToolTip="仅替换选中的图片，写入前先备份 FARC 图片档"/>
                             </StackPanel>
                             <StackPanel Visibility="{Binding IsChecked, ElementName=FilesTab, Converter={StaticResource VisibleIf}}">
                                  <Border Margin="0,0,0,14"
@@ -621,6 +622,7 @@
                                 <TextBlock Foreground="{StaticResource MutedBrush}" FontSize="12" Text="资源状态" />
                                 <TextBlock x:Name="DetailsAssetStatusText"
                                            Margin="0,5,0,0"
+                                           LineHeight="20"
                                            Text="—"
                                            TextWrapping="Wrap" />
                                 <TextBlock x:Name="DetailsWarningText"
@@ -662,7 +664,7 @@
                                                    Foreground="#FF8A80"
                                                    FontSize="12"
                                                    FontWeight="SemiBold"
-                                                   Text="PVID 冲突路径" />
+                                                   Text="PV 编号冲突路径" />
                                         <ItemsControl x:Name="ConflictSourcesItems"
                                                       ItemTemplate="{StaticResource SongSourcePathTemplate}" />
                                     </StackPanel>

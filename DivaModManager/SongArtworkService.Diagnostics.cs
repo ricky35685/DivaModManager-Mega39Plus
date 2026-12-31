@@ -94,9 +94,9 @@ namespace DivaModManager
             // A replacement reusing an ID and its existing name can be
             // deliberate. Report only IDs which map to distinct identities.
             foreach (var group in bindings.GroupBy(b => b.Sprite.Id))
-                Compare(group, "Sprite", b => b.Sprite.Name);
+                Compare(group, "图块", b => b.Sprite.Name);
             foreach (var group in bindings.GroupBy(b => b.Sprite.SetId))
-                Compare(group, "SpriteSet", b => b.Sprite.SetFileName);
+                Compare(group, "图集", b => b.Sprite.SetFileName);
 
             void Compare(IGrouping<uint, BindingSource> group, string type, Func<BindingSource, string> key)
             {
@@ -112,7 +112,7 @@ namespace DivaModManager
                         $"{key(conflict)} 使用相同编号。请分别启用两个来源，对比游戏内图片。";
                     foreach (var song in byPv[row.Pv])
                         song.Add(SongConcern.Artwork | SongConcern.Conflict,
-                            $"{type} 编号 {group.Key} 指向不同内容", description, conflict.Database);
+                            $"{type}编号 {group.Key} 指向不同内容", description, conflict.Database);
                 }
             }
 

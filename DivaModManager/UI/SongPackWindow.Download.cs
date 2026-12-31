@@ -72,6 +72,11 @@ namespace DivaModManager.UI
                 Status(preview ? $"正在连接 {file.Provider}，仅下载到临时目录供试听…" :
                     $"正在连接 {file.Provider}，完成后将自动核对完整包…");
                 RefreshButton.Content = "取消下载";
+                TransferName.Text = file.FileName ?? row.Title;
+                TransferStats.Text = "正在等待服务器响应…";
+                TransferPanel.Visibility = Visibility.Visible;
+                Activity.Width = 190;
+                Activity.IsIndeterminate = true;
                 var progress = new Progress<PackTransferProgress>(value =>
                 {
                     if (transferring && current == operation && !token.IsCancellationRequested)
@@ -85,7 +90,7 @@ namespace DivaModManager.UI
                 if (preview && !await PreviewAsync(archive.FilePath, $"{file.Provider}  ·  {archive.Name}", row, true))
                     return;
                 token.ThrowIfCancellationRequested();
-                Status("正在解包、检查歌曲文件和 PV ID…");
+                Status("正在解包、检查歌曲文件和 PV 编号…");
                 await InstallAsync(row, archive.FilePath, item.Source, archive.Name);
             }
             catch (Exception ex) { Report(ex); }
@@ -102,7 +107,7 @@ namespace DivaModManager.UI
             token.ThrowIfCancellationRequested();
             var message = row.Title + (String.IsNullOrWhiteSpace(description) ? "" : "\n" + description) +
                 "\n\nGoogle Drive 无法扫描此文件。请只继续下载你信任的完整包。" +
-                (preview ? "\n仅下载到临时目录供试听。确认安装后才会改动 Mods。" :
+                (preview ? "\n仅下载到临时目录供试听。确认安装后才会改动模组目录。" :
                     row.Installed ? $"\n校验通过后将备份并更新「{row.Local.Folder}」。" : "\n校验通过后将自动安装。");
             var dialog = new SongPackDialog(this, "Google Drive 下载确认", message, "继续下载");
             dialog.Accept.IsDefault = false;
@@ -126,7 +131,7 @@ namespace DivaModManager.UI
                     if (!entry.Link.IsFolder && accepts?.Invoke(entry.Name) == false)
                         continue;
                     options.Add(new PackOption(entry.Name, (entry.Link.IsFolder ? "文件夹" : "压缩包") +
-                        (entry.Modified.Length > 0 ? "  ·  " + entry.Modified : ""), entry,
+                        (entry.Modified.Length > 0 ? "  ·  修改于 " + entry.ModifiedLabel : ""), entry,
                         entry.Link.IsFolder ? "打开文件夹" : action));
                 }
                 if (options.Count == 0)
@@ -152,20 +157,11 @@ namespace DivaModManager.UI
 
         private void ShowTransfer(PackTransferProgress value, bool preview)
         {
-            TransferPanel.Visibility = Visibility.Visible;
             TransferName.Text = value.Name;
-            var received = StringConverters.FormatSize(value.Received);
-            var speed = StringConverters.FormatSize((long)value.BytesPerSecond) + "/s";
-            Activity.Width = 190;
-            Activity.IsIndeterminate = value.Length is not > 0;
-            if (value.Length is > 0)
-            {
-                var percent = value.Received * 100.0 / value.Length.Value;
+            TransferStats.Text = value.Summary;
+            Activity.IsIndeterminate = value.Percent == null;
+            if (value.Percent is double percent)
                 Activity.Value = percent;
-                TransferStats.Text = $"{received} / {StringConverters.FormatSize(value.Length.Value)}    ·    {speed}    ·    {percent:F1}%";
-            }
-            else
-                TransferStats.Text = $"{received}    ·    {speed}";
             Status(value.Retry > 0 ? $"连接中断，正在从上次进度继续下载（第 {value.Retry} 次）…" :
                 preview ? "正在下载完整包供试听，尚未安装。" : "正在下载完整包，下载后自动检查并安装。");
         }

@@ -1,566 +1,246 @@
-﻿using System;
+using DivaModManager.SongPacks;
+using DivaModManager.UI;
+using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
-using System.Net.Http;
-using System.Threading;
-using System.Text.Json;
-using SharpCompress.Common;
-using System.Text.RegularExpressions;
-using SharpCompress.Readers;
-using DivaModManager.UI;
-using SharpCompress.Archives.SevenZip;
-using System.Linq;
 
 namespace DivaModManager
 {
     public class ModDownloader
     {
-        private string URL_TO_ARCHIVE;
-        private string URL;
-        private string DL_ID;
-        private string MOD_TYPE;
-        private string MOD_ID;
-        private string fileName;
-        private bool cancelled;
-        private HttpClient client = new();
-        private CancellationTokenSource cancellationToken = new();
-        private GameBananaAPIV4 response = new();
-        private DivaModArchivePost DMAresponse = new();
-        private ProgressBox progressBox;
-        public async void BrowserDownload(string game, GameBananaRecord record)
+        // Retain the original event entry points. The main window awaits the Task
+        // variants so its busy state covers the download, validation and commit.
+        public async void BrowserDownload(string game, GameBananaRecord record) => await BrowserDownloadAsync(game, record);
+        public async void DMABrowserDownload(string game, DivaModArchivePost post) => await DMABrowserDownloadAsync(game, post);
+
+        public Task BrowserDownloadAsync(string game, GameBananaRecord record) => RunAsync(async (main, mods) =>
         {
-            if (String.IsNullOrEmpty(Global.config.Configs[Global.config.CurrentGame].ModsFolder)
-                || !Directory.Exists(Global.config.Configs[Global.config.CurrentGame].ModsFolder))
+            if (record.IsSongPack && SongPackRelease.TryGetId(record.Link?.ToString(), out var id))
             {
-                MessageBox.Show($"Please click Setup before installing mods!", "Warning", MessageBoxButton.OK, MessageBoxImage.Warning);
-                Global.logger.WriteLine("Please click Setup before installing mods!", LoggerType.Warning);
+                main.ShowSongPacks(id);
                 return;
             }
-            DownloadWindow downloadWindow = new DownloadWindow(record);
-            downloadWindow.ShowDialog();
-            if (downloadWindow.YesNo)
-            {
-                string downloadUrl = null;
-                string fileName = null;
-                if (record.AllFiles.Count == 1)
-                {
-                    downloadUrl = record.AllFiles[0].DownloadUrl;
-                    fileName = record.AllFiles[0].FileName;
-                }
-                else if (record.AllFiles.Count > 1)
-                {
-                    UpdateFileBox fileBox = new UpdateFileBox(record.AllFiles, record.Title);
-                    fileBox.Activate();
-                    fileBox.ShowDialog();
-                    downloadUrl = fileBox.chosenFileUrl;
-                    fileName = fileBox.chosenFileName;
-                }
-                if (downloadUrl != null && fileName != null)
-                {
-                    await DownloadFile(downloadUrl, fileName, new Progress<DownloadProgress>(ReportUpdateProgress),
-                                CancellationTokenSource.CreateLinkedTokenSource(cancellationToken.Token));
-                    if (!cancelled)
-                        await Task.Run(() => ExtractFile(fileName, game, record));
-                }
-            }
-        }
-        public async void DMABrowserDownload(string game, DivaModArchivePost post)
+            if (!Confirm(new DownloadWindow(record)))
+                return;
+            var metadata = ModTransferMetadata.From(record);
+            var selected = ChooseBanana(main, record.AllFiles, record.AlternateFileSources, record.Title, metadata, false);
+            if (selected != null)
+                await TransferAsync(main, selected, mods, record.Title, metadata);
+        });
+
+        public Task DMABrowserDownloadAsync(string game, DivaModArchivePost post) => RunAsync(async (main, mods) =>
         {
-            if (String.IsNullOrEmpty(Global.config.Configs[Global.config.CurrentGame].ModsFolder)
-                || !Directory.Exists(Global.config.Configs[Global.config.CurrentGame].ModsFolder))
+            if (post.IsSongPack)
             {
-                MessageBox.Show($"Please click Setup before installing mods!", "Warning", MessageBoxButton.OK, MessageBoxImage.Warning);
-                Global.logger.WriteLine("Please click Setup before installing mods!", LoggerType.Warning);
+                main.ShowSongPacks(-post.ID);
                 return;
             }
-            DownloadWindow downloadWindow = new DownloadWindow(post);
-            downloadWindow.ShowDialog();
-            if (downloadWindow.YesNo)
-            {
-                string downloadUrl = null;
-                string fileName = null;
-                if (post.Files.Count == 1)
-                {
-                    downloadUrl = post.Files[0].ToString();
-                    fileName = post.FileNames[0];
-                }
-                else if (post.Files.Count > 1)
-                {
-                    UpdateFileBoxDMA fileBox = new UpdateFileBoxDMA(post);
-                    fileBox.Activate();
-                    fileBox.ShowDialog();
-                    downloadUrl = fileBox.chosenFileUrl.ToString();
-                    fileName = fileBox.chosenFileName;
-                }
-                if (downloadUrl != null && fileName != null)
-                {
-                    await DownloadFile(downloadUrl, fileName, new Progress<DownloadProgress>(ReportUpdateProgress),
-                                CancellationTokenSource.CreateLinkedTokenSource(cancellationToken.Token));
-                    if (!cancelled)
-                        await Task.Run(() => ExtractFile(fileName, game, post));
-                }
-            }
-        }
+            if (!Confirm(new DownloadWindow(post)))
+                return;
+            var selected = ChooseDiva(post);
+            if (selected != null)
+                await TransferAsync(main, selected, mods, post.Name, ModTransferMetadata.From(post));
+        });
+
         public async void Download(string line, bool running)
         {
-            if (String.IsNullOrEmpty(Global.config.Configs[Global.config.CurrentGame].ModsFolder)
-                || !Directory.Exists(Global.config.Configs[Global.config.CurrentGame].ModsFolder))
+            try { await DownloadAsync(line); }
+            finally { if (running) Application.Current?.Shutdown(); }
+        }
+
+        public Task DownloadAsync(string line) => RunAsync(async (main, mods) =>
+        {
+            var (page, fileId) = ModTransferPage.ParseProtocol(line);
+            using var cancellation = new CancellationTokenSource();
+            var wait = new ProgressBox(cancellation) { Title = "一键安装" };
+            ModTransferResult result;
+            try
             {
-                MessageBox.Show($"Please click Setup before installing mods!", "Warning", MessageBoxButton.OK, MessageBoxImage.Warning);
-                Global.logger.WriteLine("Please click Setup before installing mods!", LoggerType.Warning);
+                wait.BeginProcessing("正在读取模组资料…", page.Label);
+                wait.Show();
+                var rows = await new ModTransferCatalog().LookupAsync([page], cancellation.Token);
+                cancellation.Token.ThrowIfCancellationRequested();
+                result = rows[page];
+            }
+            finally { wait.Complete(); }
+
+            if (result.Error != null)
+                throw new InvalidDataException(result.Error);
+            if (result.IsSongPack)
+            {
+                main.ShowSongPacks(page.PackKey);
                 return;
             }
-            if (ParseProtocol(line))
+            if (result.Diva != null)
             {
-                if (await GetData())
-                {
-                    if (URL.Contains("gamebanana", StringComparison.CurrentCultureIgnoreCase))
-                    {
-                        DownloadWindow downloadWindow = new DownloadWindow(response);
-                        downloadWindow.ShowDialog();
-                        if (downloadWindow.YesNo)
-                        {
-                            await DownloadFile(URL_TO_ARCHIVE, fileName, new Progress<DownloadProgress>(ReportUpdateProgress),
-                                CancellationTokenSource.CreateLinkedTokenSource(cancellationToken.Token));
-                            if (!cancelled)
-                                await Task.Run(() => ExtractFile(fileName, response.Game.Name, response));
-                        }
-                    }
-                    else if (URL.Contains("divamodarchive", StringComparison.CurrentCultureIgnoreCase))
-                    {
-                        DownloadWindow downloadWindow = new DownloadWindow(DMAresponse);
-                        downloadWindow.ShowDialog();
-                        if (downloadWindow.YesNo)
-                        {
-                            await DownloadFile(DMAresponse.Files[0].ToString(), fileName, new Progress<DownloadProgress>(ReportUpdateProgress),
-                                CancellationTokenSource.CreateLinkedTokenSource(cancellationToken.Token));
-                            if (!cancelled)
-                                await Task.Run(() => ExtractFile(fileName, "Project DIVA Mega Mix+", DMAresponse));
-                        }
-                    }
-                }
+                if (!Confirm(new DownloadWindow(result.Diva)))
+                    return;
+                var selected = ChooseDiva(result.Diva);
+                if (selected != null)
+                    await TransferAsync(main, selected, mods, result.Diva.Name, ModTransferMetadata.From(result.Diva));
+                return;
             }
-            if (running)
-                Environment.Exit(0);
+
+            var item = result.Banana;
+            var requested = TransferDialog.FilesFor(item.Files)
+                .FirstOrDefault(f => ModTransferPage.BananaFileId(f.FileUrl) == fileId)
+                ?? throw new InvalidDataException("发布页已不提供所请求的文件，请重新选择下载。");
+            if (Confirm(new DownloadWindow(item)))
+                await TransferAsync(main, requested, mods, item.Title, ModTransferMetadata.From(item));
+        });
+
+        private static bool Confirm(DownloadWindow prompt)
+        {
+            prompt.ShowDialog();
+            return prompt.YesNo;
         }
 
-        private async Task<bool> GetData()
+        private static string CurrentMods()
         {
-            try
-            {
-                if (URL.Contains("gamebanana", StringComparison.CurrentCultureIgnoreCase))
-                {
-                    string responseString = await client.GetStringAsync(URL);
-                    response = JsonSerializer.Deserialize<GameBananaAPIV4>(responseString);
-                    fileName = response.Files.Where(x => x.Id == DL_ID).ToArray()[0].FileName;
-                    return true;
-                }
-                else if (URL.Contains("divamodarchive", StringComparison.CurrentCultureIgnoreCase))
-                {
-                    string responseString = await client.GetStringAsync(URL);
-                    DMAresponse = JsonSerializer.Deserialize<DivaModArchivePost>(responseString                                          );
-                    fileName = DMAresponse.FileNames[0];
-                    return true;
-                }
-                else
-                    return false;
-            }
-            catch (Exception e)
-            {
-                MessageBox.Show($"Error while fetching data {e.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return false;
-            }
-        }
-        private void ReportUpdateProgress(DownloadProgress progress)
-        {
-            if (progress.Percentage == 1)
-            {
-                progressBox.finished = true;
-            }
-            progressBox.progressBar.Value = progress.Percentage * 100;
-            progressBox.taskBarItem.ProgressValue = progress.Percentage;
-            progressBox.progressTitle.Text = $"Downloading {progress.FileName}...";
-            progressBox.progressText.Text = $"{Math.Round(progress.Percentage * 100, 2)}% " +
-                $"({StringConverters.FormatSize(progress.DownloadedBytes)} of {StringConverters.FormatSize(progress.TotalBytes)})";
+            if (Global.config?.CurrentGame is string key && Global.config.Configs?.TryGetValue(key, out var game) == true &&
+                Directory.Exists(game?.ModsFolder))
+                return ModTransferInstaller.ModsPath(game.ModsFolder);
+            throw new DirectoryNotFoundException("请先在「游戏设置」中指定游戏与模组目录。");
         }
 
-        private bool ParseProtocol(string line)
+        private static async Task RunAsync(Func<MainWindow, string, Task> operation)
         {
             try
             {
-                line = line.Replace("divamodmanager:", "");
-                string[] data = line.Split(',');
-                // GameBanana 1-click install
-                if (data.Length > 1)
-                {
-                    URL_TO_ARCHIVE = data[0];
-                    // Used to grab file info from dictionary
-                    var match = Regex.Match(URL_TO_ARCHIVE, @"\d*$");
-                    DL_ID = match.Value;
-                    MOD_TYPE = data[1];
-                    MOD_ID = data[2];
-                    URL = $"https://gamebanana.com/apiv6/{MOD_TYPE}/{MOD_ID}?_csvProperties=_sName,_aGame,_sProfileUrl,_aPreviewMedia,_sDescription,_aSubmitter,_aCategory,_aSuperCategory,_aFiles,_tsDateUpdated,_aAlternateFileSources,_bHasUpdates,_aLatestUpdates";
-                    return true;
-                }
-                // DivaModArchive 1-click install
-                else if (data.Length == 1)
-                {
-                    MOD_ID = data[0].Replace("dma/", String.Empty);
-                    URL = $"https://divamodarchive.com/api/v1/posts/{MOD_ID}";
-                    return true;
-                }
-                else
-                    return false;
-            }
-            catch (Exception e)
-            {
-                MessageBox.Show($"Error while parsing {line}: {e.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return false;
-            }
-        }
-        private void ExtractFile(string fileName, string game, GameBananaRecord record)
-        {
-            switch (game)
-            {
-                case "Hatsune Miku: Project DIVA Mega Mix+":
-                    game = "Project DIVA Mega Mix+";
-                    break;
-            }
-            string _ArchiveSource = $@"{Global.assemblyLocation}{Global.s}Downloads{Global.s}{fileName}";
-            string _ArchiveType = Path.GetExtension(fileName);
-            string ArchiveDestination = $@"{Global.assemblyLocation}{Global.s}temp";
-            Directory.CreateDirectory(ArchiveDestination);
-            if (File.Exists(_ArchiveSource))
-            {
-                try
-                {
-                    if (Path.GetExtension(_ArchiveSource).Equals(".7z", StringComparison.InvariantCultureIgnoreCase))
-                    {
-                        using (var archive = ZipExtractor.OpenSevenZip(_ArchiveSource))
-                        {
-                            archive.Extract(ArchiveDestination);
-                        }
-                    }
-                    else
-                    {
-                        using (Stream stream = File.OpenRead(_ArchiveSource))
-                        using (var reader = ReaderFactory.OpenReader(stream, ReaderOptions.ForExternalStream))
-                        {
-                            while (reader.MoveToNextEntry())
-                            {
-                                if (!reader.Entry.IsDirectory)
-                                {
-                                    reader.WriteEntryToDirectory(ArchiveDestination, new ExtractionOptions()
-                                    {
-                                        ExtractFullPath = true,
-                                        Overwrite = true
-                                    });
-                                }
-                            }
-                        }
-                    }
-                }
-                catch (Exception e)
-                {
-                    MessageBox.Show($"Couldn't extract {fileName}: {e.Message}", "Warning", MessageBoxButton.OK, MessageBoxImage.Warning);
-                }
-            }
-            foreach (var folder in Directory.GetDirectories(ArchiveDestination, "*", SearchOption.AllDirectories).Where(x => File.Exists($@"{x}{Global.s}config.toml")))
-            {
-                string path = $@"{Global.config.Configs[Global.config.CurrentGame].ModsFolder}{Global.s}{Path.GetFileName(folder)}";
-                int index = 2;
-                while (Directory.Exists(path))
-                {
-                    path = $@"{Global.config.Configs[Global.config.CurrentGame].ModsFolder}{Global.s}{Path.GetFileName(folder)} ({index})";
-                    index += 1;
-                }
-                MoveDirectory(folder, path);
-                if (!File.Exists($@"{ArchiveDestination}{Global.s}mod.json"))
-                {
-                    Metadata metadata = new Metadata();
-                    metadata.submitter = record.Owner.Name;
-                    metadata.description = record.Description;
-                    metadata.preview = record.Image;
-                    metadata.homepage = record.Link;
-                    metadata.avi = record.Owner.Avatar;
-                    metadata.upic = record.Owner.Upic;
-                    metadata.cat = record.CategoryName;
-                    metadata.caticon = record.Category.Icon;
-                    metadata.lastupdate = record.DateUpdated;
-                    string metadataString = JsonSerializer.Serialize(metadata, new JsonSerializerOptions { WriteIndented = true });
-                    File.WriteAllText($@"{path}{Global.s}mod.json", metadataString);
-                }
-            }
-            // Check if folder output folder exists, if not nothing was extracted
-            if (!Directory.Exists(ArchiveDestination))
-            {
-                MessageBox.Show($"Didn't extract {fileName} due to improper format", "Warning", MessageBoxButton.OK, MessageBoxImage.Warning);
-            }
-            else
-            {
-                // Only delete if successfully extracted
-                File.Delete(_ArchiveSource);
-                Directory.Delete(ArchiveDestination, true);
-            }
-        }
-        private void ExtractFile(string fileName, string game, DivaModArchivePost post)
-        {
-            switch (game)
-            {
-                case "Hatsune Miku: Project DIVA Mega Mix+":
-                    game = "Project DIVA Mega Mix+";
-                    break;
-            }
-            string _ArchiveSource = $@"{Global.assemblyLocation}{Global.s}Downloads{Global.s}{fileName}";
-            string _ArchiveType = Path.GetExtension(fileName);
-            string ArchiveDestination = $@"{Global.assemblyLocation}{Global.s}temp";
-            Directory.CreateDirectory(ArchiveDestination);
-            if (File.Exists(_ArchiveSource))
-            {
-                try
-                {
-                    if (Path.GetExtension(_ArchiveSource).Equals(".7z", StringComparison.InvariantCultureIgnoreCase))
-                    {
-                        using (var archive = SevenZipArchive.OpenArchive(_ArchiveSource, ReaderOptions.ForFilePath))
-                        {
-                            var reader = archive.ExtractAllEntries();
-                            while (reader.MoveToNextEntry())
-                            {
-                                if (!reader.Entry.IsDirectory)
-                                    reader.WriteEntryToDirectory(ArchiveDestination, new ExtractionOptions()
-                                    {
-                                        ExtractFullPath = true,
-                                        Overwrite = true
-                                    });
-                            }
-                        }
-                    }
-                    else
-                    {
-                        using (Stream stream = File.OpenRead(_ArchiveSource))
-                        using (var reader = ReaderFactory.OpenReader(stream, ReaderOptions.ForExternalStream))
-                        {
-                            while (reader.MoveToNextEntry())
-                            {
-                                if (!reader.Entry.IsDirectory)
-                                {
-                                    reader.WriteEntryToDirectory(ArchiveDestination, new ExtractionOptions()
-                                    {
-                                        ExtractFullPath = true,
-                                        Overwrite = true
-                                    });
-                                }
-                            }
-                        }
-                    }
-                }
-                catch (Exception e)
-                {
-                    MessageBox.Show($"Couldn't extract {fileName}: {e.Message}", "Warning", MessageBoxButton.OK, MessageBoxImage.Warning);
-                }
-            }
-            foreach (var folder in Directory.GetDirectories(ArchiveDestination, "*", SearchOption.AllDirectories).Where(x => File.Exists($@"{x}{Global.s}config.toml")))
-            {
-                string path = $@"{Global.config.Configs[Global.config.CurrentGame].ModsFolder}{Global.s}{Path.GetFileName(folder)}";
-                int index = 2;
-                while (Directory.Exists(path))
-                {
-                    path = $@"{Global.config.Configs[Global.config.CurrentGame].ModsFolder}{Global.s}{Path.GetFileName(folder)} ({index})";
-                    index += 1;
-                }
-                MoveDirectory(folder, path);
-                if (!File.Exists($@"{ArchiveDestination}{Global.s}mod.json"))
-                {
-                    Metadata metadata = new Metadata();
-                    metadata.id = post.ID;
-                    metadata.submitter = post.Authors[0].Name;
-                    metadata.description = post.Text;
-                    metadata.preview = post.Images[0];
-                    metadata.homepage = post.Link;
-                    metadata.avi = post.Authors[0].Avatar;
-                    metadata.cat = post.PostType;
-                    metadata.lastupdate = post.Time;
-                    string metadataString = JsonSerializer.Serialize(metadata, new JsonSerializerOptions { WriteIndented = true });
-                    File.WriteAllText($@"{path}{Global.s}mod.json", metadataString);
-                }
-            }
-            // Check if folder output folder exists, if not nothing was extracted
-            if (!Directory.Exists(ArchiveDestination))
-            {
-                MessageBox.Show($"Didn't extract {fileName} due to improper format", "Warning", MessageBoxButton.OK, MessageBoxImage.Warning);
-            }
-            else
-            {
-                // Only delete if successfully extracted
-                File.Delete(_ArchiveSource);
-                Directory.Delete(ArchiveDestination, true);
-            }
-        }
-        private static void MoveDirectory(string sourcePath, string targetPath)
-        {
-            //Copy all the files & Replaces any files with the same name
-            foreach (var path in Directory.GetFiles(sourcePath, "*.*", SearchOption.AllDirectories))
-            {
-                var newPath = path.Replace(sourcePath, targetPath);
-                Directory.CreateDirectory(Path.GetDirectoryName(newPath));
-                File.Copy(path, newPath, true);
-            }
-            var note = ModLoader.RegisterInstall(targetPath);
-            if (note.Length > 0)
-                Global.logger?.WriteLine(Path.GetFileName(targetPath) + note, LoggerType.Warning);
-        }
-        private void ExtractFile(string fileName, string game, GameBananaAPIV4 record)
-        {
-            switch (game)
-            {
-                case "Hatsune Miku: Project DIVA Mega Mix+":
-                    game = "Project DIVA Mega Mix+";
-                    break;
-            }
-            string _ArchiveSource = $@"{Global.assemblyLocation}{Global.s}Downloads{Global.s}{fileName}";
-            string _ArchiveType = Path.GetExtension(fileName);
-            string ArchiveDestination = $@"{Global.assemblyLocation}{Global.s}temp";
-            Directory.CreateDirectory(ArchiveDestination);
-            if (File.Exists(_ArchiveSource))
-            {
-                try
-                {
-                    if (Path.GetExtension(_ArchiveSource).Equals(".7z", StringComparison.InvariantCultureIgnoreCase))
-                    {
-                        using (var archive = SevenZipArchive.OpenArchive(_ArchiveSource, ReaderOptions.ForFilePath))
-                        {
-                            var reader = archive.ExtractAllEntries();
-                            while (reader.MoveToNextEntry())
-                            {
-                                if (!reader.Entry.IsDirectory)
-                                    reader.WriteEntryToDirectory(ArchiveDestination, new ExtractionOptions()
-                                    {
-                                        ExtractFullPath = true,
-                                        Overwrite = true
-                                    });
-                            }
-                        }
-                    }
-                    else
-                    {
-                        using (Stream stream = File.OpenRead(_ArchiveSource))
-                        using (var reader = ReaderFactory.OpenReader(stream, ReaderOptions.ForExternalStream))
-                        {
-                            while (reader.MoveToNextEntry())
-                            {
-                                if (!reader.Entry.IsDirectory)
-                                {
-                                    reader.WriteEntryToDirectory(ArchiveDestination, new ExtractionOptions()
-                                    {
-                                        ExtractFullPath = true,
-                                        Overwrite = true
-                                    });
-                                }
-                            }
-                        }
-                    }
-                }
-                catch (Exception e)
-                {
-                    MessageBox.Show($"Couldn't extract {fileName}: {e.Message}", "Warning", MessageBoxButton.OK, MessageBoxImage.Warning);
-                }
-            }
-            foreach (var folder in Directory.GetDirectories(ArchiveDestination, "*", SearchOption.AllDirectories).Where(x => File.Exists($@"{x}{Global.s}config.toml")))
-            {
-                string path = $@"{Global.config.Configs[game].ModsFolder}{Global.s}{Path.GetFileName(folder)}";
-                int index = 2;
-                while (Directory.Exists(path))
-                {
-                    path = $@"{Global.config.Configs[game].ModsFolder}{Global.s}{Path.GetFileName(folder)} ({index})";
-                    index += 1;
-                }
-                MoveDirectory(folder, path);
-                if (!File.Exists($@"{ArchiveDestination}{Global.s}mod.json"))
-                {
-                    Metadata metadata = new Metadata();
-                    metadata.submitter = record.Owner.Name;
-                    metadata.description = record.Description;
-                    metadata.preview = record.Image;
-                    metadata.homepage = record.Link;
-                    metadata.avi = record.Owner.Avatar;
-                    metadata.upic = record.Owner.Upic;
-                    metadata.cat = record.CategoryName;
-                    metadata.caticon = record.Category.Icon;
-                    metadata.lastupdate = record.DateUpdated;
-                    string metadataString = JsonSerializer.Serialize(metadata, new JsonSerializerOptions { WriteIndented = true });
-                    File.WriteAllText($@"{path}{Global.s}mod.json", metadataString);
-                }
-            }
-            // Check if folder output folder exists, if not nothing was extracted
-            if (!Directory.Exists(ArchiveDestination))
-            {
-                MessageBox.Show($"Didn't extract {fileName} due to improper format", "Warning", MessageBoxButton.OK, MessageBoxImage.Warning);
-            }
-            else
-            {
-                // Only delete if successfully extracted
-                File.Delete(_ArchiveSource);
-                Directory.Delete(ArchiveDestination, true);
-            }
-        }
-        private async Task DownloadFile(string uri, string fileName, Progress<DownloadProgress> progress, CancellationTokenSource cancellationToken)
-        {
-            try
-            {
-                // Create the downloads folder if necessary
-                Directory.CreateDirectory($@"{Global.assemblyLocation}{Global.s}Downloads");
-                // Download the file if it doesn't already exist
-                if (File.Exists($@"{Global.assemblyLocation}{Global.s}Downloads{Global.s}{fileName}"))
-                {
-                    try
-                    {
-                        File.Delete($@"{Global.assemblyLocation}{Global.s}Downloads{Global.s}{fileName}");
-                    }
-                    catch (Exception e)
-                    {
-                        MessageBox.Show($"Couldn't delete the already existing {Global.assemblyLocation}/Downloads/{fileName} ({e.Message})",
-                            "Warning", MessageBoxButton.OK, MessageBoxImage.Warning);
-                        return;
-                    }
-                }
-                progressBox = new ProgressBox(cancellationToken);
-                progressBox.progressBar.Value = 0;
-                progressBox.finished = false;
-                progressBox.Title = $"Download Progress";
-                progressBox.Show();
-                progressBox.Activate();
-                // Write and download the file
-                using (var fs = new FileStream(
-                    $@"{Global.assemblyLocation}{Global.s}Downloads{Global.s}{fileName}", FileMode.Create, FileAccess.Write, FileShare.None))
-                {
-                    await client.DownloadAsync(uri, fs, fileName, progress, cancellationToken.Token);
-                }
-                progressBox.Close();
+                var mods = CurrentMods();
+                if (Application.Current?.MainWindow is MainWindow main)
+                    await operation(main, mods);
             }
             catch (OperationCanceledException)
             {
-                // Remove the file is it will be a partially downloaded one and close up
-                File.Delete($@"{Global.assemblyLocation}{Global.s}Downloads{Global.s}{fileName}");
-                if (progressBox != null)
-                {
-                    progressBox.finished = true;
-                    progressBox.Close();
-                    cancelled = true;
-                }
-                return;
+                Global.logger?.WriteLine("已取消模组安装。", LoggerType.Info);
             }
-            catch (Exception e)
+            catch (Exception error)
             {
-                if (progressBox != null)
-                {
-                    progressBox.finished = true;
-                    progressBox.Close();
-                }
-                MessageBox.Show($"Error whilst downloading {fileName}. {e.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Warning);
-                cancelled = true;
+                ReportFailure(error, "安装模组失败");
             }
         }
 
+        internal static void ReportFailure(Exception error, string caption)
+        {
+            var reason = UserErrorMessage.From(error);
+            Global.logger?.WriteLine($"{caption}。{reason}", LoggerType.Error);
+            ManagerPrompt.Show(reason, caption, MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+
+        internal static TransferFile ChooseDiva(DivaModArchivePost post)
+        {
+            var files = TransferDialog.FilesFor(post);
+            if (files.Count == 0)
+                throw new InvalidDataException("Diva 云盘未提供可下载的文件，请查看发布页。");
+            if (files.Count == 1)
+                return files[0];
+            var picker = new UpdateFileBoxDMA(post);
+            picker.ShowDialog();
+            return files.FirstOrDefault(f => f.FileUrl == picker.chosenFileUrl && f.FileName == picker.chosenFileName);
+        }
+
+        internal static TransferFile ChooseBanana(MainWindow main, List<GameBananaItemFile> files,
+            List<GameBananaAlternateFileSource> alternatives, string title, Metadata metadata, bool updating)
+        {
+            var direct = TransferDialog.FilesFor(files);
+            var mirrors = alternatives?.Where(f => PackSource.IsWebUrl(f?.Url)).ToList() ?? [];
+            if (mirrors.Count == 0)
+            {
+                if (direct.Count == 0)
+                    throw new InvalidDataException("GameBanana 未提供可下载的文件，请查看发布页。");
+                if (direct.Count == 1)
+                    return direct[0];
+                var picker = new UpdateFileBox(files, title);
+                picker.ShowDialog();
+                return direct.FirstOrDefault(f => f.FileUrl.AbsoluteUri == picker.chosenFileUrl && f.FileName == picker.chosenFileName);
+            }
+
+            var choices = direct.Select(f => new PackOption(f.FileName,
+                String.Join("  ·  ", new[] { "GameBanana", f.Info, f.Description, f.ContainsExe ? "包含可执行文件" : null }
+                    .Where(value => !String.IsNullOrWhiteSpace(value))), f)).ToList();
+            foreach (var source in mirrors)
+            {
+                if (DriveLink.Parse(source.Url.AbsoluteUri) is DriveLink drive)
+                    choices.Add(new PackOption(source.DisplayDescription, drive.IsFolder ? "Google Drive 文件夹" : "Google Drive 文件",
+                        new TransferFile(title, source.Url), drive.IsFolder ? "选择文件" : "下载"));
+            }
+            choices.Add(new PackOption("查看所有备用地址", "在浏览器中查看作者提供的其他下载方式", null, "查看地址"));
+            var dialog = new SongPackDialog(main, "选择模组来源", title, updating ? "下载并更新" : "下载并安装",
+                options: choices, requireSelection: true);
+            if (dialog.ShowDialog() != true)
+                return null;
+            if (dialog.Selected is TransferFile file)
+                return file;
+            new AltLinkWindow(mirrors, title, Global.config.CurrentGame, metadata.homepage?.AbsoluteUri, updating).ShowDialog();
+            return null;
+        }
+
+        internal static async Task TransferAsync(MainWindow main, TransferFile file, string mods,
+            string title, Metadata metadata, string target = null, byte[] previous = null)
+        {
+            using var cancellation = new CancellationTokenSource();
+            var token = cancellation.Token;
+            var progress = new ProgressBox(cancellation) { Title = target == null ? "安装模组" : "更新模组" };
+            try
+            {
+                progress.Report(new DownloadProgress(0, 0, 0, file.FileName));
+                progress.Show();
+                using var archive = await ModTransferArchive.DownloadAsync(file, mods, metadata, progress, token);
+                token.ThrowIfCancellationRequested();
+                progress.BeginProcessing("正在解压并检查模组…", archive.Name);
+                var stage = await Task.Run(() => ModTransferInstaller.Prepare([archive.FilePath], mods, title, token), token);
+                try
+                {
+                    var hasPrograms = file.ContainsExe || await Task.Run(() => stage.ContainsPrograms(token), token);
+                    token.ThrowIfCancellationRequested();
+                    if (hasPrograms && ManagerPrompt.Show(progress,
+                        $"「{archive.Name}」包含插件、可执行文件或脚本。加载模组时可能运行其中的代码。请只安装可信来源的文件。\n\n是否继续？",
+                        "确认模组来源", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+                    {
+                        Global.logger?.WriteLine("已取消安装，未改动本地模组。", LoggerType.Info);
+                        return;
+                    }
+                    token.ThrowIfCancellationRequested();
+                    if (!String.Equals(CurrentMods(), mods, StringComparison.OrdinalIgnoreCase))
+                        throw new IOException("模组目录已切换，请核对设置后重新安装。");
+                    var watch = main.RepairWatcher();
+                    progress.BeginProcessing(target == null ? "正在安装模组…" : "正在备份并更新模组…", title);
+                    watch(true);
+                    try
+                    {
+                        if (target == null)
+                        {
+                            var added = await Task.Run(() => stage.InstallNew(metadata, token), token);
+                            Global.logger?.WriteLine("已安装模组 " + String.Join("、", added.Select(Path.GetFileName)), LoggerType.Info);
+                        }
+                        else
+                        {
+                            var backup = await Task.Run(() => stage.Replace(target, previous, metadata, token), token);
+                            Global.logger?.WriteLine($"已更新「{title}」，原模组已备份至 {backup}。", LoggerType.Info);
+                        }
+                    }
+                    finally
+                    {
+                        watch(false);
+                        try { await main.ReadRowsAsync(); }
+                        catch (Exception error) when (ModLoader.IsConfigError(error))
+                        {
+                            Global.logger?.WriteLine($"无法刷新本地模组列表。{UserErrorMessage.From(error)}", LoggerType.Warning);
+                        }
+                    }
+                }
+                finally { await Task.Run(stage.Dispose); }
+            }
+            catch (OperationCanceledException ex) when (!token.IsCancellationRequested && ex is TaskCanceledException)
+            {
+                throw new IOException("下载服务器长时间没有响应，请稍后重试。", ex);
+            }
+            finally { progress.Complete(); }
+        }
     }
 }

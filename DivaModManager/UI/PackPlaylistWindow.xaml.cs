@@ -16,12 +16,15 @@ namespace DivaModManager.UI
         private readonly ICollectionView tracks;
         private readonly int added;
         private bool onlyAdded;
+        private bool filtering;
+        private string search = String.Empty;
         internal SongCoverLoader Covers { get; }
 
         internal PackPlaylistWindow(Window owner, PackPlaylist playlist, string origin,
             string installLabel = null, bool temporaryDownload = false)
         {
             InitializeComponent();
+            PackSearchInput.Attach(this, Query, Songs);
             Covers = new SongCoverLoader(playlist.ReadCover);
             Owner = owner;
             Width = Math.Min(Width, SystemParameters.WorkArea.Width - 24);
@@ -51,7 +54,7 @@ namespace DivaModManager.UI
             Player.Step += Step;
             Player.Changed += () => Songs.Tag = Player.Playing ? "Playing" : null;
             tracks = CollectionViewSource.GetDefaultView(playlist.Tracks);
-            tracks.Filter = value => value is PreviewTrack track && (!onlyAdded || track.Added) && track.Matches(Query.Text);
+            tracks.Filter = value => value is PreviewTrack track && (!onlyAdded || track.Added) && track.Matches(search);
             Songs.ItemsSource = tracks;
             RefreshList();
         }
@@ -61,17 +64,25 @@ namespace DivaModManager.UI
             if (tracks == null)
                 return;
             var selected = Songs.SelectedItem;
-            tracks.Refresh();
-            if (selected != null && tracks.Contains(selected))
-                Songs.SelectedItem = selected;
-            else
-                Songs.SelectedItem = Songs.Items.OfType<PreviewTrack>().FirstOrDefault(t => t.CanPlay) ??
+            // Refresh can temporarily clear WPF selection. Resetting the player
+            // then would interrupt a song that is still in the filtered list.
+            filtering = true;
+            try
+            {
+                search = Query.Text.Trim();
+                tracks.Refresh();
+                Songs.SelectedItem = selected != null && tracks.Contains(selected) ? selected :
+                    Songs.Items.OfType<PreviewTrack>().FirstOrDefault(t => t.CanPlay) ??
                     Songs.Items.OfType<PreviewTrack>().FirstOrDefault();
+            }
+            finally { filtering = false; }
+            if (!ReferenceEquals(Songs.SelectedItem, selected) || selected == null)
+                UpdatePlayer();
             if (Songs.SelectedItem != null)
                 Songs.ScrollIntoView(Songs.SelectedItem);
             Count.Text = $"{Songs.Items.Count} 首";
             Empty.Visibility = Songs.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-            Player.EnableSteps(Songs.Items.OfType<PreviewTrack>().Count(t => t.CanPlay) > 1);
+            Player.EnableSteps(Songs.Items.OfType<PreviewTrack>().Where(t => t.CanPlay).Skip(1).Any());
             Clear.Visibility = Query.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             Placeholder.Visibility = Query.Text.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
         }
@@ -88,6 +99,12 @@ namespace DivaModManager.UI
         private void Clear_Click(object sender, RoutedEventArgs e) => Query.Clear();
 
         private void Songs_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            if (!filtering)
+                UpdatePlayer();
+        }
+
+        private void UpdatePlayer()
         {
             var song = Songs.SelectedItem as PreviewTrack;
             Player.SetSongs(song?.Files, song?.Unavailable, song?.PreviewStart);

@@ -1,354 +1,190 @@
-﻿using Microsoft.Win32;
+﻿using DivaModManager.UI;
+using Microsoft.Win32;
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Reflection;
-using System.Security.Cryptography;
-using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
-using Octokit;
-using System.Net.Http;
-using System.Diagnostics;
-using System.Threading;
-using System.Text.RegularExpressions;
-using DivaModManager.UI;
-using Onova;
-using Onova.Services;
-using SharpCompress.Archives.SevenZip;
-using SharpCompress.Readers;
-using SharpCompress.Common;
-using Tomlyn;
-using Tomlyn.Model;
+using System.Windows.Threading;
 
 namespace DivaModManager
 {
     public static class Setup
     {
-        private static ProgressBox progressBox;
-        private static GitHubClient client = new GitHubClient(new ProductHeaderValue("DivaModManager"));
-        public static async Task<bool> CheckForDMLUpdate(CancellationTokenSource cancellationToken)
-        {
-            var gameFolder = Path.GetDirectoryName(Global.config.Configs[Global.config.CurrentGame].Launcher);
-            if (!File.Exists($"{gameFolder}{Global.s}config.toml") || !File.Exists($"{gameFolder}{Global.s}dinput8.dll"))
-            {
-                Global.config.Configs[Global.config.CurrentGame].ModLoaderVersion = null;
-                Global.UpdateConfig();
-            }
-            // Get Version Number
-            var localVersion = Global.config.Configs[Global.config.CurrentGame].ModLoaderVersion;
-            try
-            {
-                var owner = "blueskythlikesclouds";
-                var repo = "DivaModLoader";
-                Release release = await client.Repository.Release.GetLatest(owner, repo);
-                Match onlineVersionMatch = Regex.Match(release.TagName, @"(?<version>([0-9]+\.?)+)[^a-zA-Z]");
-                string onlineVersion = null;
-                if (onlineVersionMatch.Success)
-                {
-                    onlineVersion = onlineVersionMatch.Value;
-                }
-                if (UpdateAvailable(onlineVersion, localVersion))
-                {
-                    string downloadUrl = release.Assets.First().BrowserDownloadUrl;
-                    string fileName = release.Assets.First().Name;
-                    if (localVersion != null)
-                    {
-                        ChangelogBox notification = new ChangelogBox(release, "DivaModLoader", $"A new version of DivaModLoader is available (v{onlineVersion})!", null, false, true);
-                        notification.ShowDialog();
-                        notification.Activate();
-                        if (notification.YesNo)
-                        {
-                            await DownloadDML(downloadUrl, fileName, onlineVersion, new Progress<DownloadProgress>(ReportUpdateProgress), cancellationToken);
-                            if (!File.Exists($"{gameFolder}{Global.s}config.toml") || !File.Exists($"{gameFolder}{Global.s}dinput8.dll")
-                                || String.IsNullOrEmpty(Global.config.Configs[Global.config.CurrentGame].ModLoaderVersion))
-                            {
-                                Global.logger.WriteLine($"DivaModLoader failed to install, try setting up again.", LoggerType.Error);
-                                return false;
-                            }
-                            else
-                                return true;
-                        }
-                    }
-                    // Download with no notification if it doesn't exist
-                    else
-                    {
-                        await DownloadDML(downloadUrl, fileName, onlineVersion, new Progress<DownloadProgress>(ReportUpdateProgress), cancellationToken);
-                        if (!File.Exists($"{gameFolder}{Global.s}config.toml") || !File.Exists($"{gameFolder}{Global.s}dinput8.dll")
-                            || String.IsNullOrEmpty(Global.config.Configs[Global.config.CurrentGame].ModLoaderVersion))
-                        {
-                            Global.logger.WriteLine($"DivaModLoader failed to install, try setting up again.", LoggerType.Error);
-                            return false;
-                        }
-                        else
-                            return true;
-                    }
-                }
-                else
-                {
-                    Global.logger.WriteLine("No update for DivaModLoader available.", LoggerType.Info);
-                    return true;
-                }
-            }
-            catch (Exception ex)
-            {
-                Global.logger.WriteLine(ex.Message, LoggerType.Error);
-                return false;
-            }
-            return true;
-        }
-        private static async Task DownloadDML(string uri, string fileName, string version, Progress<DownloadProgress> progress, CancellationTokenSource cancellationToken)
-        {
-            var downloadName = $@"{Global.assemblyLocation}{Global.s}Downloads{Global.s}DML{Global.s}{version}{Path.GetExtension(fileName)}";
-            try
-            {
-                // Create the downloads folder if necessary
-                Directory.CreateDirectory($@"{Global.assemblyLocation}{Global.s}Downloads{Global.s}DML");
-                // Download the file if it doesn't already exist
-                if (File.Exists(downloadName))
-                {
-                    try
-                    {
-                        File.Delete(downloadName);
-                    }
-                    catch (Exception e)
-                    {
-                        Global.logger.WriteLine($"Couldn't delete the already existing {downloadName} ({e.Message})",
-                            LoggerType.Error);
-                        return;
-                    }
-                }
-                Global.logger.WriteLine("Downloading DivaModLoader...", LoggerType.Info);
-                progressBox = new ProgressBox(cancellationToken);
-                progressBox.progressBar.Value = 0;
-                progressBox.finished = false;
-                progressBox.Title = $"Download Progress";
-                progressBox.Show();
-                progressBox.Activate();
-                // Write and download the file
-                using (var fs = new FileStream(
-                    downloadName, System.IO.FileMode.Create, FileAccess.Write, FileShare.None))
-                {
-                    var client = new HttpClient();
-                    await client.DownloadAsync(uri, fs, fileName, progress, cancellationToken.Token);
-                }
-                progressBox.Close();
-                var outputPath = Path.GetDirectoryName(Global.config.Configs[Global.config.CurrentGame].Launcher);
-                await ExtractFile(downloadName, outputPath, version);
-            }
-            catch (OperationCanceledException)
-            {
-                // Remove the file is it will be a partially downloaded one and close up
-                File.Delete(downloadName);
-                if (progressBox != null)
-                {
-                    progressBox.finished = true;
-                    progressBox.Close();
-                }
-                return;
-            }
-            catch (Exception e)
-            {
-                if (progressBox != null)
-                {
-                    progressBox.finished = true;
-                    progressBox.Close();
-                }
-                Global.logger.WriteLine($"Error whilst downloading DivaModLoader ({e.Message})", LoggerType.Error);
-            }
-        }
-        private static async Task ExtractFile(string fileName, string output, string version)
-        {
-            await Task.Run(() =>
-            {
-                string _ArchiveSource = fileName;
-                string ArchiveDestination = output;
-                Directory.CreateDirectory(ArchiveDestination);
-                if (File.Exists(_ArchiveSource))
-                {
-                    try
-                    {
-                        if (Path.GetExtension(_ArchiveSource).Equals(".7z", StringComparison.InvariantCultureIgnoreCase))
-                        {
-                            using (var archive = SevenZipArchive.OpenArchive(_ArchiveSource, ReaderOptions.ForFilePath))
-                            {
-                                var reader = archive.ExtractAllEntries();
-                                while (reader.MoveToNextEntry())
-                                {
-                                    if (!reader.Entry.IsDirectory && (reader.Entry.Key.ToLowerInvariant() == "dinput8.dll"
-                                    || (reader.Entry.Key.ToLowerInvariant() == "config.toml") && !File.Exists($"{ArchiveDestination}{Global.s}config.toml")))
-                                        reader.WriteEntryToDirectory(ArchiveDestination, new ExtractionOptions()
-                                        {
-                                            ExtractFullPath = false,
-                                            Overwrite = true
-                                        });
-                                }
-                            }
-                        }
-                        else
-                        {
-                            using (Stream stream = File.OpenRead(_ArchiveSource))
-                            using (var reader = ReaderFactory.OpenReader(stream, ReaderOptions.ForExternalStream))
-                            {
-                                while (reader.MoveToNextEntry())
-                                {
-                                    if (!reader.Entry.IsDirectory && (reader.Entry.Key.ToLowerInvariant() == "dinput8.dll"
-                                    || (reader.Entry.Key.ToLowerInvariant() == "config.toml") && !File.Exists($"{ArchiveDestination}{Global.s}config.toml")))
-                                        reader.WriteEntryToDirectory(ArchiveDestination, new ExtractionOptions()
-                                        {
-                                            ExtractFullPath = false,
-                                            Overwrite = true
-                                        });
-                                }
-                            }
-                        }
-                    }
-                    catch (Exception e)
-                    {
-                        Global.logger.WriteLine($"Couldn't extract {fileName}. ({e.Message})", LoggerType.Error);
-                    }
-                    Global.config.Configs[Global.config.CurrentGame].ModLoaderVersion = version;
-                    Global.UpdateConfig();
-                    File.Delete(_ArchiveSource);
-                    Global.logger.WriteLine($"Finished updating DivaModLoader.", LoggerType.Info);
-                }
-            });
+        private const string Owner = "blueskythlikesclouds";
+        private const string Repository = "DivaModLoader";
+        private static int running;
 
-        }
-        private static void ReportUpdateProgress(DownloadProgress progress)
+        public static Task<bool> CheckForDMLUpdate(CancellationTokenSource cancellationToken) =>
+            ConfigureAsync(null, null, false, cancellationToken);
+
+        public static Task<bool> GenericAsync(string exe, string defaultPath) =>
+            GenericAsync(exe, defaultPath, selectLocation: false);
+
+        public static async Task<bool> GenericAsync(string exe, string defaultPath, bool selectLocation)
         {
-            if (progress.Percentage == 1)
-            {
-                progressBox.finished = true;
-            }
-            progressBox.progressBar.Value = progress.Percentage * 100;
-            progressBox.taskBarItem.ProgressValue = progress.Percentage;
-            progressBox.progressTitle.Text = $"Downloading {progress.FileName}...";
-            progressBox.progressText.Text = $"{Math.Round(progress.Percentage * 100, 2)}% " +
-                $"({StringConverters.FormatSize(progress.DownloadedBytes)} of {StringConverters.FormatSize(progress.TotalBytes)})";
+            using var cancellation = new CancellationTokenSource();
+            return await ConfigureAsync(exe, defaultPath, selectLocation, cancellation);
         }
-        private static bool UpdateAvailable(string onlineVersion, string localVersion)
-        {
-            if (onlineVersion is null)
-                return false;
-            if (localVersion is null)
-                return true;
-            string[] onlineVersionParts = onlineVersion.Split('.');
-            string[] localVersionParts = localVersion.Split('.');
-            // Pad the version if one has more parts than another (e.g. 1.2.1 and 1.2)
-            if (onlineVersionParts.Length > localVersionParts.Length)
-            {
-                for (int i = localVersionParts.Length; i < onlineVersionParts.Length; i++)
-                {
-                    localVersionParts = localVersionParts.Append("0").ToArray();
-                }
-            }
-            else if (localVersionParts.Length > onlineVersionParts.Length)
-            {
-                for (int i = onlineVersionParts.Length; i < localVersionParts.Length; i++)
-                {
-                    onlineVersionParts = onlineVersionParts.Append("0").ToArray();
-                }
-            }
-            // Decide whether the online version is new than local
-            for (int i = 0; i < onlineVersionParts.Length; i++)
-            {
-                if (!int.TryParse(onlineVersionParts[i], out _))
-                {
-                    MessageBox.Show($"Couldn't parse {onlineVersion}");
-                    return false;
-                }
-                if (!int.TryParse(localVersionParts[i], out _))
-                {
-                    MessageBox.Show($"Couldn't parse {localVersion}");
-                    return false;
-                }
-                if (int.Parse(onlineVersionParts[i]) > int.Parse(localVersionParts[i]))
-                {
-                    return true;
-                }
-                else if (int.Parse(onlineVersionParts[i]) != int.Parse(localVersionParts[i]))
-                {
-                    return false;
-                }
-            }
-            return false;
-        }
+
+        // Keep compatibility with callers of the old synchronous setup API. The
+        // manager itself awaits GenericAsync and never blocks the WPF dispatcher.
         public static bool Generic(string exe, string defaultPath)
         {
-            // Get install path from registry
+            var setup = GenericAsync(exe, defaultPath);
+            if (!setup.IsCompleted && Application.Current?.Dispatcher.CheckAccess() == true)
+            {
+                var frame = new DispatcherFrame();
+                setup.GetAwaiter().OnCompleted(() => frame.Continue = false);
+                Dispatcher.PushFrame(frame);
+            }
+            return setup.GetAwaiter().GetResult();
+        }
+
+        private static async Task<bool> ConfigureAsync(string exe, string defaultPath, bool selectLocation,
+            CancellationTokenSource cancellation)
+        {
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher != null && !dispatcher.CheckAccess())
+                return await dispatcher.InvokeAsync(() => ConfigureAsync(exe, defaultPath, selectLocation, cancellation)).Task.Unwrap();
+
+            if (Interlocked.Exchange(ref running, 1) != 0)
+            {
+                Global.logger?.WriteLine("已有加载器任务正在进行，请稍后再试。", LoggerType.Info);
+                return false;
+            }
+
             try
             {
-                var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Steam App 1761390");
-                if (!String.IsNullOrEmpty(key.GetValue("InstallLocation") as string))
-                    defaultPath = $"{key.GetValue("InstallLocation") as string}{Global.s}DivaMegaMix.exe";
-            }
-            catch (Exception e)
-            {
-                Global.logger.WriteLine($"Couldn't find install path in registry ({e.Message})", LoggerType.Error);
-            }
-            if (!File.Exists(defaultPath))
-            {
-                OpenFileDialog dialog = new OpenFileDialog();
-                dialog.DefaultExt = ".exe";
-                dialog.Filter = $"Executable Files ({exe})|{exe}";
-                dialog.Title = $"Select {exe} from your Steam Install folder";
-                dialog.Multiselect = false;
-                dialog.InitialDirectory = Global.assemblyLocation;
-                dialog.ShowDialog();
-                if (!String.IsNullOrEmpty(dialog.FileName)
-                    && Path.GetFileName(dialog.FileName).Equals(exe, StringComparison.InvariantCultureIgnoreCase))
-                    defaultPath = dialog.FileName;
-                else if (!String.IsNullOrEmpty(dialog.FileName))
+                var token = cancellation.Token;
+                token.ThrowIfCancellationRequested();
+                var checking = exe == null;
+                var game = Global.config.Configs[Global.config.CurrentGame];
+                var launcher = checking ? game.Launcher : SelectLauncher(exe, defaultPath, game.Launcher, selectLocation);
+                if (String.IsNullOrWhiteSpace(launcher))
                 {
-                    Global.logger.WriteLine($"Invalid .exe chosen", LoggerType.Error);
+                    Global.logger?.WriteLine(checking ? "请先设置游戏目录。" : "已取消设置游戏目录。", LoggerType.Info);
                     return false;
+                }
+
+                var files = await Task.Run(() => new LoaderSetupFiles(launcher), token);
+                var current = files.HasUsableLibrary && String.Equals(launcher, game.Launcher, StringComparison.OrdinalIgnoreCase)
+                    ? game.ModLoaderVersion : null;
+                string modsFolder = null;
+
+                if (!checking && files.HasUsableLibrary && files.HasConfig)
+                {
+                    // An installed loader can be used offline, even when it was
+                    // installed by hand and the manager doesn't know its version.
+                    modsFolder = files.UseExisting();
+                    Global.logger?.WriteLine("已读取本机的 DivaModLoader 和原有配置。", LoggerType.Info);
                 }
                 else
-                    return false;
-            }
-            var parent = Path.GetDirectoryName(defaultPath);
-            Global.config.Configs[Global.config.CurrentGame].Launcher = defaultPath;
-            // Check for DML update
-            if (!File.Exists($"{parent}{Global.s}config.toml")
-                || !File.Exists($"{parent}{Global.s}dinput8.dll"))
-            {
-                Global.config.Configs[Global.config.CurrentGame].ModLoaderVersion = null;
+                {
+                    var release = await LoaderSetupRelease.LatestAsync(Owner, Repository, token);
+                    var version = LoaderSetupRelease.ParseVersion(release.TagName);
+                    var installed = LoaderSetupRelease.ReadVersion(current);
+                    if (files.HasConfig && installed != null && !LoaderSetupRelease.IsNewer(version, installed))
+                    {
+                        Global.logger?.WriteLine("DivaModLoader 已是最新版本。", LoggerType.Info);
+                        return true;
+                    }
+                    var asset = release.Assets?.FirstOrDefault(a => LoaderSetupRelease.IsLoaderArchive(a.Name)) ??
+                        throw new InvalidDataException("发布页未找到可用的 DivaModLoader 压缩包。");
+                    if (files.HasLibrary)
+                    {
+                        var prompt = installed == null
+                            ? $"无法确认现有 dinput8.dll 的版本。请先备份自定义文件。是否替换为 DivaModLoader {version}？"
+                            : $"是否安装 DivaModLoader {version}？原有配置会保留。";
+                        var dialog = new ChangelogBox(release, Repository, prompt, null, false, true);
+                        dialog.ShowDialog();
+                        if (!dialog.YesNo)
+                        {
+                            Global.logger?.WriteLine("已取消更新 DivaModLoader。", LoggerType.Info);
+                            return false;
+                        }
+                    }
+
+                    await LoaderSetupRelease.UsePackageAsync(asset, version, Owner, Repository,
+                        "安装 DivaModLoader", cancellation, async (path, installToken) =>
+                        {
+                            modsFolder = await Task.Run(() => files.Install(path, installToken), installToken);
+                        });
+                    current = version.ToString();
+                    Global.logger?.WriteLine($"已安装 DivaModLoader {current}。", LoggerType.Info);
+                }
+
+                // Record only successful installations, never a cancelled or
+                // failed download. A manual update must not switch the library.
+                if (!checking)
+                {
+                    game.Launcher = launcher;
+                    game.ModsFolder = modsFolder;
+                }
+                game.ModLoaderVersion = current;
                 Global.UpdateConfig();
+                return true;
             }
-            Task<bool> task = null;
-            App.Current.Dispatcher.Invoke(() =>
-                {
-                    task = CheckForDMLUpdate(new CancellationTokenSource());
-                });
-            if (!task.Result)
-                return false;
-            if (Toml.TryToModel(File.ReadAllText($"{parent}{Global.s}config.toml"), out TomlTable config, out var diagnostics))
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
             {
-                // Write default config.toml if mods field is missing for some reason
-                if (!config.ContainsKey("mods"))
+                Global.logger?.WriteLine("已取消安装 DivaModLoader。", LoggerType.Info);
+                return false;
+            }
+            catch (Exception error)
+            {
+                Global.logger?.WriteLine($"无法完成加载器设置。{UserErrorMessage.From(error)}", LoggerType.Error);
+                return false;
+            }
+            finally
+            {
+                Interlocked.Exchange(ref running, 0);
+            }
+        }
+
+        private static string FindLauncher(string exe, string defaultPath, string previous)
+        {
+            if (LoaderSetupFiles.IsLauncher(previous, exe))
+                return previous;
+            try
+            {
+                using var key = Registry.LocalMachine.OpenSubKey(
+                    @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Steam App 1761390");
+                if (key?.GetValue("InstallLocation") is string folder)
                 {
-                    config["enabled"] = true;
-                    config["console"] = false;
-                    config["mods"] = "mods";
-                    File.WriteAllText($"{parent}{Global.s}config.toml", Toml.FromModel(config));
+                    var registered = Path.Combine(folder, exe);
+                    if (LoaderSetupFiles.IsLauncher(registered, exe))
+                        return registered;
                 }
             }
-            else
+            catch (Exception error) when (ModLoader.IsConfigError(error))
             {
-                // Write default config.toml if failed to parse
-                config = new();
-                config.Add("enabled", true);
-                config.Add("console", false);
-                config.Add("mods", "mods");
-                File.WriteAllText($"{parent}{Global.s}config.toml", Toml.FromModel(config));
+                Global.logger?.WriteLine($"无法从 Steam 注册信息读取游戏位置。{UserErrorMessage.From(error)}", LoggerType.Warning);
             }
-            var ModsFolder = $"{parent}{Global.s}{config["mods"]}";
-            Directory.CreateDirectory(ModsFolder);
-            Global.config.Configs[Global.config.CurrentGame].ModsFolder = ModsFolder;
-            Global.UpdateConfig();
-            return true;
+            return LoaderSetupFiles.IsLauncher(defaultPath, exe) ? defaultPath : null;
+        }
+
+        private static string SelectLauncher(string exe, string defaultPath, string previous, bool selectLocation)
+        {
+            var candidate = FindLauncher(exe, defaultPath, previous);
+            if (!selectLocation && candidate != null)
+                return candidate;
+
+            var dialog = new OpenFileDialog
+            {
+                DefaultExt = ".exe",
+                Filter = $"游戏主程序 ({exe})|{exe}",
+                Title = $"请在 Steam 游戏目录中选择 {exe}",
+                InitialDirectory = candidate == null ? Global.assemblyLocation : Path.GetDirectoryName(candidate),
+                FileName = exe,
+                CheckFileExists = true,
+                Multiselect = false
+            };
+            if (dialog.ShowDialog() != true)
+                return null;
+            if (!LoaderSetupFiles.IsLauncher(dialog.FileName, exe))
+                throw new InvalidDataException($"请选择正确的游戏主程序 {exe}。");
+            return dialog.FileName;
         }
     }
 }

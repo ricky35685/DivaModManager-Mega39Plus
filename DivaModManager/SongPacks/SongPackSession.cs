@@ -49,7 +49,9 @@ namespace DivaModManager.SongPacks
 
         internal async Task ScanAsync(CancellationToken token, bool trackLocal = true)
         {
-            locals = await Task.Run(() => LocalSongPack.Scan(ModsFolder, token), token);
+            var scanned = await Task.Run(() => LocalSongPack.Scan(ModsFolder, token), token);
+            token.ThrowIfCancellationRequested();
+            locals = scanned;
             Rebuild(trackLocal);
         }
 

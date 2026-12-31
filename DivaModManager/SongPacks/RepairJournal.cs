@@ -24,7 +24,7 @@ namespace DivaModManager.SongPacks
             root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
             if (String.IsNullOrWhiteSpace(Path.GetDirectoryName(mods)) ||
                 !String.Equals(mods, Path.GetDirectoryName(root), StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("请选择 Mods 下的单个曲包目录。");
+                throw new InvalidDataException("请选择模组目录下的单个曲包文件夹。");
             Guard(mods, root);
             return new RepairTarget(mods, root, Fingerprint(root, token));
         }
@@ -149,7 +149,7 @@ namespace DivaModManager.SongPacks
             var path = Path.Combine(target.Parent, ".DivaModManager-Backups", "Repairs");
             RepairTarget.Guard(target.Parent, path);
             if (path.StartsWith(target.Mods + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("修复备份必须位于 Mods 目录以外。");
+                throw new InvalidDataException("修复备份必须位于模组目录以外。");
             return path;
         }
 
@@ -413,7 +413,7 @@ namespace DivaModManager.SongPacks
                 }
                 if (failed)
                     throw new IOException($"回滚未完成。请保留曲包目录并核对备份 {DirectoryPath}", ex);
-                throw new IOException($"修复未完成，已回滚本次改动。{ex.Message}", ex);
+                throw new IOException($"修复未完成，已回滚本次改动。{UserErrorMessage.From(ex)}", ex);
             }
             if (undo)
                 RemoveNewEmptyFolders(target.Root, Record);

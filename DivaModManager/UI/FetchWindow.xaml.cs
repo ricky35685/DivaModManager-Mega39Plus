@@ -1,145 +1,82 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+using System.Threading;
 using System.Windows;
-using System.IO;
-using System.Reflection;
-using System.Net.Http;
-using System.Text.Json;
-using System.Windows.Input;
+using System.Windows.Controls;
+using System.Windows.Media;
+using DivaModManager.SongPacks;
+using DivaModManager.UI;
 
 namespace DivaModManager
 {
-    /// <summary>
-    /// Interaction logic for EditWindow.xaml
-    /// </summary>
     public partial class FetchWindow : Window
     {
-        public bool success;
-        public Mod _mod;
+        private readonly string folder;
+        private CancellationTokenSource operation;
+        public bool success { get; private set; }
+
         public FetchWindow(Mod mod)
         {
             InitializeComponent();
-            _mod = mod;
-            Title = $"Fetch Metadata for {_mod.name}";
+            ModName.Text = folder = mod.name;
         }
 
-        private void CancelButton_Click(object sender, RoutedEventArgs e)
+        private void UrlBox_TextChanged(object sender, TextChangedEventArgs e)
         {
-            Close();
-        }
-        private Uri CreateUri(string url)
-        {
-            Uri uri;
-            if ((Uri.TryCreate(url, UriKind.Absolute, out uri) || Uri.TryCreate("http://" + url, UriKind.Absolute, out uri)) &&
-                (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
-            {
-                // Use validated URI here
-                string host = uri.DnsSafeHost;
-                if (uri.Segments.Length != 3)
-                    return null;
-                switch (host)
-                {
-                    case "www.gamebanana.com":
-                    case "gamebanana.com":
-                        return uri;
-                }
-            }
-            return null;
-        }
-        private Uri DMACreateUri(string url)
-        {
-            Uri uri;
-            if ((Uri.TryCreate(url, UriKind.Absolute, out uri) || Uri.TryCreate("http://" + url, UriKind.Absolute, out uri)) &&
-                (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
-            {
-                // Use validated URI here
-                string host = uri.DnsSafeHost;
-                if (uri.Segments.Length != 3)
-                    return null;
-                switch (host)
-                {
-                    case "www.divamodarchive.com":
-                    case "divamodarchive.com":
-                        return uri;
-                }
-            }
-            return null;
+            ConfirmButton.IsEnabled = operation == null && !String.IsNullOrWhiteSpace(UrlBox.Text);
+            Status.Foreground = (Brush)FindResource("Muted");
+            Status.Text = "只保存发布页资料，不会下载模组或将它标为已更新。";
         }
 
-        private async void Fetch()
+        private async void ConfirmButton_Click(object sender, RoutedEventArgs e)
         {
-            Uri url = CreateUri(UrlBox.Text);
-            if (url != null)
+            if (operation != null)
+                return;
+            using var source = new CancellationTokenSource();
+            operation = source;
+            UrlBox.IsEnabled = ConfirmButton.IsEnabled = false;
+            Status.Foreground = (Brush)FindResource("Accent");
+            Status.Text = "正在获取发布页资料…";
+            try
             {
-                try
+                var changes = await ModEditorMetadata.FetchAsync(Global.config.Configs[Global.config.CurrentGame].ModsFolder,
+                    folder, UrlBox.Text, SongPackClient.Shared, source.Token);
+                source.Token.ThrowIfCancellationRequested();
+                if (changes.PreviousPage != null && ManagerPrompt.Show(this,
+                    $"“{folder}”已记录其他来源。要更换发布页并更新资料吗？\n\n原发布页  {changes.PreviousPage}\n新发布页  {changes.Page}",
+                    "更换模组来源", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
                 {
-                    var MOD_TYPE = char.ToUpper(url.Segments[1][0]) + url.Segments[1].Substring(1, url.Segments[1].Length - 3);
-                    var MOD_ID = url.Segments[2];
-                    var client = new HttpClient();
-                    var requestUrl = $"https://gamebanana.com/apiv6/{MOD_TYPE}/{MOD_ID}?_csvProperties=_aSubmitter,_sDescription,_aPreviewMedia,_sProfileUrl," +
-                        $"_aSuperCategory,_aCategory,_tsDateUpdated";
-                    string responseString = await client.GetStringAsync(requestUrl);
-                    var record = JsonSerializer.Deserialize<GameBananaAPIV4>(responseString);
-                    var metadata = new Metadata();
-                    metadata.submitter = record.Owner.Name;
-                    metadata.description = record.Description;
-                    metadata.preview = record.Image;
-                    metadata.homepage = record.Link;
-                    metadata.avi = record.Owner.Avatar;
-                    metadata.upic = record.Owner.Upic;
-                    metadata.cat = record.CategoryName;
-                    metadata.caticon = record.Category.Icon;
-                    metadata.lastupdate = record.DateUpdated;
-                    string metadataString = JsonSerializer.Serialize(metadata, new JsonSerializerOptions { WriteIndented = true });
-                    File.WriteAllText($@"{Global.config.Configs[Global.config.CurrentGame].ModsFolder}{Global.s}{_mod.name}{Global.s}mod.json", metadataString);
-                    success = true;
-                    Close();
+                    Status.Text = "已保留原来的发布页和模组资料。";
                     return;
                 }
-                catch (Exception ex)
+                changes.Save(source.Token);
+                success = true;
+                Global.logger?.WriteLine($"已更新“{folder}”的模组资料。", LoggerType.Info);
+                Close();
+            }
+            catch (OperationCanceledException) when (source.IsCancellationRequested) { }
+            catch (Exception ex)
+            {
+                if (source.IsCancellationRequested)
+                    return;
+                Status.Foreground = Brushes.LightSalmon;
+                Status.Text = ex is OperationCanceledException ? "请求超时，请检查网络后重试。" : $"未保存。{UserErrorMessage.From(ex)}";
+                Global.logger?.WriteLine(Status.Text, LoggerType.Warning);
+            }
+            finally
+            {
+                operation = null;
+                if (IsVisible)
                 {
-                    Global.logger.WriteLine(ex.Message, LoggerType.Error);
+                    UrlBox.IsEnabled = ConfirmButton.IsEnabled = true;
+                    UrlBox.Focus();
                 }
             }
-            url = DMACreateUri(UrlBox.Text);
-            if (url != null)
-            {
-                var post_id = url.ToString().Split('/').Last();
-                var DMAclient = new HttpClient();
-                var requestUrl = $"https://divamodarchive.com/api/v1/posts/{post_id}";
-                string responseString = await DMAclient.GetStringAsync(requestUrl);
-                var post = JsonSerializer.Deserialize<DivaModArchivePost>(responseString);
-                var metadata = new Metadata();
-                metadata.id = post.ID;
-                metadata.submitter = post.Authors[0].Name;
-                metadata.description = post.Text;
-                metadata.preview = post.Images[0];
-                metadata.homepage = post.Link;
-                metadata.avi = post.Authors[0].Avatar;
-                metadata.cat = post.PostType;
-                metadata.lastupdate = post.Time;
-                string metadataString = JsonSerializer.Serialize(metadata, new JsonSerializerOptions { WriteIndented = true });
-                File.WriteAllText($@"{Global.config.Configs[Global.config.CurrentGame].ModsFolder}{Global.s}{_mod.name}{Global.s}mod.json", metadataString);
-                success = true;
-                Close();
-                return;
-            }
-            else
-                Global.logger.WriteLine($"{UrlBox.Text} is invalid. The url should have the following format: https://gamebanana.com/<Mod Category>/<Mod ID> or https://divamodarchive.com/post/<Post ID>", LoggerType.Error);
         }
 
-        private void ConfirmButton_Click(object sender, RoutedEventArgs e)
+        protected override void OnClosed(EventArgs e)
         {
-            Fetch();
-        }
-
-        private void UrlBox_KeyDown(object sender, KeyEventArgs e)
-        {
-            if (e.Key == Key.Return)
-                Fetch();
+            operation?.Cancel();
+            base.OnClosed(e);
         }
     }
 }

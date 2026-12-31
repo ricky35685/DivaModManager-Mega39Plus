@@ -29,11 +29,10 @@ namespace DivaModManager.UI
         private readonly string modsFolder;
         private string selectedModRoot;
 
-        private ICollectionView songsView;
+        private ListCollectionView songsView;
         private CancellationTokenSource scanCancellation;
         private CancellationTokenSource operationCancellation;
         private CancellationTokenSource artworkPreviewCancellation;
-        private SongArtworkPreview currentArtworkPreview;
         private SongArtworkKind selectedArtworkKind = SongArtworkKind.Jacket;
         private bool initialized;
         private bool isBusy;
@@ -143,7 +142,7 @@ namespace DivaModManager.UI
                     if (!cancellationToken.IsCancellationRequested && isBusy)
                         StateMessageText.Text = StatusText.Text = message;
                 });
-                var (scanned, cache, pending) = await Task.Run(() =>
+                var (scanned, cache, pending, rows) = await Task.Run(() =>
                 {
                     var previous = forceArtwork ? null : ArchiveCache ??
                         SongArtworkService.ArchiveCache.Read(modsFolder, ArtworkCachePath);
@@ -159,7 +158,7 @@ namespace DivaModManager.UI
                     {
                         Global.logger?.WriteLine($"无法读取中断恢复记录。{UserErrorMessage.From(ex)}", LoggerType.Warning);
                     }
-                    return (scan, current, incomplete);
+                    return (scan, current, incomplete, BuildRows(scan, cancellationToken));
                 }, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 library = scanned;
@@ -171,17 +170,13 @@ namespace DivaModManager.UI
                 _ = Covers?.StopAsync();
                 Covers = new SongCoverLoader((entry, token) => scanned.Artwork.LoadListCover(entry, true, token));
                 updating = true;
-                songs = library.Songs.Select(track =>
-                {
-                    if (!track.Entry.IsOrphanResourceEntry)
-                        runStatusOverrideStore.Apply(track.Entry);
-                    return new SongRow(track);
-                }).ToArray();
+                songs = rows;
+                RefreshLibrarySummary();
                 RefreshDifficultyFilterOptions(library.Songs.Select(song => song.Entry));
                 RefreshPacks();
                 // Swap in a complete result. Mutating a bound ObservableCollection
                 // while its view defers refresh breaks WPF selection currency.
-                songsView = new ListCollectionView(songs) { Filter = FilterSong };
+                songsView = new ListCollectionView(songs) { Filter = CreateSongFilter() };
                 ApplySort();
                 SongGrid.ItemsSource = songsView;
                 updating = false;
@@ -205,7 +200,7 @@ namespace DivaModManager.UI
             {
                 SetListState(ListState.Error, "无法读取歌曲", UserErrorMessage.From(exception), true);
                 StatusText.Text = "歌曲扫描失败";
-                Global.logger?.WriteLine($"扫描自定义歌曲失败。({exception})", LoggerType.Error);
+                Global.logger?.WriteLine($"扫描自定义歌曲失败。{UserErrorMessage.From(exception)}", LoggerType.Error);
                 return false;
             }
             finally
@@ -215,48 +210,52 @@ namespace DivaModManager.UI
             }
         }
 
-        private bool FilterSong(object item)
+        private SongRow[] BuildRows(SongLibrary source, CancellationToken token)
         {
-            if (item is not SongRow row)
-                return false;
-
-            if ((!String.IsNullOrEmpty(selectedModRoot) && !PathsEqual(row.Entry.ModRoot, selectedModRoot)) ||
-                !row.Track.Has(concern) || samePv.HasValue && row.PvId != samePv ||
-                !row.Track.Pack.Matches(PackSearch.Text))
+            var rows = new SongRow[source.Songs.Count];
+            for (var index = 0; index < rows.Length; index++)
             {
-                return false;
+                token.ThrowIfCancellationRequested();
+                var track = source.Songs[index];
+                if (!track.Entry.IsOrphanResourceEntry)
+                    runStatusOverrideStore.Apply(track.Entry);
+                // Build the searchable text and sort keys off the dispatcher.
+                rows[index] = new SongRow(track);
             }
+            return rows;
+        }
 
-            var difficultyFilter = DifficultyFilterBox.SelectedItem as DifficultyFilterOption;
-            var levelFilter = LevelFilterBox.SelectedItem as LevelFilterOption;
-            if (!MatchesDifficultyFilters(
-                row.Entry,
-                difficultyFilter == null || difficultyFilter.IsAll
-                    ? null
-                    : difficultyFilter.NormalizedName,
-                levelFilter == null || levelFilter.IsAll || levelFilter.IsUnknown
-                    ? null
-                    : levelFilter.NumericLevel,
-                levelFilter?.IsUnknown == true))
-            {
-                return false;
-            }
+        private Predicate<object> CreateSongFilter()
+        {
+            // Resolve the pack, query and control values once per refresh.
+            // The rows and pack picker refer to the same scan's pack objects.
+            var selected = SelectedPack;
+            var packs = selected == null && !String.IsNullOrWhiteSpace(PackSearch.Text)
+                ? PackList.Items.Cast<LibraryPack>().ToHashSet() : null;
+            var concernFilter = concern;
+            var pv = samePv;
+            var difficulty = (DifficultyFilterBox.SelectedItem as DifficultyFilterOption)?.NormalizedName;
+            var level = LevelFilterBox.SelectedItem as LevelFilterOption;
+            var status = RunStatusFilterBox.SelectedItem as RunStatusFilterOption;
+            var query = SearchBox.Text.Trim();
+            if (selected == null && packs == null && concernFilter == SongConcern.None && !pv.HasValue &&
+                difficulty == null && level?.NumericLevel == null && level?.IsUnknown != true &&
+                status?.Status == null && status?.HasOrphanResourcesOnly != true && query.Length == 0)
+                return null;
 
-            var runStatusFilter = RunStatusFilterBox.SelectedItem as RunStatusFilterOption;
-            if (runStatusFilter != null)
-            {
-                if (runStatusFilter.HasOrphanResourcesOnly && !row.Entry.HasOrphanResources)
-                    return false;
-                if (runStatusFilter.Status is SongRunStatus requiredStatus &&
-                    (row.Entry.IsOrphanResourceEntry || row.RunStatus != requiredStatus))
-                {
-                    return false;
-                }
-            }
-
-            var searchText = SearchBox.Text?.Trim();
-            return String.IsNullOrWhiteSpace(searchText) ||
-                   row.SearchText.IndexOf(searchText, StringComparison.CurrentCultureIgnoreCase) >= 0;
+            // Chinese titles and numeric IDs need no case folding. Pick the
+            // comparison once rather than folding each long multilingual index.
+            var comparison = query.ToUpperInvariant() == query.ToLowerInvariant()
+                ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+            return item => item is SongRow row &&
+                (selected == null || selected == row.Track.Pack) &&
+                (packs == null || packs.Contains(row.Track.Pack)) &&
+                (pv == null || row.PvId == pv) &&
+                row.Track.Has(concernFilter) &&
+                (status?.HasOrphanResourcesOnly != true || row.Entry.HasOrphanResources) &&
+                (status?.Status is not SongRunStatus required || !row.IsOrphanResourceEntry && row.RunStatus == required) &&
+                MatchesDifficultyFilters(row.Entry, difficulty, level?.NumericLevel, level?.IsUnknown == true) &&
+                (query.Length == 0 || row.SearchText.Contains(query, comparison));
         }
 
         private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -288,21 +287,26 @@ namespace DivaModManager.UI
         {
             if (updating || !initialized || library == null)
                 return;
-            songsView.Refresh();
+            songsView.Filter = CreateSongFilter();
             UpdateViewSummary();
         }
 
         private void UpdateViewSummary()
         {
-            var visibleRows = songsView.Cast<SongRow>().ToArray();
-            var visibleCount = visibleRows.Length;
-            var songCount = visibleRows.Where(row => !row.Entry.IsOrphanResourceEntry && !row.Entry.IsMetadataFragment)
-                .Select(row => row.PvId).Distinct().Count();
-            var orphanCount = visibleRows
-                .SelectMany(row => row.Entry.OrphanResources)
-                .Select(resource => resource.Path)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .Count();
+            var ids = new HashSet<int>();
+            var orphans = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var playableCount = 0;
+            foreach (SongRow row in songsView)
+            {
+                if (!row.IsOrphanResourceEntry && !row.Entry.IsMetadataFragment)
+                    ids.Add(row.PvId);
+                if (row.Playable)
+                    playableCount++;
+                foreach (var resource in row.Entry.OrphanResources)
+                    orphans.Add(resource.Path);
+            }
+            var songCount = ids.Count;
+            var orphanCount = orphans.Count;
             CountText.Text = orphanCount > 0
                 ? $"{songCount} 首 · {orphanCount} 个废案"
                 : $"{songCount} 首歌曲";
@@ -313,7 +317,7 @@ namespace DivaModManager.UI
                 ? "可按歌名、资源文件或检查提示搜索" : $"已筛选 {PackList.Items.Count} 个曲包");
             ScopeTitle.ToolTip = pack?.Details;
             ScopeSummary.ToolTip = ScopeSummary.Text;
-            if (visibleCount == 0)
+            if (songsView.IsEmpty)
             {
                 var filtered = library?.Packs.Count > 0;
                 SetListState(
@@ -328,7 +332,7 @@ namespace DivaModManager.UI
                 SetListState(ListState.Ready, String.Empty, String.Empty);
                 if (SongGrid.SelectedItem == null)
                     SongGrid.SelectedIndex = 0;
-                AudioBar.EnableSteps(visibleRows.Count(row => row.Playable) > 1);
+                AudioBar.EnableSteps(playableCount > 1);
             }
         }
 
@@ -422,7 +426,7 @@ namespace DivaModManager.UI
             }
 
             DetailsTitleText.Text = row.SongName;
-            var officialMarker = row.Entry.IsMega39PlusOfficialPvId ? " · 官曲 PVID" : String.Empty;
+            var officialMarker = row.Entry.IsMega39PlusOfficialPvId ? " · 官曲编号" : String.Empty;
             DetailsMetaText.Text = $"PV {row.PvIdDisplay} · {row.ModName} · {row.FormatDisplayName}{officialMarker}";
             DetailsAuthorText.Text = String.IsNullOrWhiteSpace(row.Entry.AuthorSummary)
                 ? String.Empty
@@ -467,8 +471,8 @@ namespace DivaModManager.UI
                 : Visibility.Visible;
             ConflictSourcesItems.ItemsSource = row.Entry.IdConflictSources;
             ConflictSourcesLabel.Text = row.Entry.HasIdConflict
-                ? $"PVID 冲突路径（{row.Entry.IdConflictSources.Count}）"
-                : $"同 PVID 来源（{row.Entry.IdConflictSources.Count}）";
+                ? $"PV 编号冲突路径（{row.Entry.IdConflictSources.Count}）"
+                : $"同一 PV 的来源（{row.Entry.IdConflictSources.Count}）";
             ConflictSourcesLabel.Foreground = row.Entry.HasIdConflict
                 ? new SolidColorBrush(Color.FromRgb(255, 138, 128))
                 : new SolidColorBrush(Color.FromRgb(168, 168, 168));
@@ -523,7 +527,7 @@ namespace DivaModManager.UI
             }
             catch (Exception exception)
             {
-                MessageBox.Show(
+                ManagerPrompt.Show(
                     this,
                     $"无法保存人工运行判定。{Environment.NewLine}{UserErrorMessage.From(exception)}",
                     "保存失败",
@@ -544,7 +548,7 @@ namespace DivaModManager.UI
                 return;
             if (row.Entry.IsOrphanResourceEntry)
             {
-                MessageBox.Show(
+                ManagerPrompt.Show(
                     this,
                     "废案资源没有歌曲数据库条目，不能修改歌名。可使用右侧的文件按钮定位并手动检查。",
                     "废案资源为只读",
@@ -554,7 +558,7 @@ namespace DivaModManager.UI
             }
             if (row.Entry.IsSongPatch)
             {
-                MessageBox.Show(
+                ManagerPrompt.Show(
                     this,
                     "歌曲补丁会复用或扩展其他歌曲，不能修改歌名。请打开其模组目录进行管理。",
                     "歌曲补丁受保护",
@@ -572,7 +576,7 @@ namespace DivaModManager.UI
 
             if (String.IsNullOrWhiteSpace(update.SongName))
             {
-                MessageBox.Show(this, "歌名不能为空。", "无法保存", MessageBoxButton.OK, MessageBoxImage.Warning);
+                ManagerPrompt.Show(this, "歌名不能为空。", "无法保存", MessageBoxButton.OK, MessageBoxImage.Warning);
                 SongNameBox.Focus();
                 return;
             }
@@ -626,7 +630,6 @@ namespace DivaModManager.UI
         private async Task LoadArtworkPreviewAsync(SongRow row)
         {
             CancelArtworkPreview();
-            currentArtworkPreview = null;
             ReplaceArtworkButton.IsEnabled = false;
             if (row == null || isBusy || row.Entry.IsOrphanResourceEntry)
             {
@@ -654,7 +657,6 @@ namespace DivaModManager.UI
                 if (!ReferenceEquals(SongGrid.SelectedItem, row) || requestedKind != selectedArtworkKind)
                     return;
 
-                currentArtworkPreview = preview;
                 ArtworkPreviewProgress.Visibility = Visibility.Collapsed;
                 ArtworkPreviewSourceText.Text = preview.Message;
                 if (!preview.IsAvailable)
@@ -665,7 +667,11 @@ namespace DivaModManager.UI
                     return;
                 }
 
-                ArtworkPreviewImage.Source = CreateBitmapImage(preview.PngBytes);
+                var image = await Task.Run(() => CreateBitmapImage(preview), cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!ReferenceEquals(SongGrid.SelectedItem, row) || requestedKind != selectedArtworkKind)
+                    return;
+                ArtworkPreviewImage.Source = image;
                 ArtworkPreviewStatePanel.Visibility = Visibility.Collapsed;
                 ReplaceArtworkButton.IsEnabled = !isBusy && preview.CanReplace;
             }
@@ -674,6 +680,8 @@ namespace DivaModManager.UI
             }
             catch (Exception exception)
             {
+                if (cancellationToken.IsCancellationRequested)
+                    return;
                 ArtworkPreviewProgress.Visibility = Visibility.Collapsed;
                 ArtworkPreviewStatePanel.Visibility = Visibility.Visible;
                 ArtworkPreviewStateText.Text = "无法预览：" + UserErrorMessage.From(exception);
@@ -691,7 +699,6 @@ namespace DivaModManager.UI
         private void ClearArtworkPreview(string message)
         {
             CancelArtworkPreview();
-            currentArtworkPreview = null;
             ArtworkPreviewImage.Source = null;
             ArtworkPreviewProgress.Visibility = Visibility.Collapsed;
             ArtworkPreviewStatePanel.Visibility = Visibility.Visible;
@@ -700,12 +707,21 @@ namespace DivaModManager.UI
             ReplaceArtworkButton.IsEnabled = false;
         }
 
-        private static BitmapImage CreateBitmapImage(byte[] bytes)
+        private static BitmapImage CreateBitmapImage(SongArtworkPreview preview)
         {
-            using var stream = new MemoryStream(bytes);
+            using var stream = new MemoryStream(preview.PngBytes);
             var image = new BitmapImage();
             image.BeginInit();
             image.CacheOption = BitmapCacheOption.OnLoad;
+            // The details pane is at most 490 × 200 DIP. Bound only the
+            // display bitmap, leaving the original pixels for editing.
+            if (preview.Width > 1024 || preview.Height > 1024)
+            {
+                if (preview.Width >= preview.Height)
+                    image.DecodePixelWidth = 1024;
+                else
+                    image.DecodePixelHeight = 1024;
+            }
             image.StreamSource = stream;
             image.EndInit();
             image.Freeze();
@@ -719,7 +735,7 @@ namespace DivaModManager.UI
                 return;
             if (row.Entry.IsOrphanResourceEntry)
             {
-                MessageBox.Show(
+                ManagerPrompt.Show(
                     this,
                     "废案资源不会随“删除歌曲”处理。请先使用文件按钮核对路径，再在模组目录中手动管理。",
                     "废案资源为只读",
@@ -729,7 +745,7 @@ namespace DivaModManager.UI
             }
             if (row.Entry.IsSongPatch)
             {
-                MessageBox.Show(
+                ManagerPrompt.Show(
                     this,
                     "歌曲补丁不能作为独立歌曲删除。请打开其模组目录管理补丁，以免破坏它与原曲的关系。",
                     "歌曲补丁受保护",
@@ -738,7 +754,7 @@ namespace DivaModManager.UI
                 return;
             }
 
-            var firstConfirmation = MessageBox.Show(
+            var firstConfirmation = ManagerPrompt.Show(
                 this,
                 $"确定要从模组“{row.ModName}”中删除歌曲“{row.SongName}”（PV {row.PvId}）吗？\n\n数据库条目和关联资源都会被移除，并在修改前创建备份。",
                 "删除歌曲",
@@ -748,7 +764,7 @@ namespace DivaModManager.UI
             if (firstConfirmation != MessageBoxResult.Yes)
                 return;
 
-            var finalConfirmation = MessageBox.Show(
+            var finalConfirmation = ManagerPrompt.Show(
                 this,
                 $"最后确认：删除 PV {row.PvId}。此操作不能在管理器中直接撤销，只能从备份恢复。",
                 "确认删除歌曲",
@@ -805,7 +821,7 @@ namespace DivaModManager.UI
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, UserErrorMessage.From(ex), "无法读取曲包", MessageBoxButton.OK, MessageBoxImage.Warning);
+                ManagerPrompt.Show(this, UserErrorMessage.From(ex), "无法读取曲包", MessageBoxButton.OK, MessageBoxImage.Warning);
                 StatusText.Text = "未安装曲包。";
                 return;
             }
@@ -858,7 +874,7 @@ namespace DivaModManager.UI
                 {
                     if (!closeRequested)
                     {
-                        MessageBox.Show(
+                        ManagerPrompt.Show(
                             this,
                             String.IsNullOrWhiteSpace(result.Message) ? "操作未完成。" : result.Message,
                             "歌曲管理",
@@ -890,9 +906,9 @@ namespace DivaModManager.UI
             catch (Exception exception)
             {
                 if (!closeRequested)
-                    MessageBox.Show(this, UserErrorMessage.From(exception), "歌曲管理失败", MessageBoxButton.OK, MessageBoxImage.Error);
+                    ManagerPrompt.Show(this, UserErrorMessage.From(exception), "歌曲管理失败", MessageBoxButton.OK, MessageBoxImage.Error);
                 StatusText.Text = "操作失败";
-                Global.logger?.WriteLine($"歌曲管理操作失败。({exception})", LoggerType.Error);
+                Global.logger?.WriteLine($"歌曲管理操作失败。{UserErrorMessage.From(exception)}", LoggerType.Error);
                 return;
             }
             finally
@@ -963,7 +979,7 @@ namespace DivaModManager.UI
 
                 if (!isFile && !isDirectory)
                 {
-                    MessageBox.Show(this, missingMessage, "打开路径", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    ManagerPrompt.Show(this, missingMessage, "打开路径", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
 
@@ -976,7 +992,7 @@ namespace DivaModManager.UI
             }
             catch (Exception exception)
             {
-                MessageBox.Show(this, UserErrorMessage.From(exception), "无法打开路径", MessageBoxButton.OK, MessageBoxImage.Error);
+                ManagerPrompt.Show(this, UserErrorMessage.From(exception), "无法打开路径", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
@@ -1047,8 +1063,8 @@ namespace DivaModManager.UI
                 {
                     var source = difficulty.Source switch
                     {
-                        SongDifficultySource.NewClassicsDatabase => "New Classics",
-                        SongDifficultySource.LegacyDatabase => "Legacy",
+                        SongDifficultySource.NewClassicsDatabase => "新经典谱面",
+                        SongDifficultySource.LegacyDatabase => "传统谱面",
                         _ => "未注册"
                     };
                     var scriptStatus = difficulty.ScriptExists ? "谱面可用" : "谱面缺失";
@@ -1089,11 +1105,7 @@ namespace DivaModManager.UI
         private static IReadOnlyList<DifficultyFilterOption> BuildDifficultyFilterOptions(
             IEnumerable<SongEntry> entries)
         {
-            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-            {
-                "easy", "normal", "hard", "extreme", "encore",
-                "ex_easy", "ex_normal", "ex_hard", "ex_extreme", "ex_encore"
-            };
+            var names = new HashSet<string>(SongDifficulty.KnownNames, StringComparer.OrdinalIgnoreCase);
             foreach (var name in entries
                 .SelectMany(entry => entry.Difficulties)
                 .Select(difficulty => difficulty.NormalizedName)
@@ -1104,22 +1116,10 @@ namespace DivaModManager.UI
 
             var options = new List<DifficultyFilterOption> { DifficultyFilterOption.All };
             options.AddRange(names
-                .OrderBy(DifficultyOrder)
+                .OrderBy(SongDifficulty.OrderOf)
                 .ThenBy(name => name, StringComparer.OrdinalIgnoreCase)
                 .Select(DifficultyFilterOption.ForDifficulty));
             return options;
-        }
-
-        private static int DifficultyOrder(string name)
-        {
-            var knownOrder = new[]
-            {
-                "easy", "normal", "hard", "extreme", "encore",
-                "ex_easy", "ex_normal", "ex_hard", "ex_extreme", "ex_encore"
-            };
-            var index = Array.FindIndex(knownOrder, candidate =>
-                candidate.Equals(name, StringComparison.OrdinalIgnoreCase));
-            return index < 0 ? Int32.MaxValue : index;
         }
 
         internal static bool MatchesDifficultyFilters(
@@ -1137,26 +1137,15 @@ namespace DivaModManager.UI
                 return true;
             }
 
-            return entry.Difficulties.Any(difficulty =>
-                (String.IsNullOrWhiteSpace(normalizedDifficulty) ||
-                    String.Equals(
-                        difficulty.NormalizedName,
-                        normalizedDifficulty,
-                        StringComparison.OrdinalIgnoreCase)) &&
-                (!numericLevel.HasValue || difficulty.NumericLevel == numericLevel) &&
-                (!unknownLevel || !difficulty.NumericLevel.HasValue));
-        }
-
-        private static string FormatDifficultyName(string name)
-        {
-            if (String.IsNullOrWhiteSpace(name))
-                return "未知";
-
-            return String.Join(" ", name
-                .Split(new[] { '_' }, StringSplitOptions.RemoveEmptyEntries)
-                .Select(part => part.Equals("ex", StringComparison.OrdinalIgnoreCase)
-                    ? "EX"
-                    : Char.ToUpperInvariant(part[0]) + part.Substring(1).ToLowerInvariant()));
+            foreach (var difficulty in entry.Difficulties)
+            {
+                if ((String.IsNullOrWhiteSpace(normalizedDifficulty) ||
+                    String.Equals(difficulty.NormalizedName, normalizedDifficulty, StringComparison.OrdinalIgnoreCase)) &&
+                    (!numericLevel.HasValue || difficulty.NumericLevel == numericLevel) &&
+                    (!unknownLevel || !difficulty.NumericLevel.HasValue))
+                    return true;
+            }
+            return false;
         }
 
         private void SetOperationOverlay(bool visible, string message)
@@ -1294,6 +1283,10 @@ namespace DivaModManager.UI
             {
                 Track = track;
                 Entry = track.Entry;
+                SearchText = track.SearchText;
+                MaxLevel = Entry.Difficulties.Max(d => d.NumericLevel);
+                AudioFailure = track.AudioFailure;
+                SelectionRisk = track.Has(SongConcern.Selection);
             }
 
             public SongEntry Entry { get; }
@@ -1370,19 +1363,15 @@ namespace DivaModManager.UI
                         missing.Add("封面");
                     if (!Entry.BackgroundExists)
                         missing.Add("背景");
-                    return "缺：" + String.Join("、", missing);
+                    return "缺少" + String.Join("、", missing);
                 }
             }
             public string AssetStatusDisplay => UsesOriginalSongAssets
-                ? "音频：沿用原曲　视频：沿用原曲　图片：沿用原曲"
-                : Entry.IsOrphanResourceEntry
+                ? "音频、视频和图片均沿用原曲。"
+                : Entry.IsOrphanResourceEntry || !Entry.Uses3dPv && !String.IsNullOrWhiteSpace(Entry.AssetStatus)
                     ? Entry.AssetStatus
-                : Entry.Uses3dPv
-                    ? $"音频：{AudioStatus}　视频：{VideoStatus}　封面：{ArtworkStatus}"
-                : String.IsNullOrWhiteSpace(Entry.AssetStatus)
-                    ? $"音频：{AudioStatus}　视频：{VideoStatus}　封面：{ArtworkStatus}"
-                    : Entry.AssetStatus;
-            public string SearchText => Track.SearchText;
+                    : $"音频　{AudioStatus}\n视频　{VideoStatus}\n图片　{ArtworkStatus}";
+            public string SearchText { get; }
 
             public void NotifyRunStatusChanged()
             {
@@ -1466,7 +1455,7 @@ namespace DivaModManager.UI
 
             public static DifficultyFilterOption ForDifficulty(string normalizedName)
             {
-                return new DifficultyFilterOption(normalizedName, FormatDifficultyName(normalizedName));
+                return new DifficultyFilterOption(normalizedName, SongDifficulty.NameForDisplay(normalizedName));
             }
 
             public override string ToString() => DisplayName;
@@ -1482,7 +1471,7 @@ namespace DivaModManager.UI
             }
 
             public static LevelFilterOption All { get; } = new LevelFilterOption(null, "全部星级");
-            public static LevelFilterOption Unknown { get; } = new LevelFilterOption(null, "等级 ?", true);
+            public static LevelFilterOption Unknown { get; } = new LevelFilterOption(null, "星级未知", true);
             public decimal? NumericLevel { get; }
             public string DisplayName { get; }
             public bool IsUnknown { get; }
@@ -1492,7 +1481,7 @@ namespace DivaModManager.UI
             {
                 return new LevelFilterOption(
                     level,
-                    "等级 " + level.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture));
+                    "★ " + level.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture));
             }
 
             public override string ToString() => DisplayName;

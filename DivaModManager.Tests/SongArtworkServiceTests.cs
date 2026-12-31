@@ -570,8 +570,8 @@ public sealed class SongArtworkServiceTests
         Assert.All(rows, song =>
         {
             Assert.True(song.Has(SongConcern.Conflict));
-            Assert.Contains(song.Findings, f => f.Title.Contains("Sprite 编号") && f.Advice.Contains("First") && f.Advice.Contains("Other"));
-            Assert.Contains(song.Findings, f => f.Title.Contains("SpriteSet 编号"));
+            Assert.Contains(song.Findings, f => f.Title.Contains("图块编号") && f.Advice.Contains("First") && f.Advice.Contains("Other"));
+            Assert.Contains(song.Findings, f => f.Title.Contains("图集编号"));
             song.Findings.Clear();
         });
 

@@ -79,6 +79,15 @@ try {
         if ($LASTEXITCODE -ne 0) {
             throw 'Release tests failed.'
         }
+        $auditProject = Join-Path $repositoryRoot 'scripts/ZhAudit/ZhAudit.csproj'
+        dotnet run --project $auditProject -c Release -- --self-test
+        if ($LASTEXITCODE -ne 0) {
+            throw 'Interface checker self-test failed.'
+        }
+        dotnet run --project $auditProject -c Release --no-build -- --check
+        if ($LASTEXITCODE -ne 0) {
+            throw 'Chinese interface check failed. See artifacts/zh-audit/report.md.'
+        }
     }
 
     $publishArguments = @(

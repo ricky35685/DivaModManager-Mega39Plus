@@ -80,12 +80,6 @@ namespace DivaModManager
             @"^spr_sel_pv_?0*(\d+)(?:_|$)",
             RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
-        private static readonly string[] NewClassicsDifficultyNames =
-        {
-            "easy", "normal", "hard", "extreme", "encore",
-            "ex_easy", "ex_normal", "ex_hard", "ex_extreme", "ex_encore"
-        };
-
         public static IReadOnlyList<SongEntry> ScanMods(
             string modsFolder,
             CancellationToken cancellationToken = default)
@@ -365,7 +359,6 @@ namespace DivaModManager
                 foreach (var entry in contentEntries)
                 {
                     entry.ModEnabled = config.IsEnabled && isActiveByLoader;
-                    entry.SearchText = BuildSearchText(entry);
                     result.Add(entry);
                 }
             }
@@ -539,7 +532,6 @@ namespace DivaModManager
                             $"PVID {orphanEntry.PvId} 属于 MEGA39+ 官曲，但这些未登记谱面会通过虚拟文件系统直接覆盖官曲：{String.Join("; ", unsafeCharts)}。只有 nc_db.toml 明确声明的 New Classics 扩展或已核实的 Eden 扩展可以使用官曲 PVID。");
                     }
                 }
-                orphanEntry.SearchText = BuildSearchText(orphanEntry);
                 contentEntries.Add(orphanEntry);
             }
 
@@ -558,7 +550,6 @@ namespace DivaModManager
                 .ThenBy(resource => resource.Path, StringComparer.OrdinalIgnoreCase)
                 .ToArray();
             UpdateOrphanResourceWarning(entry);
-            entry.SearchText = BuildSearchText(entry);
         }
 
         private static void ReconcileCrossModOrphanResources(ICollection<SongEntry> entries)
@@ -583,7 +574,6 @@ namespace DivaModManager
                 if (entry.IsOrphanResourceEntry)
                     entry.AssetStatus = $"废案资源：{entry.OrphanResources.Count} 个（不参与运行判断）";
                 UpdateOrphanResourceWarning(entry);
-                entry.SearchText = BuildSearchText(entry);
             }
 
             foreach (var entry in emptyOrphanEntries)
@@ -1005,7 +995,7 @@ namespace DivaModManager
                 RawPvId = song.PvId.ToString(CultureInfo.InvariantCulture),
                 RawPvIds = new[] { song.PvId.ToString(CultureInfo.InvariantCulture) },
                 SongName = isOfficialNewClassicsExtension
-                    ? $"官曲 PV {song.PvId} New Classics 扩展"
+                    ? $"官曲 PV {song.PvId} 新经典扩展"
                     : $"PV {song.PvId}",
                 Format = SongFormat.AdditionalDifficulty,
                 Difficulties = OrderDifficulties(CloneDifficulties(song.Difficulties)),
@@ -1265,7 +1255,6 @@ namespace DivaModManager
                 : $"缺失：{String.Join("、", missingAssets.Distinct(StringComparer.OrdinalIgnoreCase))}";
             SetRunStatus(entry, blockingIssues, degradedIssues);
             entry.Warnings = warnings.ToArray();
-            entry.SearchText = BuildSearchText(entry);
         }
 
         private static string GetMissingChartPathDisplay(SongDifficulty difficulty)
@@ -1278,7 +1267,7 @@ namespace DivaModManager
             var name = String.IsNullOrWhiteSpace(difficulty.NormalizedName)
                 ? "未知难度"
                 : difficulty.NormalizedName;
-            return $"{name}[{difficulty.Index}]（未声明谱面路径）";
+            return $"{SongDifficulty.NameForDisplay(name)}（{name}[{difficulty.Index}] 未声明谱面路径）";
         }
 
         private static bool DefinesFullSong(SongEntry entry)
@@ -1610,7 +1599,7 @@ namespace DivaModManager
             string contentRoot,
             List<string> warnings)
         {
-            foreach (var difficultyName in NewClassicsDifficultyNames)
+            foreach (var difficultyName in SongDifficulty.KnownNames)
             {
                 ReadNewClassicsDifficultyArray(
                     songTable,
@@ -1625,7 +1614,7 @@ namespace DivaModManager
             // The current loader reads the direct ex_extreme key.
             if (songTable.TryGetValue("extra", out var extraValue) && extraValue is TomlTable extraTable)
             {
-                foreach (var difficultyName in NewClassicsDifficultyNames.Where(name => !name.StartsWith("ex_", StringComparison.Ordinal)))
+                foreach (var difficultyName in SongDifficulty.KnownNames.Where(name => !name.StartsWith("ex_", StringComparison.Ordinal)))
                 {
                     ReadNewClassicsDifficultyArray(
                         extraTable,
@@ -1878,7 +1867,7 @@ namespace DivaModManager
                     {
                         AddUnique(
                             result.Warnings,
-                            "此模组自称 Eden Core，但缺少必需的 Core 数据库或 DLL 特征文件。");
+                            "该模组声明为 Eden Core，但缺少核心数据库或必需的 DLL 文件。");
                     }
                 }
             }
@@ -2358,7 +2347,7 @@ namespace DivaModManager
         private static IReadOnlyList<SongDifficulty> OrderDifficulties(IEnumerable<SongDifficulty> difficulties)
         {
             return difficulties
-                .OrderBy(difficulty => DifficultyOrder(difficulty.NormalizedName))
+                .OrderBy(difficulty => SongDifficulty.OrderOf(difficulty.NormalizedName))
                 .ThenBy(difficulty => difficulty.Index)
                 .ThenBy(difficulty => difficulty.Source)
                 .ToArray();
@@ -2399,16 +2388,6 @@ namespace DivaModManager
             return false;
         }
 
-        private static int DifficultyOrder(string name)
-        {
-            for (var index = 0; index < NewClassicsDifficultyNames.Length; index++)
-            {
-                if (NewClassicsDifficultyNames[index].Equals(name, StringComparison.OrdinalIgnoreCase))
-                    return index;
-            }
-            return Int32.MaxValue;
-        }
-
         private static IEnumerable<SongDifficulty> CloneDifficulties(IEnumerable<SongDifficulty> difficulties)
         {
             return difficulties.Select(difficulty => new SongDifficulty
@@ -2433,28 +2412,6 @@ namespace DivaModManager
                 DeclaredLegacyLength = difficulty.DeclaredLegacyLength,
                 IsOfficialLegacyExtension = difficulty.IsOfficialLegacyExtension
             });
-        }
-
-        private static string BuildSearchText(SongEntry entry)
-        {
-            var values = new List<string>
-            {
-                entry.PvId.ToString(CultureInfo.InvariantCulture),
-                entry.RawPvId,
-                entry.ModName,
-                entry.SongName,
-                entry.SongNameEnglish,
-                entry.SongNameReading,
-                entry.AuthorSummary,
-                entry.FormatDisplayName,
-                entry.DifficultiesDisplay
-            };
-            values.AddRange(entry.RawPvIds);
-            values.AddRange(entry.Difficulties.Select(difficulty => difficulty.Charter));
-            values.AddRange(entry.OrphanResources.Select(resource => resource.DisplayName));
-            values.AddRange(entry.OrphanResources.Select(resource => resource.RelativePath));
-            values.AddRange(entry.OrphanResources.Select(resource => resource.Path));
-            return String.Join(" ", values.Where(value => !String.IsNullOrWhiteSpace(value)));
         }
 
         private static void MarkCrossModIdConflicts(ICollection<SongEntry> entries)
@@ -2705,7 +2662,7 @@ namespace DivaModManager
                 .Distinct()
                 .OrderBy(index => index)
                 .Select(index => index.ToString(CultureInfo.InvariantCulture));
-            return $"{normalizedName}（索引 {String.Join("、", leftIndexes)} 与 {String.Join("、", rightIndexes)}）";
+            return $"{SongDifficulty.NameForDisplay(normalizedName)}（索引 {String.Join("、", leftIndexes)} 与 {String.Join("、", rightIndexes)}）";
         }
 
         private static string GetConflictDifficultyName(SongDifficulty difficulty)
@@ -2869,7 +2826,7 @@ namespace DivaModManager
                 var installedCharts = String.Join("; ", chartPaths);
                 AddBlockingRunStatusReason(
                     entry,
-                    $"PVID {entry.PvId} 属于 MEGA39+ 官曲。检测到可能替换原谱的 Legacy 或未注册谱面 {installedCharts}。请向作者核对是否为有意替换。");
+                    $"PVID {entry.PvId} 属于 MEGA39+ 官曲。检测到可能替换原谱的传统谱面或未注册谱面 {installedCharts}。请向作者核对是否为有意替换。");
             }
         }
 
@@ -2918,12 +2875,6 @@ namespace DivaModManager
                 var warnings = provider.Warnings.ToList();
                 AddUnique(warnings, warning);
                 provider.Warnings = warnings.ToArray();
-                provider.SearchText = String.Join(" ", new[]
-                {
-                    provider.SearchText,
-                    String.Join(" ", patchNames),
-                    String.Join(" ", patchPaths)
-                });
             }
         }
 
@@ -3008,7 +2959,7 @@ namespace DivaModManager
             {
                 AddBlockingRunStatusReason(
                     entry,
-                    $"Additional Difficulty PVID {entry.PvId} 对应的目标歌曲尚未安装。");
+                    $"追加难度对应的目标歌曲（PV {entry.PvId}）尚未安装。");
             }
         }
 

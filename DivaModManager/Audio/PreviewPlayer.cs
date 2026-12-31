@@ -177,7 +177,7 @@ namespace DivaModManager.Audio
                 }
                 catch (Exception ex)
                 {
-                    Global.logger?.WriteLine($"停止试听时音频设备返回错误。{ex.Message}", LoggerType.Warning);
+                    Global.logger?.WriteLine($"停止试听时音频设备返回错误。{UserErrorMessage.From(ex)}", LoggerType.Warning);
                 }
                 finally
                 {

@@ -1,9 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.Linq;
 using System.Text.Json.Serialization;
-using System.Text.RegularExpressions;
 
 namespace DivaModManager
 {
@@ -24,15 +22,17 @@ namespace DivaModManager
         [JsonPropertyName("time")]
         public DateTime Time { get; set; }
         [JsonIgnore]
-        public string DateUpdatedAgo => $"Updated {StringConverters.FormatTimeAgo(DateTime.UtcNow - Time)}";
+        public string DateUpdatedAgo => ModDisplay.RelativeDate(Time, "更新");
         [JsonPropertyName("post_type")]
         public string PostType { get; set; }
+        [JsonIgnore]
+        public string DisplayCategory => ModDisplay.Category(PostType);
         [JsonIgnore]
         public Uri Link => new Uri($"https://divamodarchive.com/post/{ID}");
         [JsonIgnore]
         public bool IsSongPack => ID > 0 && PostType == "Song";
         [JsonIgnore]
-        public string DownloadAction => IsSongPack ? "曲包动态" : "Download";
+        public string DownloadAction => IsSongPack ? "曲包动态" : "下载";
         [JsonPropertyName("like_count")]
         public int Likes { get; set; }
         [JsonPropertyName("download_count")]

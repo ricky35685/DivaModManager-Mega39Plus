@@ -37,7 +37,7 @@ namespace DivaModManager.SongPacks
             var choices = new List<RepairMount>();
             try
             {
-                var mods = Directory.GetParent(pack.Root)?.FullName ?? throw new InvalidDataException("找不到 Mods 目录。");
+                var mods = Directory.GetParent(pack.Root)?.FullName ?? throw new InvalidDataException("找不到模组目录。");
                 var path = Path.Combine(pack.Root, "config.toml");
                 SongEditService.ValidatePathUnderRoot(mods, path);
                 if (!File.Exists(path))
@@ -77,7 +77,7 @@ namespace DivaModManager.SongPacks
                         }
                         catch (Exception ex) when (ModLoader.IsConfigError(ex))
                         {
-                            notes.Add($"{label}  ·  {ex.Message}");
+                            notes.Add($"{label}  ·  {UserErrorMessage.From(ex)}");
                         }
                     }
                     if (!enabled)
@@ -87,7 +87,7 @@ namespace DivaModManager.SongPacks
             catch (Exception ex) when (ModLoader.IsConfigError(ex))
             {
                 choices.Clear();
-                notes.Add(ex.Message);
+                notes.Add(UserErrorMessage.From(ex));
             }
             warnings = notes.Distinct().ToArray();
             return choices;
@@ -114,7 +114,7 @@ namespace DivaModManager.SongPacks
             {
                 token.ThrowIfCancellationRequested();
                 try { Check(known); }
-                catch (Exception ex) when (ModLoader.IsConfigError(ex)) { notes.Add(ex.Message); }
+                catch (Exception ex) when (ModLoader.IsConfigError(ex)) { notes.Add(UserErrorMessage.From(ex)); }
             }
             var queue = new Queue<(string Path, int Depth)>();
             queue.Enqueue((pack.Root, 0));
@@ -132,7 +132,7 @@ namespace DivaModManager.SongPacks
                         if (current.Depth == 0 && !File.Exists(Path.Combine(sub.FullName, "config.toml")))
                             queue.Enqueue((sub.FullName, 1));
                     }
-                    catch (Exception ex) when (ModLoader.IsConfigError(ex)) { notes.Add($"{sub.Name}  ·  {ex.Message}"); }
+                    catch (Exception ex) when (ModLoader.IsConfigError(ex)) { notes.Add($"{sub.Name}  ·  {UserErrorMessage.From(ex)}"); }
                 }
             }
             return candidates;

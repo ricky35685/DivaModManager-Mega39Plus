@@ -1,111 +1,131 @@
-﻿using System;
-using System.Collections.Generic;
+using System;
 using System.Collections.ObjectModel;
-using System.Linq;
-using System.Text.Json;
+using System.Globalization;
+using System.IO;
 using System.Net.Http;
-using System.Xml.Linq;
+using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
-using System.Windows;
-using System.Windows.Media.Imaging;
+using DivaModManager.SongPacks;
 
 namespace DivaModManager
 {
-    public enum DMAFeedSort
-    {
-        Latest,
-        Downloads,
-        Likes,
-    }
-    public enum DMAFeedFilter
-    {
-        None,
-        Song,
-        Cover,
-        Module,
-        Ui,
-        Plugin,
-        Other
-    }
+    public enum DMAFeedSort { Latest, Downloads, Likes }
+    public enum DMAFeedFilter { None, Song, Cover, Module, Ui, Plugin, Other }
+
     public static class DMAFeedGenerator
     {
-        private static Dictionary<string, DivaModArchiveModList> feed;
+        internal static DivaArchiveFeed Browser { get; } = new(SongPackClient.Shared);
+        private static readonly ModFeedState<DivaModArchiveModList> Legacy = new((page, failure) =>
+        {
+            CurrentFeed = page ?? new DivaModArchiveModList { Posts = new(), TotalPages = 1 };
+            exception = failure;
+            error = failure != null;
+        });
+
         public static bool error;
         public static Exception exception;
         public static DivaModArchiveModList CurrentFeed;
-        public static void ClearCache()
-        {
-            if (feed != null)
-                feed.Clear();
-        }
-        public static async Task GetFeed(int page, DMAFeedSort sort, DMAFeedFilter filter, string search, int limit)
-        {
-            error = false;
-            if (feed == null)
-                feed = new();
-            // Remove oldest key if more than 15 pages are cached
-            if (feed.Count > 15)
-                feed.Remove(feed.Aggregate((l, r) => DateTime.Compare(l.Value.TimeFetched, r.Value.TimeFetched) < 0 ? l : r).Key);
-            using (var httpClient = new HttpClient())
-            {
-                var requestUrl = GenerateUrl(page, sort, filter, search, limit);
-                if (feed.ContainsKey(requestUrl) && feed[requestUrl].IsValid)
-                {
-                    CurrentFeed = feed[requestUrl];
-                    return;
-                }
-                CurrentFeed = new();
-                try
-                {
-                    CurrentFeed.Posts = JsonSerializer.Deserialize<ObservableCollection<DivaModArchivePost>>(
-                        await httpClient.GetStringAsync(requestUrl)) ?? new();
-                    var countUrl = "https://divamodarchive.com/api/v1/posts/count?" + SearchQuery(filter, search);
-                    var numPosts = Double.Parse(await httpClient.GetStringAsync(countUrl));
-                    var totalPages = Math.Ceiling(numPosts / limit);
-                    if (totalPages == 0)
-                        totalPages = 1;
-                    CurrentFeed.TotalPages = totalPages;
-                }
-                catch (Exception e)
-                {
-                    error = true;
-                    exception = e;
-                    return;
-                }
-                if (!feed.ContainsKey(requestUrl))
-                    feed.Add(requestUrl, CurrentFeed);
-                else
-                    feed[requestUrl] = CurrentFeed;
-            }
-        }
-        private static string GenerateUrl(int page, DMAFeedSort sort, DMAFeedFilter filter, string search, int limit)
-        {
-            // Base
-            var url = "https://divamodarchive.com/api/v1/posts?sort=";
-            switch (sort)
-            {
-                case DMAFeedSort.Latest:
-                    url += "time:desc";
-                    break;
-                case DMAFeedSort.Downloads:
-                    url += "download_count:desc";
-                    break;
-                case DMAFeedSort.Likes:
-                    url += "like_count:desc";
-                    break;
-            }
-            url += "&" + SearchQuery(filter, search);
-            var offset = (page - 1) * limit;
-            url += $"&offset={offset}";
-            url += $"&limit={limit}";
-            return url;
-        }
+
+        public static void ClearCache() => Browser.Clear();
+
+        public static Task GetFeed(int page, DMAFeedSort sort, DMAFeedFilter filter, string search, int limit) =>
+            Legacy.RefreshAsync(() => GetFeedAsync(page, sort, filter, search, limit));
+
+        public static Task<DivaModArchiveModList> GetFeedAsync(int page, DMAFeedSort sort, DMAFeedFilter filter,
+            string search, int limit, CancellationToken cancellationToken = default) =>
+            Browser.GetAsync(page, sort, filter, search, limit, cancellationToken);
 
         internal static string SearchQuery(DMAFeedFilter filter, string search)
         {
+            if (!Enum.IsDefined(filter))
+                throw new ArgumentOutOfRangeException(nameof(filter), "请选择有效的模组类型。");
             var type = filter == DMAFeedFilter.Ui ? "UI" : filter.ToString();
             var prefix = filter == DMAFeedFilter.None ? "" : $"filter=post_type={type}&";
-            return prefix + "query=" + Uri.EscapeDataString(search ?? "");
+            return prefix + "query=" + Uri.EscapeDataString(search?.Trim() ?? "");
+        }
+    }
+
+    internal sealed class DivaArchiveFeed(HttpClient client)
+    {
+        private const string Posts = "https://divamodarchive.com/api/v1/posts";
+        private readonly ModFeedCache<ModFeedPage<DivaModArchivePost>> pages = new();
+        private readonly ModFeedCache<int> counts = new();
+
+        internal void Clear()
+        {
+            pages.Clear();
+            counts.Clear();
+        }
+
+        internal async Task<DivaModArchiveModList> GetAsync(int page, DMAFeedSort sort, DMAFeedFilter filter,
+            string search, int limit, CancellationToken token)
+        {
+            ModFeedData.ValidatePage(page, limit);
+            var order = sort switch
+            {
+                DMAFeedSort.Latest => "time:desc",
+                DMAFeedSort.Downloads => "download_count:desc",
+                DMAFeedSort.Likes => "like_count:desc",
+                _ => throw new ArgumentOutOfRangeException(nameof(sort), "请选择有效的排序方式。")
+            };
+            string query = DMAFeedGenerator.SearchQuery(filter, search);
+            long offset = (page - 1L) * limit;
+            string url = $"{Posts}?sort={order}&{query}&offset={offset}&limit={limit}";
+
+            // The count depends only on the search, not on page number or sort.
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(8));
+            var total = CountAsync($"{Posts}/count?{query}", timeout.Token);
+            ModFeedPage<DivaModArchivePost> data;
+            try
+            {
+                data = await pages.ReadAsync(url, () => ModFeedData.ReadAsync(client, url, Parse, token), token)
+                    .ConfigureAwait(false);
+            }
+            catch
+            {
+                timeout.Cancel();
+                throw;
+            }
+            var count = await total.ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            return new DivaModArchiveModList
+            {
+                Posts = new ObservableCollection<DivaModArchivePost>(data.Records),
+                TimeFetched = data.Fetched,
+                TotalPages = ModFeedData.PageCount(page, limit, data.Length, count)
+            };
+        }
+
+        private async Task<int?> CountAsync(string url, CancellationToken token)
+        {
+            try
+            {
+                return await counts.ReadAsync(url, async () =>
+                {
+                    var text = await client.GetStringAsync(url, token).ConfigureAwait(false);
+                    if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int count) || count < 0)
+                        throw new InvalidDataException("Diva 云盘返回的条目总数无效。");
+                    return count;
+                }, token).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is HttpRequestException or InvalidDataException or IOException
+                or OperationCanceledException)
+            {
+                // Show the page even when the separate count endpoint is down.
+                // No failure is cached, so the next navigation can recover the exact count.
+                return null;
+            }
+        }
+
+        private static DivaModArchivePost Parse(JsonElement row)
+        {
+            if ((row.TryGetProperty("private", out var hidden) && hidden.ValueKind == JsonValueKind.True) ||
+                (row.TryGetProperty("explicit", out var adult) && adult.ValueKind == JsonValueKind.True))
+                return null;
+
+            return ModFeedData.Parse<DivaModArchivePost>(row);
         }
     }
 }

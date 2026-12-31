@@ -1,0 +1,22 @@
+<Window x:Class="DivaModManager.ManagerPrompt" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Background="#1D2428" Foreground="#EFF4F5" FontFamily="Microsoft YaHei UI"
+        FontSize="14" Width="478" MinHeight="182" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize" ShowInTaskbar="False">
+    <Window.Resources>
+        <ResourceDictionary Source="SongPackResources.xaml"/>
+    </Window.Resources>
+    <Grid Margin="22,18,22,20">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <TextBlock x:Name="Heading" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"/>
+        <TextBox Grid.Row="1" x:Name="Body" Style="{x:Null}" Margin="0,12,0,0" IsReadOnly="True"
+                 MaxHeight="348" Background="Transparent" BorderThickness="0" TextWrapping="Wrap"
+                 Foreground="#CEDADD" TextBlock.LineHeight="22" VerticalScrollBarVisibility="Auto"/>
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,23,0,0">
+            <Button x:Name="CancelButton" Content="取消" Click="Cancel_Click" MinWidth="80" Margin="0,0,8,0"/>
+            <Button x:Name="Reject" Content="否" Click="Reject_Click" MinWidth="80" Margin="0,0,8,0"/>
+            <Button x:Name="Accept" Content="确定" Click="Accept_Click" MinWidth="86" Style="{StaticResource Primary}"/>
+        </StackPanel>
+    </Grid>
+</Window>

@@ -92,7 +92,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="ListBox">
                     <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
-                        <ScrollViewer Focusable="False" CanContentScroll="True"
+                        <ScrollViewer x:Name="PART_ScrollViewer" Focusable="False" CanContentScroll="True"
                                       HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                             <ItemsPresenter/>
                         </ScrollViewer>

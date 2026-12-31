@@ -38,11 +38,13 @@
                 <Button x:Name="AddedFilter" DockPanel.Dock="Right" Margin="10,0,0,0" Click="Added_Click" Visibility="Collapsed"/>
                 <Grid>
                     <TextBox x:Name="Query" TextChanged="Query_Changed" Height="34" Padding="11,5,28,5"
-                             AutomationProperties.Name="搜索曲目、作者或 PV ID"/>
-                    <TextBlock x:Name="Placeholder" Text="搜索曲名、作者或 PV ID" Margin="12,0,0,0" Foreground="#90A3A9"
+                             ToolTip="按 Ctrl+F 搜索，按 ↓ 进入列表，按回车试听。"
+                             AutomationProperties.Name="搜索曲目、作者、难度或 PV 编号"/>
+                    <TextBlock x:Name="Placeholder" Text="搜索曲名、作者、难度或 PV 编号" Margin="12,0,0,0" Foreground="#9FB2B8"
                                IsHitTestVisible="False" VerticalAlignment="Center"/>
                     <Button x:Name="Clear" Content="×" Style="{StaticResource Link}" HorizontalAlignment="Right"
-                            Margin="2" FontSize="17" Padding="6,0" Click="Clear_Click" Visibility="Collapsed" ToolTip="清除搜索"/>
+                            Margin="2" FontSize="17" Padding="6,0" Click="Clear_Click" Visibility="Collapsed"
+                            ToolTip="清除搜索（Esc）" AutomationProperties.Name="清除搜索"/>
                 </Grid>
             </DockPanel>
         </Border>
@@ -69,7 +71,8 @@
                             </Grid.ColumnDefinitions>
                             <Button x:Name="ListenButton" Style="{StaticResource Link}" Height="32" Width="32" Padding="5"
                                     VerticalAlignment="Center" HorizontalAlignment="Left" Click="Track_Click"
-                                    ToolTip="试听或暂停这首歌" AutomationProperties.Name="{Binding Title}">
+                                    ToolTip="试听或暂停这首歌" ToolTipService.ShowOnDisabled="True"
+                                    AutomationProperties.Name="{Binding Title, StringFormat='试听或暂停 {0}'}">
                                 <TextBlock x:Name="ListenIcon" FontFamily="Segoe MDL2 Assets" FontSize="16" Text="&#xE768;"/>
                             </Button>
                             <ui:SongCover Grid.Column="1" DataContext="{Binding Entry}" HorizontalAlignment="Left"/>
@@ -97,6 +100,7 @@
                         </DataTrigger>
                         <DataTrigger Binding="{Binding CanPlay}" Value="False">
                             <Setter TargetName="ListenButton" Property="IsEnabled" Value="False"/>
+                            <Setter TargetName="ListenButton" Property="ToolTip" Value="{Binding Unavailable}"/>
                             <Setter TargetName="ListenIcon" Property="Text" Value="&#xE74F;"/>
                             <Setter TargetName="Level" Property="Text" Value="无音频"/>
                             <Setter TargetName="Level" Property="ToolTip" Value="{Binding Unavailable}"/>
@@ -120,7 +124,8 @@
             <StackPanel>
                 <Grid x:Name="Current" Margin="0,0,0,9">
                     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <TextBlock x:Name="TrackName" TextTrimming="CharacterEllipsis" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="TrackName" TextTrimming="CharacterEllipsis" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"
+                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                     <TextBlock x:Name="Levels" Grid.Column="1" Margin="16,0,0,0" Foreground="#AFC3C6" FontSize="12"
                                MaxWidth="285" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                                ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>

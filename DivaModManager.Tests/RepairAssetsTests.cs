@@ -199,7 +199,7 @@ public sealed class RepairAssetsTests
         foreach (var root in new[] { local, source })
         {
             Directory.CreateDirectory(Path.Combine(root, "A"));
-            Directory.Move(Path.Combine(root, "rom"), Path.Combine(root, "A", "rom"));
+            SongEditService.MovePackageDirectory(Path.Combine(root, "rom"), Path.Combine(root, "A", "rom"));
             File.WriteAllText(Path.Combine(root, "config.toml"), "version='1.2'\ninclude=['A']");
         }
         File.Delete(Chart(Path.Combine(local, "A")));

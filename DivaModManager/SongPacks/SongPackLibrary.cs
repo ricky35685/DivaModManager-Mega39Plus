@@ -47,7 +47,7 @@ namespace DivaModManager.SongPacks
         public string VersionText => !Installed ? "未安装" : Locals.Length > 1 ? $"{Locals.Length} 个目录" :
             Receipt?.Revision.Label ?? Local?.Version ?? "未填版本";
         public string RemoteText => Release?.VersionLabel ?? "暂无记录";
-        public string LocalDetails => String.Join("\n", Locals.Select(local => local.Folder +
+        public string LocalDetails => field ??= String.Join("\n", Locals.Select(local => local.Folder +
             (local.Version == null ? "" : $"  ·  配置版本 {local.Version}")));
         public string PublishedText => SongPackRelease.FormatDate(Release?.Published ?? 0);
         public string UpdatedText => SongPackRelease.FormatDate(Release?.Updated ?? 0);
@@ -141,16 +141,18 @@ namespace DivaModManager.SongPacks
             };
         }
 
-        internal bool Matches(string search)
+        internal bool Matches(string search) => Matches(new PackQuery(search));
+
+        internal bool Matches(PackQuery query)
         {
-            if (String.IsNullOrWhiteSpace(search))
+            if (query.Empty)
                 return true;
-            search = search.Trim();
-            return Title.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+            var search = query.Text;
+            return MatchesPage(query.PageId) ||
+                Title.Contains(search, StringComparison.OrdinalIgnoreCase) ||
                 Author.Contains(search, StringComparison.OrdinalIgnoreCase) ||
                 Status.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-                LocalDetails.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-                (PackPage.TryParse(search, out var id) && MatchesPage(id));
+                Installed && LocalDetails.Contains(search, StringComparison.OrdinalIgnoreCase);
         }
     }
 
@@ -192,7 +194,8 @@ namespace DivaModManager.SongPacks
 
         internal static IEnumerable<SongPackRow> Filter(IEnumerable<SongPackRow> rows, PackView view, string search)
         {
-            var result = rows.Where(row => row.InView(view) && row.Matches(search));
+            var query = new PackQuery(search);
+            var result = rows.Where(row => row.InView(view) && row.Matches(query));
             return view switch
             {
                 PackView.New or PackView.All => result.OrderByDescending(row =>

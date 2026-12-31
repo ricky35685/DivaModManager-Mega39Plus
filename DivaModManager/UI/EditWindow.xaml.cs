@@ -1,105 +1,62 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using System.Windows;
-using System.IO;
-using System.Reflection;
-using System.Windows.Input;
+using System.Windows.Controls;
+using System.Windows.Media;
 
 namespace DivaModManager.UI
 {
-    /// <summary>
-    /// Interaction logic for EditWindow.xaml
-    /// </summary>
     public partial class EditWindow : Window
     {
-        public string _name;
-        public bool _folder;
-        public string newName;
-        public string loadout = null;
+        private readonly string original;
+        private readonly bool folder;
+        private readonly string hint;
+        public string loadout { get; private set; }
+
         public EditWindow(string name, bool folder)
         {
             InitializeComponent();
-            _folder = folder;
-            if (!String.IsNullOrEmpty(name))
-            {
-                _name = name;
-                NameBox.Text = name;
-                Title = $"Edit {name}";
-            }
-            else
-                Title = "Create New Loadout";
+            this.folder = folder;
+            original = folder ? name : MainWindow.LoadoutTitle(name);
+            bool creating = !folder && String.IsNullOrEmpty(name);
+            Title = Heading.Text = folder ? "重命名模组文件夹" : creating ? "新建加载方案" : "重命名加载方案";
+            ConfirmButton.Content = creating ? "创建方案" : "重命名";
+            hint = folder ? "所有加载方案中的相应目录和加载顺序会一起更新。" :
+                creating ? "新方案沿用当前模组的启用状态。" : "更改名称会保留本方案的模组和加载顺序。";
+            NameBox.Text = original ?? String.Empty;
+            NameBox.SelectAll();
+            UpdateValidation();
         }
 
-        private void CancelButton_Click(object sender, RoutedEventArgs e)
+        private void NameBox_TextChanged(object sender, TextChangedEventArgs e) => UpdateValidation();
+
+        private void UpdateValidation()
         {
-            Close();
+            var text = NameBox.Text;
+            var error = text.Length == 0 ? null : ModEditorFiles.NameError(text, folder);
+            ConfirmButton.IsEnabled = text.Length > 0 && text != original && error == null;
+            Status.Text = error ?? hint;
+            Status.Foreground = error == null ? (Brush)FindResource("Muted") : Brushes.LightSalmon;
         }
 
         private void ConfirmButton_Click(object sender, RoutedEventArgs e)
         {
-            if (_folder)
-                EditFolderName();
-            else
-                CreateLoadoutName();
-        }
-        private void CreateLoadoutName()
-        {
-            if (String.IsNullOrWhiteSpace(NameBox.Text))
+            var game = Global.config.Configs[Global.config.CurrentGame];
+            try
             {
-                Global.logger.WriteLine($"Invalid loadout name", LoggerType.Error);
+                if (folder)
+                    ModEditorFiles.Rename(game, original, NameBox.Text);
+                else
+                    loadout = ModEditorFiles.LoadoutName(game, NameBox.Text);
+            }
+            catch (Exception ex)
+            {
+                Status.Foreground = Brushes.LightSalmon;
+                Status.Text = UserErrorMessage.From(ex);
+                Global.logger?.WriteLine($"{Title}失败。{Status.Text}", LoggerType.Warning);
+                NameBox.Focus();
                 return;
             }
-            if (!Global.config.Configs[Global.config.CurrentGame].Loadouts.ContainsKey(NameBox.Text))
-            {
-                loadout = NameBox.Text;
-                Close();
-            }
-            else
-                Global.logger.WriteLine($"{NameBox.Text} already exists", LoggerType.Error);
-        }
-        private void EditFolderName()
-        {
-            if (!NameBox.Text.Equals(_name, StringComparison.InvariantCultureIgnoreCase))
-            {
-                var oldDirectory = $"{Global.config.Configs[Global.config.CurrentGame].ModsFolder}{Global.s}{Global.s}{_name}";
-                var newDirectory = $"{Global.config.Configs[Global.config.CurrentGame].ModsFolder}{Global.s}{Global.s}{NameBox.Text}";
-                if (!Directory.Exists(newDirectory))
-                {
-                    try
-                    {
-                        Directory.Move(oldDirectory, newDirectory);
-                        // Rename in every single loadout
-                        foreach (var key in Global.config.Configs[Global.config.CurrentGame].Loadouts.Keys)
-                        {
-                            var index = Global.config.Configs[Global.config.CurrentGame].Loadouts[key].ToList().FindIndex(x => x.name == _name);
-                            if (index >= 0)
-                                Global.config.Configs[Global.config.CurrentGame].Loadouts[key][index].name = NameBox.Text;
-                        }
-                        Global.ModList = Global.config.Configs[Global.config.CurrentGame].Loadouts[Global.config.Configs[Global.config.CurrentGame].CurrentLoadout];
-                        Close();
-                    }
-                    catch (Exception ex)
-                    {
-                        Global.logger.WriteLine($"Couldn't rename {oldDirectory} to {newDirectory} ({ex.Message})", LoggerType.Error);
-                    }
-                }
-                else
-                    Global.logger.WriteLine($"{newDirectory} already exists", LoggerType.Error);
-            }
-        }
-
-        private void NameBox_KeyDown(object sender, KeyEventArgs e)
-        {
-            if (e.Key == Key.Return)
-            {
-                if (_folder)
-                    EditFolderName();
-                else
-                    CreateLoadoutName();
-            }
+            Close();
         }
     }
 }

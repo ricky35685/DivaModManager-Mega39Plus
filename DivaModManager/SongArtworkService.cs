@@ -596,7 +596,7 @@ namespace DivaModManager
             {
                 throw new FileNotFoundException(
                     $"歌曲所属模组没有提供可编辑的 {GetKindDisplayName(kind)}。" +
-                    "管理器不会改写其他模组或 Thumbnail Manager 的生成缓存。");
+                    "管理器不会改写其他模组或缩略图合并插件生成的缓存。");
             }
 
             var originalHash = ComputeSha256(location.ArchivePath);
@@ -1426,7 +1426,7 @@ namespace DivaModManager
             }
             if (!throwWhenMissing)
                 return null;
-            throw new InvalidDataException($"SpriteSet 中找不到能唯一对应 PV {pvId} 的{GetKindDisplayName(kind)}。");
+            throw new InvalidDataException($"图集中找不到能唯一对应 PV {pvId} 的{GetKindDisplayName(kind)}。");
         }
 
         private static bool IsThumbnailLabel(string label)
@@ -1484,11 +1484,11 @@ namespace DivaModManager
         private static void ValidateSprite(SpriteSet spriteSet, Sprite sprite)
         {
             if (sprite == null)
-                throw new InvalidDataException("目标 Sprite 不存在。");
+                throw new InvalidDataException("目标图块不存在。");
             if (sprite.TextureIndex >= spriteSet.TextureSet.Textures.Count)
-                throw new InvalidDataException("目标 Sprite 指向了不存在的纹理。");
+                throw new InvalidDataException("目标图块指向了不存在的纹理。");
             if (sprite.Width <= 0 || sprite.Height <= 0)
-                throw new InvalidDataException("目标 Sprite 的尺寸无效。");
+                throw new InvalidDataException("目标图块的尺寸无效。");
         }
 
         private static void ValidateSprite(
@@ -1496,11 +1496,11 @@ namespace DivaModManager
             SpriteStructureSnapshot sprite)
         {
             if (sprite == null)
-                throw new InvalidDataException("目标 Sprite 不存在。");
+                throw new InvalidDataException("目标图块不存在。");
             if (sprite.TextureIndex >= spriteSet.Textures.Count)
-                throw new InvalidDataException("目标 Sprite 指向了不存在的纹理。");
+                throw new InvalidDataException("目标图块指向了不存在的纹理。");
             if (sprite.Width <= 0 || sprite.Height <= 0)
-                throw new InvalidDataException("目标 Sprite 的尺寸无效。");
+                throw new InvalidDataException("目标图块的尺寸无效。");
             var texture = spriteSet.Textures[(int)sprite.TextureIndex];
             GetSpriteRectangle(sprite, texture.Width, texture.Height);
         }
@@ -1512,7 +1512,7 @@ namespace DivaModManager
             var right = (int)Math.Ceiling(sprite.X + sprite.Width);
             var bottom = (int)Math.Ceiling(sprite.Y + sprite.Height);
             if (left < 0 || top < 0 || right > atlasWidth || bottom > atlasHeight || right <= left || bottom <= top)
-                throw new InvalidDataException("目标 Sprite 超出了纹理边界。");
+                throw new InvalidDataException("目标图块超出了纹理边界。");
             return Rectangle.FromLTRB(left, top, right, bottom);
         }
 
@@ -1526,7 +1526,7 @@ namespace DivaModManager
             var right = (int)Math.Ceiling(sprite.X + sprite.Width);
             var bottom = (int)Math.Ceiling(sprite.Y + sprite.Height);
             if (left < 0 || top < 0 || right > atlasWidth || bottom > atlasHeight || right <= left || bottom <= top)
-                throw new InvalidDataException("目标 Sprite 超出了纹理边界。");
+                throw new InvalidDataException("目标图块超出了纹理边界。");
             return Rectangle.FromLTRB(left, top, right, bottom);
         }
 
@@ -1579,7 +1579,7 @@ namespace DivaModManager
                 if (!usedIds.Contains(candidate))
                     return candidate;
             }
-            throw new InvalidDataException("SpriteSet 中没有可用的纹理 ID。");
+            throw new InvalidDataException("图集中没有可用的纹理编号。");
         }
 
         private static bool RequiresTextureFork(
@@ -1729,7 +1729,7 @@ namespace DivaModManager
             if (TextureFormatUtilities.IsBlockCompressed(texture.Format))
             {
                 if (texture.Format == TextureFormat.BC6H)
-                    throw new NotSupportedException("BC6H HDR Sprite 不能作为歌曲图片编辑。");
+                    throw new NotSupportedException("BC6H HDR 图块不能作为歌曲图片编辑。");
                 var decoder = new BcDecoder();
                 var colors = decoder.DecodeRaw(
                     texture.Data,
@@ -1842,7 +1842,7 @@ namespace DivaModManager
                     protectedRectangles,
                     cancellationToken);
             if (original.Format == TextureFormat.BC6H)
-                throw new NotSupportedException("不能重编码 BC6H HDR Sprite。");
+                throw new NotSupportedException("不能重编码 BC6H HDR 图块。");
 
             var subTextures = new SubTexture[1, original.MipMapCount];
             var baseLevelChanged = false;
@@ -1888,7 +1888,7 @@ namespace DivaModManager
             if (!baseLevelChanged)
             {
                 throw new InvalidDataException(
-                    "目标 Sprite 与邻图共享全部可用的纹理块，无法在不改动邻图的前提下替换。");
+                    "目标图块与邻图共享全部可用的纹理块，无法在不改动邻图的前提下替换。");
             }
             return new Texture(subTextures);
         }
@@ -2022,7 +2022,7 @@ namespace DivaModManager
             if (changedLuminanceBlocks == 0 || changedChromaBlocks == 0)
             {
                 throw new InvalidDataException(
-                    "目标 Sprite 与邻图共享全部可用的 YCbCr 压缩块，无法在不改动邻图的前提下替换。");
+                    "目标图块与邻图共享全部可用的 YCbCr 压缩块，无法在不改动邻图的前提下替换。");
             }
 
             var subTextures = new SubTexture[1, 2];

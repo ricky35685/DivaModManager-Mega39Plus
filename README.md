@@ -1,12 +1,12 @@
 # DivaModManager 社区版
 
-DivaModManager 是《初音未来 Project DIVA MEGA39+ / Hatsune Miku: Project DIVA Mega Mix+》PC 版的模组管理器。本社区版在原项目的模组安装、排序、更新和启动功能之上，加入了本地模组类别识别，以及面向 Custom Songs 的歌曲、封面和运行状态管理。
+DivaModManager 是《初音未来 Project DIVA MEGA39+ / Project DIVA Mega Mix+》的 Windows 模组管理器。用它浏览 GameBanana 和 Diva 云盘、直接下载公开的 Google Drive 曲包，或整理已有的模组。曲库可按歌名检索、看封面、试听、核对版本，排查游戏不显示歌曲或选歌异常的原因。
 
 > [!NOTE]
 > 这是由项目维护者在自己的 GitHub 账号独立发布的新项目，开发、规则研究、测试与发布整理均由 `gpt5.6-sol` 辅助完成。最终发布与维护责任由项目维护者承担。
 
 > [!IMPORTANT]
-> 本项目只支持 Windows PC 版 MEGA39+ / Mega Mix+。不支持 Arcade Future Tone（AFT）、Future Tone、Project DIVA Arcade、PPD 或其他版本；请勿用它修改这些游戏的数据库或模组。
+> 本项目只支持 Windows PC 版 MEGA39+ / Mega Mix+。不支持 Arcade Future Tone（AFT）、Future Tone、Project DIVA Arcade、PPD 或其他版本。请勿用它修改这些游戏的数据库或模组。
 
 ## 项目来源
 
@@ -18,7 +18,7 @@ DivaModManager 是《初音未来 Project DIVA MEGA39+ / Hatsune Miku: Project D
 
 ## 下载与安装
 
-当前源码为 **1.6.0-preview.5**。Windows x64 包内置 **.NET 10 LTS 桌面运行时**，无需另外安装 .NET。升级不会主动修改游戏或曲包。详细用法见[曲包动态](#曲包动态)和[曲包排查指南](docs/SongLibrary.md)。
+当前源码为 **1.6.0-preview.6**。Windows x64 包内置 **.NET 10 LTS 桌面运行时**，无需另外安装 .NET。升级不会主动修改游戏或曲包。详细用法见[曲包动态](#曲包动态)和[曲包排查指南](docs/SongLibrary.md)。
 
 1. 预览版可登录 GitHub，在 [Build and test](https://github.com/ricky35685/DivaModManager-Mega39Plus/actions/workflows/build-singlefile.yml?query=branch%3Afeature%2Fsong-pack-tracker) 打开该分支最近一次成功的构建，下载页面底部 Artifacts 里的 `DivaModManager-win-x64-…`。如需正式发布版，请看 [Releases](../../releases)。旧版 1.5.0 没有这些新功能。
 2. 关闭游戏和旧管理器。将 ZIP **完整解压**到一个可写目录，让 `x64`、`x86` 两个解压库目录与 `DivaModManager.exe` 保持在一起。
@@ -29,9 +29,31 @@ DivaModManager 是《初音未来 Project DIVA MEGA39+ / Hatsune Miku: Project D
 
 ## 主要功能
 
+### 本地模组
+
+在“游戏设置”选择游戏，启动方式可选 Steam 或直接启动。管理器的窗口、右键菜单、选项和提示均使用简体中文。模组名称、曲名、作者、发布说明和用户自定义的方案名按原文保留，系统文件选择器使用 Windows 的语言。
+
+| 要做什么 | 操作 |
+| --- | --- |
+| 查找某个模组 | 按 `Ctrl+F`，用空格组合名称、作者、版本。可筛选已启用、已停用或配置异常的目录。 |
+| 导入本地文件 | 点“本地导入”或按 `Ctrl+O`，也可拖入目录、ZIP、7z 或 RAR。重名新装会另建目录。想替换旧曲包时请从“曲包动态”进入。 |
+| 启用或停用 | 点行内开关，或按住 `Ctrl`、`Shift` 多选后使用下方按钮。空格反转所选模组的状态。缺少配置时会先询问是否补建。 |
+| 调整加载顺序 | 清除搜索和状态筛选后拖动，或按 `Ctrl+↑`、`Ctrl+↓` 成组移动。点击“启用”或“模组名称”列头会重排并保存顺序。 |
+| 保留不同搭配 | 点“加载方案”旁的铅笔，新建方案会复制当前开关和顺序。切换时将目标方案应用到加载器。旧配置中的 `Default` 显示为“默认方案”。 |
+| 查看或调整资料 | 选中一行看预览图、作者版本和本地识别结果。右键可配置、获取资料、改名（`F2`）或打开目录（`Enter`）。 |
+| 移除与撤销 | `Del` 或右键“移除模组”会先询问。文件移到 `Mods` 同级的 `.DivaModManager-Backups\RemovedMods`。本次会话可在“操作记录”栏撤销最近一次移除。目标目录已被占用时会停止。 |
+
+启动和刷新按现有加载配置读取，保留 TOML 注释、嵌套挂载和其他选项。配置损坏或意外变动时会提示复核。模组类别根据本地资源辅助判断，详见[识别依据](docs/ModClassification.md)。
+
+### 在线模组
+
+切换到 **GameBanana** 或 **Diva 云盘**，可以各自搜索、筛选、翻页和查看图片。点“查看详情”阅读作者说明，点预览图放大，按左右方向键切图，`Esc` 返回，`F5` 刷新。标记为敏感的条目默认不在 GameBanana 列表显示。
+
+普通模组从条目的“下载并安装”进入。遇到多个候选时核对文件名、说明和版本。远程模组含插件、脚本或可执行文件时需要确认。更新会保留开关和仍兼容的插件参数，旧目录备份到 `.DivaModManager-Backups\Mods`。从网页发起的一键安装会转交给同一目录中已经运行的管理器。
+
 ### 曲包动态
 
-在 **Manage Mods → 曲包动态** 中检查 GameBanana 的 MEGA39+ Custom Songs 和 Diva 云盘（Diva Mod Archive，简称 DMA）的 Song 分类。也可右键本地模组选择“曲包动态与版本关联”，或从 GameBanana Mods、DMA Mods 的曲包卡片进入。
+在 **本地模组 → 曲包动态** 中检查 GameBanana 的 MEGA39+ Custom Songs 和 Diva 云盘（Diva Mod Archive，简称 DMA）的 Song 分类。也可右键本地模组选择“曲包动态与版本关联”，或从“GameBanana”“Diva 云盘”的曲包卡片进入。
 
 1. **先对上旧包。** “已安装”从 `mod.json` 识别发布页，从 `config.toml` 读取版本。手动安装的包较多时，点“同步完整目录 → 批量关联”。逐项核对候选的标题、作者、目录、发布页和 PV 重合数，勾选确认后才保存。单个包也能点“关联发布页”，粘贴地址或输入编号。纯数字表示 GameBanana，Diva 云盘用 `DMA:134` 这样的格式。
 2. **记下实际版本。** 关联不会自动记为最新版。“有新版”表示可比较的版本号更高。“日期待核对”只有旧版元数据日期佐证。“公告有变动”可能来自同版本的文件或公告变化。“记录已装版本”可选择作者当前发布、上一条带版本号的公告或自填旧版本。看不出版本时可以保留“待核对”。
@@ -39,7 +61,7 @@ DivaModManager 是《初音未来 Project DIVA MEGA39+ / Hatsune Miku: Project D
 4. **下载并安装或更新。** 在“新发布”“待更新”或“Diva 云盘”选择曲包，在所需的**完整包**旁点“下载并安装”或“下载并更新”。支持公开的 Google Drive 文件和两站的站内压缩包。文件夹链接点“选择文件”，可进入子目录查找文件。若作者的地址没被识别，可点“添加网盘链接”保存到该发布页。
 5. **查看结果。** 下载进度和速度显示在底部。通过检查后自动安装、记录版本和来源。Google Drive 要求确认无法扫描的大文件时，在窗口里确认即可。版本或名称不符、来源日期较早、歌曲减少、重装、插件、原有覆盖冲突或选歌音频异常时会暂停核对。点击“取消下载”会清理临时文件，不推进版本。
 
-**更新提醒。** 使用曲包动态后，启动和切换游戏只在后台刷新曲包数字，不再弹出旧管理器、模组和加载器的自动更新提示。主界面的 Update 可主动检查曲包、普通模组和已安装的 DivaModLoader。“跳过本次”保留原安装记录，下次发布再提醒。两站独立缓存，单站暂时无法访问时仍可查看上次的记录。两个站点具有明确跨站链接、名称或作者相符、关联唯一且没有各自独立记录时，管理器会合并显示来源，两个站的编号都能搜到。
+**更新提醒。** 使用曲包动态后，启动和切换游戏只在后台刷新曲包数字，不再弹出旧管理器、模组和加载器的自动更新提示。主窗口的“检查更新”可主动检查曲包、普通模组和已安装的 DivaModLoader。“跳过本次”保留原安装记录，下次发布再提醒。两站独立缓存，单站暂时无法访问时仍可查看上次的记录。两个站点具有明确跨站链接、名称或作者相符、关联唯一且没有各自独立记录时，管理器会合并显示来源，两个站的编号都能搜到。
 
 **下载限制。** 仅下载用户选择的文件，不读取浏览器 Cookie，不登录网盘。需要授权、超出配额、分享失效或公开页面没有列出文件时，可选择其他来源，或点 ↗ 在浏览器打开并加入“待导入”。下载后也可拖入 ZIP、7z、RAR 或已解压目录。压缩包临时保存在 Mods 同级，需给下载和解压留出空间。文件不超过 100 GiB。中途断流且服务器能验证文件未变化时，当前任务最多尝试两次续传。主动取消或关闭后不会保留下载进度。
 
@@ -49,22 +71,12 @@ DivaModManager 是《初音未来 Project DIVA MEGA39+ / Hatsune Miku: Project D
 
 **先试听，再决定是否安装。** 在“已安装”中点“曲目与试听”。对于准备安装或更新的包，可以点“下载试听”，或在已有本地包时点“先试听”。在线试听会先下载完整包到临时目录。查看曲目和“只看新增”后，可直接点“安装此包”或“用此包更新”，无需再次下载。只试听就关闭不会推进版本。
 
-### 模组管理
-
-- 从 GameBanana 或 Diva Mod Archive 浏览、安装和更新模组。
-- 拖放本地模组压缩包，调整启用状态和加载顺序。
-- 创建、重命名、配置模组，并维护多个 loadout。
-- 启动、浏览和刷新以加载器现有设置为准，不重写游戏与模组的 TOML。修改开关、拖动排序或切换配置时，管理器只替换所需字段。读到损坏或被外部改动的配置时会提示检查。
-- 根据模组实际目录结构辅助识别 Custom Song、New Classics、Additional Difficulty、Module、Accessory、UI、Sound、Cover 和 Plugin 等类别。作者或下载站提供的 Category 会被保留，本地识别结果不会回写模组文件。
-
-详细识别依据见 [docs/ModClassification.md](docs/ModClassification.md)。
-
 ### MEGA39+ 曲包管理与试听
 
-在 **Manage Mods** 点击音符图标查看全部曲包，或右键本地模组选择“曲包管理与歌曲检查”。左侧选曲包，中间搜歌名、作者、PV 编号或文件，右侧可试听、查看检查结果、图片和资源，或编辑歌曲。即使没读到歌曲，能找到数据库的异常目录也会留在列表里。
+在 **本地模组** 点击 **曲包管理**查看全部曲包，或右键本地模组选择“曲包管理与歌曲检查”。左侧选曲包，中间搜歌名、作者、PV 编号或文件，右侧可试听、查看检查结果、图片和资源，或编辑歌曲。即使没读到歌曲，能找到数据库的异常目录也会留在列表里。
 
 - 曲库和安装前的试听列表会在歌名旁显示预览图。鼠标停留可看大图和来源。优先取封面，再尝试小图标和背景。能看到图片时仍可能缺少其他槽位。
-- 读取 Legacy 和 New Classics 的歌曲、谱面、星级及演唱版本。试听支持 Ogg Vorbis、WAV、进度拖动、音量、切歌和切换人声。作者提供了有效的选歌起点时可以从该位置开始。管理器只播放可读取的本地音轨，不从游戏 CPK 提取音乐。
+- 读取传统谱面（Legacy）和新经典谱面（New Classics） 的歌曲、谱面、星级及演唱版本。试听支持 Ogg Vorbis、WAV、进度拖动、音量、切歌和切换人声。作者提供了有效的选歌起点时可以从该位置开始。管理器只播放可读取的本地音轨，不从游戏 CPK 提取音乐。
 - 未挂载的子目录可用“查看未加载曲目与试听”先核对内容。缺少曲目、只剩安装记录的目录会单独提示。再次打开或刷新会复用未变动的图集结构，按住 Ctrl 点击“刷新”可全部重读。
 - “导入曲包”可先浏览本地 ZIP、7z 或 RAR，再决定是否安装。右上角“曲包动态”可查看在线更新。推荐更新已有包时从“曲包动态”进入，保留发布页和安装记录。
 - 点“深度检查”可静音读取每个可试听版本的选歌片段。检查可取消，不启动游戏或加载模组 DLL。选中曲包后点“导出报告”保存该包的结果，选择“全部曲包”后可导出整库。报告含本地路径。
@@ -108,10 +120,11 @@ DivaModManager 是《初音未来 Project DIVA MEGA39+ / Hatsune Miku: Project D
 
 ```powershell
 dotnet test DivaModManager.sln -c Release
-./scripts/pack-release.ps1 -Version 1.6.0-preview.5
+dotnet run --project scripts/ZhAudit/ZhAudit.csproj -c Release -- --check
+./scripts/pack-release.ps1 -Version 1.6.0-preview.6
 ```
 
-打包脚本会重新生成 `artifacts/publish` 与 `artifacts/release`，执行依赖审计、测试，并启动打包后的 EXE 验证图片和解压库。可在刚完成测试后加 `-SkipTests` 跳过重复测试。`artifacts/release` 下的 `*-win-x64.zip` 可直接分发，另有调试符号和 `SHA256SUMS.txt`。`BUILD-INFO.txt` 记录提交和实际内置的运行时版本。
+打包脚本会重新生成 `artifacts/publish` 与 `artifacts/release`，执行依赖审计、测试和[中文界面检查](scripts/ZhAudit/README.md)，并启动打包后的 EXE 验证主窗口资源、图片和解压库。可在刚完成测试后加 `-SkipTests` 跳过重复测试。`artifacts/release` 下的 `*-win-x64.zip` 可直接分发，另有调试符号和 `SHA256SUMS.txt`。`BUILD-INFO.txt` 记录提交和实际内置的运行时版本。
 
 在完整解压的程序目录里也可以单独自检。返回码为 0 表示通过。自检不会注册下载协议、读取个人设置或扫描游戏目录。
 
@@ -122,18 +135,18 @@ dotnet test DivaModManager.sln -c Release
 社区 fork 可以在打包时指定自己的 GitHub Release 仓库。
 
 ```powershell
-./scripts/pack-release.ps1 -Version 1.6.0-preview.5 `
+./scripts/pack-release.ps1 -Version 1.6.0-preview.6 `
   -UpdateOwner YOUR_GITHUB_OWNER -UpdateRepository YOUR_REPOSITORY
 ```
 
-配置了仓库的构建仅在右键 Update 并主动选择“手动检查管理器版本”时查询管理器更新。未配置的构建没有该菜单。
+配置了仓库的构建仅在右键“检查更新”并主动选择“手动检查管理器版本”时查询管理器更新。未配置的构建没有该菜单。
 
 ## 发布与许可
 
 - 版本记录：[CHANGELOG.md](CHANGELOG.md)
-- 1.6.0-preview.5 [升级与曲包使用说明](docs/RELEASE_NOTES_1.6.0-preview.5.md)
+- 1.6.0-preview.6 [简体中文界面与升级说明](docs/RELEASE_NOTES_1.6.0-preview.6.md)
 - 1.5.0 发布说明：[docs/RELEASE_NOTES_1.5.0.md](docs/RELEASE_NOTES_1.5.0.md)
 - 第三方组件：[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
 - 项目许可证：[GNU GPL v3](LICENSE)
 
-原项目及其资源归各自作者所有。“Hatsune Miku”“Project DIVA”“MEGA39+”“Mega Mix+”及相关名称和素材的权利属于其各自权利人；本社区版与 SEGA、Crypton Future Media 或游戏发行方无隶属关系。
+原项目及其资源归各自作者所有。“Hatsune Miku”“Project DIVA”“MEGA39+”“Mega Mix+”及相关名称和素材的权利属于其各自权利人。本社区版与 SEGA、Crypton Future Media 或游戏发行方无隶属关系。

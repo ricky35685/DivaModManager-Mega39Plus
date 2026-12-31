@@ -1,207 +1,113 @@
-# Local mod classification
+# 本地模组分类与歌曲检查规则
 
-For a Chinese troubleshooting guide with sources and reproduction steps, see
-[MEGA39+ 曲包排查指南](SongLibrary.md). Classification, library findings and
-manual run status answer different questions. A category alone cannot tell
-whether the game will display a song.
+在模组列表中选择一项，可以查看来源分类、本地识别结果和判定依据。来源分类由作者或下载站提供。管理器同时运行 `ModClassifier`，只读扫描已安装的内容，独立给出主分类、其他分类、谱面格式和置信度。模组可以有多个分类，文件夹名称不作为判据。
 
-Diva Mod Manager keeps the category reported by a mod author or download site,
-but it does not trust that value as the only source of truth. `ModClassifier`
-scans installed content without modifying it and returns a separate primary
-category, additional category labels, format variant, confidence, and evidence.
+“自定义歌曲”只说明包内有歌曲相关内容。歌曲能否显示、能否选中、能否正常游玩，还要检查加载顺序、资源和插件。操作步骤见[曲包排查指南](SongLibrary.md)。
 
-## Reliable signatures
+## 来源分类与中文显示
 
-| Structure | Interpretation |
+[GameBanana 的 MEGA39+ 专区](https://gamebanana.com/games/16522)把模组、制作中和音频分开。自定义歌曲下还有追加难度、3D 音乐视频和编辑模式移植，自定义外观下包括服装、配饰和换肤。[Diva 云盘](https://divamodarchive.com/)可按歌曲、翻唱、服装、游戏界面、插件和其他筛选。
+
+界面显示中文，站点分类编号和 `mod.json` 中已有的英文标签继续生效。作者填写的歌名、署名、说明和未收录的新分类保留原文，便于和发布页核对。
+
+## 本地文件判据
+
+| 文件或组合 | 识别结果 |
 | --- | --- |
-| `rom/mod_pv_db.txt` plus charts or song media | Legacy custom song |
-| `rom/nc_db.toml` | New Classics content format |
-| `nc_db.toml` plus charts, but no song audio or movie | Additional difficulties |
-| Song database or charts plus `rom/sound/song` or `rom/movie` | Custom song |
-| Only `rom/sound/song/*.ogg` | Cover |
-| `rom/mod_gm_module_tbl.farc` | Module |
-| `rom/mod_gm_customize_item_tbl.farc` without the module table | Accessory |
-| `spr_nswgam_*`, `aet_nswgam_*`, or common game-menu archives | User interface |
-| `rom/sound/bgm/*.ogg` without song-pack signals | Sound replacement |
-| A non-empty DLL listed by root `config.toml`, with the file present | Plugin |
+| `rom/mod_pv_db.txt` | 传统谱面数据库，结合谱面和媒体判断是否为完整歌曲 |
+| `rom/nc_db.toml` | 新经典谱面数据库 |
+| `nc_db.toml` 和谱面，无歌曲音频和视频 | 追加难度 |
+| 歌曲数据库或谱面，同时有 `rom/sound/song` 或 `rom/movie` 媒体 | 自定义歌曲 |
+| 仅有 `rom/sound/song/*.ogg` | 翻唱 |
+| `rom/mod_gm_module_tbl.farc` | 服装 |
+| 有 `rom/mod_gm_customize_item_tbl.farc`，但没有服装表 | 配饰 |
+| `spr_nswgam_*`、`aet_nswgam_*` 或通用菜单资源档 | 游戏界面 |
+| `rom/sound/bgm/*.ogg`，且无歌曲数据库等曲包特征 | 音频替换 |
+| 根目录 `config.toml` 的 `dll` 数组列出包内实际存在的 DLL | 插件 |
 
-Matches are case-insensitive. A `rom` directory may be below a configured
-include root such as `AP/rom` or `Base Songs/rom`. Database filenames must be
-direct children of that `rom`; `rom/backup/nc_db.toml` does not count. When a
-valid `include` list exists, files outside those roots are ignored.
+匹配路径时忽略大小写。`rom` 可以位于配置的挂载目录内，例如 `AP/rom` 或 `Base Songs/rom`。数据库文件必须直接位于 `rom` 下，`rom/backup/nc_db.toml` 不计入。存在有效的 `include` 列表时，只检查这些目录中的资源。插件声明另行检查。
 
-The classifier collects all flags before assigning scores. This is important
-for mixed packs: a single mod may legitimately be both `Custom Song` and
-`Module`, or `Custom Song`, `Plugin`, and `User Interface`. Folder names are
-never used as evidence.
+管理器汇总全部特征后再评分。例如同一模组可同时包含自定义歌曲和服装，也可同时包含自定义歌曲、插件和游戏界面。置信度反映分类证据的强弱，不能用来推断歌曲的运行状态。
 
-## New Classics details
+## 新经典谱面与追加难度
 
-The plugin reads `rom/nc_db.toml` under a mounted content root. The
-`[[songs]]` table uses positive integer IDs and flat difficulty keys such as
-`ex_extreme`. The inspected version accepts up to three entries per difficulty,
-defaults to `ARCADE`, and also supports `CONSOLE` and `MIXED`. A repeated style
-can replace another entry. A second definition of a difficulty can clear the
-preceding list. The library flags these cases, nested legacy keys, and
-unavailable base songs or plugins. A script may live outside `script_nc`.
+New Classics 插件在挂载目录下读取 `rom/nc_db.toml`。`[[songs]]` 的歌曲编号须为正整数，难度键使用 `ex_extreme` 等扁平写法。核对过的插件版本中，每种难度最多接收三条记录。玩法默认为街机（`ARCADE`），另有主机（`CONSOLE`）和混合（`MIXED`）。重复玩法可能覆盖已有条目，重复定义同一难度还可能清空先前列表。曲库会提示这些问题、旧式嵌套字段、找不到的基础歌曲或插件。谱面脚本也可位于 `script_nc` 之外。
 
-An explicit New Classics chart can extend an existing stock song. A separate
-Legacy exception recognizes a locally supplied `extreme.1` marked as extra,
-with length at least two and the standard `rom/script/pv_NNN_extreme_1.dsc`
-path. Outside Eden Core the database must reference the stock audio and base
-Extreme chart, and no included root may supply a replacement for either.
-Unregistered local charts aimed at a stock PVID still need review.
+明确声明的新经典谱面可以扩展游戏自带歌曲。传统谱面也有追加极限谱面的例外。`extreme.1` 必须标记为追加，长度至少为 2，且文件路径必须是 `rom/script/pv_NNN_extreme_1.dsc`。除下节所述的 Eden Core 外，数据库还必须引用官曲原音频和基础极限谱面，挂载目录中不能有替换这两项的本地文件。指向官曲编号却未登记的本地谱面仍需核对。
 
-The first four bytes of a DSC help identify the chart encoding.
+管理器读取 DSC 文件开头的 4 个字节，结合数据库与媒体区分自定义歌曲和追加难度。分类时每个模组最多抽查 64 个谱面，避免选中大型曲包时长时间等待。文件头只能提示编码格式，无法证明脚本内容有效。
 
-| Signature | Chart encoding |
+| 文件头 | 对应编码 |
 | --- | --- |
 | `0x12020220` | F |
-| `0x43535650` (`PVSC`) | F 2nd / X |
-| `0x25061313` | New Classics |
-| Plausible `yyMMddHH` stamp from `0x10101514` onwards, including `0x14050921`, `0x13122519` and `0x15122517` | Future Tone hint after excluding the explicit formats above |
+| `0x43535650`（`PVSC`） | F 2nd / X |
+| `0x25061313` | 新经典谱面 |
+| 排除以上编码后，不小于 `0x10101514` 且能按 `yyMMddHH` 解析的时间戳，例如 `0x14050921`、`0x13122519`、`0x15122517` | 可能是 Future Tone 格式 |
 
-The classifier combines DSC encoding with databases and media to distinguish
-custom songs from added difficulties. Header inspection is
-bounded to 64 charts per mod so selection remains responsive on large packs.
+## Eden Project 与加载顺序
 
-## Eden Project details
+Eden Project 包含 Eden Core、主题曲包、服装包和资源补丁。部分曲包要求先安装 Core。管理器无法确认所需的 Core 时会提示，并单独检查实际文件。服装包针对官曲编号的映射和其他共享元数据一样受保护。
 
-The Eden Project collection contains Eden Core, themed song packs, a Module
-Pack and resource patches. Some pack releases list Core as a requirement.
-The manager warns when it cannot confirm the expected Core installation and
-checks the actual files separately. Stock-PVID mappings in the Module Pack
-receive the same protection as other shared metadata.
+传统谱面数据库用 `difficulty.<name>.length` 指定有效数组长度。索引达到或超过该长度的模板字段不参与判断，有效范围内已声明却缺失的谱面仍会报错。`another_song.*` 属于可选演唱版本，缺少相应音轨会产生警告，基础谱面仍可用。
 
-Legacy Eden databases use `difficulty.<name>.length` as the active array size.
-Indexed template fields at or above that length are ignored. If a declared
-active slot is absent, it remains a real missing-chart error. `another_song.*`
-records are optional vocal alternatives, so missing alternate audio degrades a
-song to a warning without making its base chart unplayable.
+- 已启用内容按 DivaModLoader（DML）的优先级查找本地音频和视频，包括优先级较高的翻唱。非空优先级列表限定实际加载的模组。没有列表时，管理器按目录名估算顺序。缺少 `include` 时不会挂载文件，但仍可能加载纯 DLL 插件。
+- 管理器可以检查游戏 CPK 文件索引来确认继承的媒体。试听只打开当前包或曲库中的本地 Ogg Vorbis、WAV 文件。未启用的曲包和独立预览中的压缩包只使用包内文件。除明确支持继承的谱面外，声明谱面的模组必须自行提供文件。
+- 识别 Eden Core 要求配置中的名称和作者与官方版一致，`settings.toml`、`rom/mod_pv_db.txt`、`DLCChecker.dll`、`OldMan.dll`、`SaveDataMigrator.dll` 等文件及声明也须齐全。
+- 经确认的 Core 可为官曲编号 83、93、95、276、434、623 追加极限谱面。此时 `extreme.1` 必须标记为追加，极限难度声明长度至少为 2，且准确提供 `rom/script/pv_NNN_extreme_1.dsc`。基础谱面和媒体可继承自官曲。编号 19、27、207 是在 PC 版中还原的歌曲，按完整歌曲处理。
 
-For active content the library resolves local audio and video in DML priority
-order, including higher-priority covers. A nonempty priority list limits which
-mods load. Without that list the manager estimates order by directory name.
-A missing include disables file mounting but does not preclude a DLL-only mod.
-The manager can check the game's CPK file index for inherited media. Playback
-only opens local Ogg Vorbis and WAV files from the selected package or library.
-Inactive packs and isolated package previews do not borrow other mods' files.
-Chart ownership checks require the declaring mod to supply the chart locally
-except for explicitly supported inherited charts.
+没有谱面的条目可以关联到提供完整歌曲的曲包，以保护编辑操作。多个生效的传统谱面数据库为同一编号提供定义时，即使其中有补丁，管理器仍会提示加载顺序问题。普通 DML 可能直接使用一整条记录，难度名或星级不同也可能相互覆盖。检测到 Patch PV DB 插件时，最终合并结果仍需实机核对。共用的 Core、服装与图片记录不会随整首歌删除。
 
-Eden Core is accepted only when its configured name and author match the
-official release and `settings.toml`, `rom/mod_pv_db.txt`, `DLCChecker.dll`,
-`OldMan.dll`, and `SaveDataMigrator.dll` are present and declared. A matching Core
-may add Extra Extreme charts to stock PVIDs 83, 93, 95, 276, 434, and 623 only
-when slot `extreme.1` is marked extra, the declared Extreme length is at least
-two, and the exact local file is `rom/script/pv_NNN_extreme_1.dsc`. Its stock
-base chart and media may then be inherited. PVIDs 19, 27, and 207 are restored
-PC songs and are handled as full songs.
+## 数据库归属与废案资源
 
-Chartless records can be linked to a full-song provider for editing protection.
-Multiple active Legacy definitions for one ID still trigger a load-order
-finding, including patches. Ordinary DML can select a whole record even when
-difficulty names or levels differ. A detected Patch PV DB plugin makes the
-actual merged result uncertain. Shared Core, Module and artwork records
-remain protected from whole-song deletion.
+曲库以 `mod_pv_db.txt`、`mod_nc_pv_db.txt` 和 `nc_db.toml` 中的有效条目为歌曲清单，再对照下列常见路径中的文件。
 
-## Database ownership and abandoned resources
-
-Song Manager treats active entries in `mod_pv_db.txt`, `mod_nc_pv_db.txt`, and
-`nc_db.toml` as the authoritative song manifest. It compares that manifest with
-files in the conventional MEGA39+ song locations below:
-
-| Location | Candidate resource |
+| 路径 | 候选资源 |
 | --- | --- |
-| `rom/script/**/*.dsc`, `rom/script_nc/**/*.dsc` | Chart |
-| `rom/sound/song/**/*.ogg` | Song audio |
-| `rom/movie/**/*.{mp4,usm}` | PV video |
-| `rom/2d/spr_sel_pv*.farc` | Per-PVID song artwork |
-| `rom/add_param/**/*.adp` | Additional parameter |
+| `rom/script/**/*.dsc`、`rom/script_nc/**/*.dsc` | 谱面 |
+| `rom/sound/song/**/*.ogg` | 歌曲音频 |
+| `rom/movie/**/*.{mp4,usm}` | PV 视频 |
+| `rom/2d/spr_sel_pv*.farc` | 单曲图片 |
+| `rom/add_param/**/*.adp` | 附加参数 |
 
-An existing file is declared when an active database field resolves to its
-exact path. New Classics scripts use the exact `script_file_name`; Legacy array
-slots beyond a valid `difficulty.<name>.length` remain inactive. Per-PVID
-artwork and additional parameters are also accepted through the standard raw
-PVID naming convention. A FARC named by a local `mod_spr_db.bin` sprite set is
-database-owned even when its filename has a custom suffix. Shared
-`spr_sel_pvtmb*` archives are not classified as abandoned files because one
-archive may contain thumbnails for many songs.
+有效数据库字段解析出的路径必须与现有文件相符。新经典脚本按 `script_file_name` 的实际路径匹配，传统谱面忽略有效 `difficulty.<name>.length` 范围外的数组槽位。单曲图片和附加参数也可以按原始 PV 编号的标准命名匹配。本包 `mod_spr_db.bin` 的图片集中登记过的 FARC，即使带有自定义后缀也有明确归属。`spr_sel_pvtmb*` 可能包含多首歌的小图标，因此这类共享图集不会被归为废案。
 
-The remaining candidates are shown as abandoned resources. They stay outside
-`Difficulties`, health checks, PVID conflict and patch matching, and
-`ReferencedAssetPaths`, so deleting a song cannot silently delete a draft.
-Files actually resolved as media for another enabled mod are removed from the
-abandoned set after the complete virtual-file-system scan.
+其余候选文件显示为“废案资源”。它们不计入有效难度、常规运行检查、编号冲突、补丁匹配或 `ReferencedAssetPaths`，删除歌曲时不会连带删除草稿。整库完成虚拟文件系统扫描后，若其他已启用模组实际使用了某个媒体文件，便会将它从废案列表移除。
 
-If a PVID has no database entry, Song Manager creates a searchable, read-only
-abandoned-resource row when a chart establishes that the content is a song
-draft. Audio-only content is left to the Cover classifier rather than being
-promoted to a song. Unregistered charts targeting an MM+ stock PVID remain a
-blocking exception: DivaModLoader can overlay those physical paths without a
-song metadata record. The row remains read-only and is labelled as abandoned,
-but it reports the stock-song override risk in red. Declared New Classics and
-verified Legacy Extra Extreme extensions receive specific exemptions.
+若某个 PV 编号没有数据库记录，但谱面表明它是歌曲草稿，曲库会创建可搜索的只读废案条目。只有音频时仍按翻唱识别。未登记的谱面若指向官曲编号，DML 依然可能按文件路径覆盖官曲。此类条目保持只读，并用红色提示覆盖风险。已声明的新经典扩展及核实过的传统追加极限谱面按各自的例外处理。
 
-## Song health and manual overrides
+## 运行状态与人工覆盖
 
-Runtime checks are specific to MEGA39+ and distinguish required assets from
-optional or inherited content. Missing main audio, every usable chart, or a
-video that is explicitly declared by the database is blocking. If at least one
-chart remains usable, unresolved chart slots are a warning instead. Empty
-Legacy/New Classics placeholders already satisfied by a matching local chart
-do not produce a warning. `another_song.*` audio is an optional vocal variant,
-so its absence remains a warning even when the song supplies media for a patch
-or an Additional Difficulty target.
+以下检查只适用于 MEGA39+。
 
-A full song with no declared movie is treated as a 3D PV and does not require a
-video file. This exception does not apply to Additional Difficulty entries,
-which inherit their target song's media. Missing Thumbnail, Jacket, or
-Background sprites are warnings and are reported separately.
+- 缺少主音轨、没有任何可用谱面、缺少数据库明确指定的视频，均可能导致“无法运行”。如果至少有一个谱面可用，其他已声明却无法解析的谱面会产生警告。已由本地对应谱面满足的空占位不会重复警告。
+- 即使歌曲同时为补丁或追加难度提供媒体，`another_song.*` 的音频仍属可选。完整歌曲未声明视频时按 3D PV 处理，无需独立视频文件。追加难度继承目标歌曲的媒体，需按目标歌曲检查。
+- 小图标、封面和背景分别检查。缺图会产生警告。图片检查还会核对图块与贴图边界，并标出不同挂载来源的编号重叠。
 
-Two enabled full-song definitions that reuse a PVID normally conflict. A
-compatibility exception applies when every definition has the same configured
-mod name, declared authors do not disagree, and the entries share a song name.
-Only charts whose DSC files exist are compared. Difficulty identity uses the
-normalized difficulty name, including the `ex_` distinction, but not the
-database array index:
+两个已启用的完整歌曲定义使用同一个 PV 编号通常会冲突。如果配置中的模组名相同、已声明的作者不矛盾、歌曲名有交集，则按同源规则进一步判断。只比较实际存在 DSC 文件的谱面。难度按规范化后的名称区分，保留 `ex_` 差异，忽略数据库数组下标。
 
-| Same-source overlap | Automatic status |
+| 同源歌曲的重叠情况 | 自动判断 |
 | --- | --- |
-| No shared difficulty, both have working local charts | Warning |
-| Shared difficulty, disjoint known star ratings | Warning |
-| Shared difficulty and star rating | Broken |
-| Shared difficulty with an unknown/invalid star rating | Broken |
+| 难度不重叠，双方都有可用的本地谱面 | 勉强运行 |
+| 难度相同，但已知星级不重叠 | 勉强运行 |
+| 难度和星级都相同 | 无法运行 |
+| 难度相同，星级未知或无效 | 无法运行 |
 
-An explicit Extra chart in slot 1 can exist without any base fields in slot 0.
-The library keeps declared but unresolved references visible. Rows containing
-only stray metadata stay available for inspection and are excluded from song
-counts, preview comparisons and install identity checks.
+槽位 1 明确声明的追加谱面可以独立存在，槽位 0 不一定有基础字段。已声明却未解析的引用会保留在列表里。仅有零散元数据的条目可供检查，不参与歌曲计数、预览比较或安装身份核对。
 
-The visible load-order findings also cover intended replacements. The
-independent selection-risk filter checks file headers, menu cue times and
-optional silent decoding. Selection and visibility findings raise otherwise
-ready records to Warning. Artwork checks validate sprite and texture bounds
-and flag overlapping IDs across mounted sources. None of these checks loads
-a mod DLL or runs the game. Users can persistently override the
-final status to Ready, Warning, or Broken, or return it to Automatic. Overrides
-are stored in `%LocalAppData%\DivaModManager\song-run-status-overrides.json`.
-They change filtering and display without deleting the automatic diagnostic.
-Invalid, incomplete, or unsupported override documents are ignored.
-User-facing song-management errors and
-health reasons are displayed in Chinese, while original exception details are
-retained only in the log.
+加载顺序提示也会覆盖作者有意安排的替换。“选歌风险”单独检查文件头、菜单试听起点和时长，并可执行静音解码。选歌或显示有风险时，原本“可运行”的歌曲会改判为“勉强运行”。这些检查不会加载模组 DLL 或运行游戏。
 
-## Sources
+可以将最终状态设为“可运行”“勉强运行”“无法运行”，也可选择“自动判断（清除人工覆盖）”。记录保存在 `%LocalAppData%\DivaModManager\song-run-status-overrides.json`。手动选择影响筛选和显示，保留自动诊断。损坏、不完整或版本不受支持的记录会被忽略。
 
-- [DIVA Mod Loader configuration and `mod_pv_db.txt`](https://github.com/blueskythlikesclouds/DivaModLoader)
-- [New Classics database loader](https://github.com/mrcloverthecoder/nc/blob/c41d4f1c7113ff44dbc7afb888803ea252e201f6/src/db.cpp)
-- [New Classics DSC parser](https://github.com/mrcloverthecoder/nc/blob/c41d4f1c7113ff44dbc7afb888803ea252e201f6/src/game/dsc.cpp)
-- [MM+ Song Mod Creation Guide](https://gamebanana.com/tuts/15681)
-- [Comfy Studio chart tooling](https://docs.divamodarchive.com/Comfy_Studio_F2X)
-- [Diva Mod Archive: New Classics](https://divamodarchive.com/post/169)
-- [Diva Mod Archive: Console Charts](https://divamodarchive.com/post/149)
-- [Eden Project v5.6](https://gamebanana.com/mods/405848)
-- [Eden Project Core](https://gamebanana.com/mods/478684)
-- [Eden Project official pack collection](https://gamebanana.com/collections/75181)
-- [Eden Project v5.6 archive](https://archive.org/details/v-5.6-full)
+## 参考资料
+
+- [DivaModLoader 配置和歌曲数据库](https://github.com/blueskythlikesclouds/DivaModLoader)
+- [New Classics 数据库读取逻辑](https://github.com/mrcloverthecoder/nc/blob/c41d4f1c7113ff44dbc7afb888803ea252e201f6/src/db.cpp)
+- [New Classics 谱面解析逻辑](https://github.com/mrcloverthecoder/nc/blob/c41d4f1c7113ff44dbc7afb888803ea252e201f6/src/game/dsc.cpp)
+- [MEGA39+ 歌曲模组制作指南](https://gamebanana.com/tuts/15681)
+- [Comfy Studio 谱面工具](https://docs.divamodarchive.com/Comfy_Studio_F2X)
+- [Diva 云盘上的 New Classics](https://divamodarchive.com/post/169)
+- [Diva 云盘上的主机谱面](https://divamodarchive.com/post/149)
+- [Eden Project 5.6 版](https://gamebanana.com/mods/405848)
+- [Eden Project 核心包](https://gamebanana.com/mods/478684)
+- [Eden Project 官方曲包合集](https://gamebanana.com/collections/75181)
+- [Eden Project 5.6 版存档](https://archive.org/details/v-5.6-full)

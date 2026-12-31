@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using DivaModManager.SongPacks;
 
@@ -67,17 +68,24 @@ namespace DivaModManager.UI
             $"图片提示 {value.Songs.Count(t => t.Has(SongConcern.Artwork))}   ·   " +
             $"未显示 {value.Songs.Count(t => t.Has(SongConcern.Visibility))}   ·   目录提示 {value.Notices.Count}";
 
-        private async void Window_Loaded(object sender, RoutedEventArgs e)
-        {
-            await RunAsync("正在检查安装目录和备份…", async (token, progress) =>
+        private async void Window_Loaded(object sender, RoutedEventArgs e) => await InitializeAsync();
+        private async void Retry_Click(object sender, RoutedEventArgs e) => await InitializeAsync();
+
+        private Task InitializeAsync() =>
+            RunAsync("正在检查安装目录和备份…", async (token, progress) =>
             {
-                await Task.Run(() =>
+                // Publish one complete snapshot. Cancelling a long inventory scan
+                // must not leave a half-initialized repair workspace enabled.
+                var snapshot = await Task.Run(() =>
                 {
-                    target = RepairTarget.Capture(library.Folder, pack.Root, token);
-                    latest = RepairJournal.Latest(target);
-                    mounts = RepairMounts.Options(pack, token, out mountWarnings);
-                    backups = ReadBackups(token);
+                    var captured = RepairTarget.Capture(library.Folder, pack.Root, token);
+                    var journal = RepairJournal.Latest(captured);
+                    var options = RepairMounts.Options(pack, token, out var warnings);
+                    var saved = ReadBackups(captured, journal, token);
+                    return (captured, journal, options, warnings, saved);
                 }, token);
+                token.ThrowIfCancellationRequested();
+                (target, latest, mounts, mountWarnings, backups) = snapshot;
                 if (latest != null)
                 {
                     History.Visibility = Visibility.Visible;
@@ -95,7 +103,6 @@ namespace DivaModManager.UI
                 else
                     await FindSourcesAsync(false, progress, token);
             });
-        }
 
         private static Visibility Show(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
 
@@ -113,6 +120,7 @@ namespace DivaModManager.UI
             using var current = operation = new CancellationTokenSource();
             var token = current.Token;
             Workspace.IsEnabled = History.IsEnabled = false;
+            Retry.Visibility = Visibility.Collapsed;
             Dismiss.Content = "取消";
             Activity.IsIndeterminate = true;
             Activity.Visibility = Visibility.Visible;
@@ -126,9 +134,13 @@ namespace DivaModManager.UI
             {
                 await work(token, progress);
             }
+            catch (TaskCanceledException) when (!token.IsCancellationRequested)
+            {
+                SetStatus("连接超时，请检查网络后重试，也可以选择本地文件。", true);
+            }
             catch (OperationCanceledException)
             {
-                SetStatus("已取消。");
+                SetStatus(mounts == null ? "已取消检查。可重新检查目录和备份。" : "已取消。");
             }
             catch (Exception ex)
             {
@@ -138,6 +150,7 @@ namespace DivaModManager.UI
             {
                 operation = null;
                 Workspace.IsEnabled = mounts != null;
+                Retry.Visibility = Show(mounts == null && !closing);
                 History.IsEnabled = true;
                 Dismiss.Content = "关闭";
                 Dismiss.IsEnabled = true;
@@ -151,12 +164,20 @@ namespace DivaModManager.UI
         {
             if (operation == null)
                 Close();
-            else
+            else if (!operation.IsCancellationRequested)
             {
                 Dismiss.IsEnabled = false;
                 SetStatus("正在取消并清理临时文件…");
                 operation.Cancel();
             }
+        }
+
+        private void Window_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Escape || e.IsRepeat)
+                return;
+            e.Handled = true;
+            Dismiss_Click(sender, e);
         }
 
         private void Window_Closing(object sender, CancelEventArgs e)
@@ -287,7 +308,11 @@ namespace DivaModManager.UI
             if (cues == null)
             {
                 await RunAsync("正在静音检查本包音轨时长和选歌片段…", async (token, _) =>
-                    cues = await Task.Run(() => RepairCues.Options(pack, token), token));
+                {
+                    var available = await Task.Run(() => RepairCues.Options(pack, token), token);
+                    token.ThrowIfCancellationRequested();
+                    cues = available;
+                });
                 if (cues == null || closing)
                     return;
             }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text;
 
 namespace DivaModManager
 {
@@ -39,6 +40,45 @@ namespace DivaModManager
 
     public sealed class SongDifficulty
     {
+        // Keep the database keys stable. Both the catalog and the filter use
+        // this ordering, independently of their localized labels.
+        internal static IReadOnlyList<string> KnownNames { get; } = Array.AsReadOnly(new[]
+        {
+            "easy", "normal", "hard", "extreme", "encore",
+            "ex_easy", "ex_normal", "ex_hard", "ex_extreme", "ex_encore"
+        });
+
+        internal static int OrderOf(string name)
+        {
+            for (var index = 0; index < KnownNames.Count; index++)
+                if (KnownNames[index].Equals(name, StringComparison.OrdinalIgnoreCase))
+                    return index;
+            return Int32.MaxValue;
+        }
+
+        internal static string NameForDisplay(string value) => value?.ToLowerInvariant() switch
+        {
+            "easy" => "简单",
+            "normal" => "普通",
+            "hard" => "困难",
+            "extreme" => "极限",
+            "encore" => "安可",
+            "ex_easy" => "追加简单",
+            "ex_normal" => "追加普通",
+            "ex_hard" => "追加困难",
+            "ex_extreme" => "追加极限",
+            "ex_encore" => "追加安可",
+            _ => String.IsNullOrWhiteSpace(value) ? "未知难度" : value
+        };
+
+        private string StyleForDisplay => Style?.ToUpperInvariant() switch
+        {
+            "ARCADE" => "街机",
+            "CONSOLE" => "主机",
+            "MIXED" => "混合",
+            _ => Style
+        };
+
         public string Name { get; internal set; } = String.Empty;
         public string NormalizedName { get; internal set; } = String.Empty;
         public bool IsExtra { get; internal set; }
@@ -66,28 +106,13 @@ namespace DivaModManager
         {
             get
             {
-                var parts = new List<string>();
-                parts.Add(LevelDisplay);
+                var parts = new List<string>(3) { "★ " + LevelDisplay };
                 if (!String.IsNullOrWhiteSpace(Style))
-                    parts.Add(Style);
+                    parts.Add(StyleForDisplay);
                 if (!String.IsNullOrWhiteSpace(Charter))
                     parts.Add(Charter);
-
-                var suffix = parts.Count == 0 ? String.Empty : $" ({String.Join(", ", parts)})";
-                return $"{ToDisplayName(NormalizedName)}{suffix}";
+                return $"{NameForDisplay(NormalizedName)}（{String.Join("，", parts)}）";
             }
-        }
-
-        private static string ToDisplayName(string value)
-        {
-            if (String.IsNullOrWhiteSpace(value))
-                return "未知";
-
-            return String.Join(" ", value
-                .Split(new[] { '_' }, StringSplitOptions.RemoveEmptyEntries)
-                .Select(part => part.Length == 1
-                    ? part.ToUpperInvariant()
-                    : Char.ToUpperInvariant(part[0]) + part.Substring(1).ToLowerInvariant()));
         }
     }
 
@@ -175,29 +200,32 @@ namespace DivaModManager
         public string Authors => AuthorSummary;
 
         public SongFormat Format { get; internal set; }
-        public string FormatDisplayName
+        public string FormatDisplayName => FormatLabels.DisplayName;
+        internal (string DisplayName, string SearchAlias) FormatLabels
         {
             get
             {
                 if (Difficulties.Any(difficulty => difficulty.IsOfficialLegacyExtension))
-                    return IsEdenProjectCore ? "Eden Extra Extreme Extension" : "官曲 Extra Extreme 扩展";
+                    return IsEdenProjectCore
+                        ? ("Eden 追加极限谱面", "Eden Extra Extreme Extension")
+                        : ("官曲追加极限谱面", "官曲 Extra Extreme 扩展");
                 if (Format == SongFormat.AdditionalDifficulty &&
                     IsMega39PlusOfficialPvId &&
                     !String.IsNullOrWhiteSpace(NewClassicsDatabasePath))
                 {
-                    return "New Classics Extension";
+                    return ("新经典扩展谱面", "New Classics Extension");
                 }
                 if (IsSongPatch && IsMega39PlusOfficialPvId &&
                     Format != SongFormat.AdditionalDifficulty)
-                    return "Official Song Patch";
+                    return ("官曲补丁", "Official Song Patch");
                 return Format switch
                 {
-                    SongFormat.Legacy => "Legacy",
-                    SongFormat.NewClassics => "New Classics",
-                    SongFormat.LegacyWithNewClassics => "Legacy + New Classics",
-                    SongFormat.AdditionalDifficulty => "Additional Difficulty",
-                    SongFormat.OrphanResources => "废案资源",
-                    _ => Format.ToString()
+                    SongFormat.Legacy => ("传统谱面", "Legacy"),
+                    SongFormat.NewClassics => ("新经典谱面", "New Classics"),
+                    SongFormat.LegacyWithNewClassics => ("传统与新经典谱面", "Legacy + New Classics"),
+                    SongFormat.AdditionalDifficulty => ("追加难度", "Additional Difficulty"),
+                    SongFormat.OrphanResources => ("废案资源", "Orphan Resources"),
+                    _ => ("未知格式", String.Empty)
                 };
             }
         }
@@ -210,7 +238,7 @@ namespace DivaModManager
 
         public string DifficultiesDisplay => Difficulties.Count == 0
             ? "无"
-            : String.Join(", ", Difficulties.Select(difficulty => difficulty.DisplayName));
+            : String.Join("、", Difficulties.Select(difficulty => difficulty.DisplayName));
 
         public string AudioReference { get; internal set; } = String.Empty;
         internal bool HasStockExtension => IsMega39PlusOfficialPvId &&
@@ -332,7 +360,7 @@ namespace DivaModManager
             get => runStatusReasons;
             internal set => runStatusReasons = value ?? Array.Empty<string>();
         }
-        public string RunStatusReasonsDisplay => String.Join("; ", RunStatusReasons);
+        public string RunStatusReasonsDisplay => String.Join("　", RunStatusReasons);
         public string AutomaticRunStatusReasonsDisplay => RunStatusReasonsDisplay;
 
         public IReadOnlyList<string> Warnings
@@ -341,8 +369,36 @@ namespace DivaModManager
             internal set => warnings = value ?? Array.Empty<string>();
         }
 
-        public string WarningsDisplay => String.Join("; ", Warnings);
-        public string SearchText { get; internal set; } = String.Empty;
+        public string WarningsDisplay => String.Join("　", Warnings);
+        // A scan can reconcile orphan resources and patch providers more than
+        // once. Build the index once on the finalized entry, and only for
+        // consumers that need searching (the importer and verifier do not).
+        private string searchText;
+        public string SearchText => searchText ??= BuildSearchText();
+
+        private string BuildSearchText()
+        {
+            var format = FormatLabels;
+            var text = new StringBuilder()
+                .Append(PvId.ToString(CultureInfo.InvariantCulture)).Append(' ').Append(RawPvId)
+                .Append(' ').Append(ModName).Append(' ').Append(SongName)
+                .Append(' ').Append(SongNameEnglish).Append(' ').Append(SongNameReading)
+                .Append(' ').Append(AuthorSummary).Append(' ').Append(format.DisplayName)
+                .Append(' ').Append(format.SearchAlias).Append(' ').Append(DifficultiesDisplay)
+                .Append(' ').AppendJoin(' ', RawPvIds);
+            foreach (var difficulty in Difficulties)
+            {
+                var key = difficulty.NormalizedName;
+                text.Append(' ').Append(key).Append(' ').Append(difficulty.Style);
+                if (key?.Contains('_') == true)
+                    text.Append(' ').Append(key.Replace('_', ' '));
+            }
+            foreach (var resource in OrphanResources)
+                text.Append(' ').Append(resource.DisplayName).Append(' ').Append(resource.RelativePath).Append(' ').Append(resource.Path);
+            foreach (var patch in PatchSources)
+                text.Append(' ').Append(patch.ModName).Append(' ').Append(patch.SourcePath);
+            return text.ToString();
+        }
         public bool HasIdConflict { get; internal set; }
         public IReadOnlyList<SongSourcePath> IdConflictSources
         {

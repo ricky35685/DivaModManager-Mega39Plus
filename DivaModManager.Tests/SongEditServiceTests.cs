@@ -987,7 +987,7 @@ public sealed class SongEditServiceTests
         Assert.Equal(pvId, song.PvId);
         Assert.True(song.IsEdenProjectCore);
         Assert.False(song.HasInvalidOfficialChartOverride);
-        Assert.Equal("Eden Extra Extreme Extension", song.FormatDisplayName);
+        Assert.Equal("Eden 追加极限谱面", song.FormatDisplayName);
         var extraExtreme = Assert.Single(song.Difficulties, difficulty => difficulty.Index == 1);
         Assert.True(extraExtreme.IsExtra);
         Assert.True(extraExtreme.IsOfficialLegacyExtension);
@@ -1016,7 +1016,7 @@ public sealed class SongEditServiceTests
 
         Assert.False(result.Success);
         Assert.Contains("83", result.Message);
-        Assert.Contains("Legacy", result.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("传统谱面", result.Message);
         Assert.Empty(Directory.GetDirectories(workspace.ModsRoot));
         AssertSnapshotUnchanged(package.Root, sourceSnapshot);
     }

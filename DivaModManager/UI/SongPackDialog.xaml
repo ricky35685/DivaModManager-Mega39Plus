@@ -13,7 +13,11 @@
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" MaxHeight="490" Margin="0,9,0,0">
             <StackPanel>
                 <TextBlock x:Name="Prompt" Foreground="#C5D0D4" TextWrapping="Wrap" LineHeight="21"/>
-                <TextBox x:Name="Input" TextChanged="Input_Changed" Margin="0,12,0,0" Height="36" MaxLength="4096"/>
+                <Grid x:Name="InputArea" Margin="0,12,0,0">
+                    <TextBox x:Name="Input" TextChanged="Input_Changed" Height="36" MaxLength="4096"/>
+                    <TextBlock x:Name="InputHint" Visibility="Collapsed" Margin="12,0" VerticalAlignment="Center"
+                               Foreground="#9FB2B8" IsHitTestVisible="False"/>
+                </Grid>
                 <ListBox x:Name="Choices" Background="#171F23" Margin="0,12,0,0" MaxHeight="273" MouseDoubleClick="Choices_DoubleClick"
                          SelectionChanged="Choices_Changed" AutomationProperties.Name="可选项">
                     <ListBox.ItemTemplate>

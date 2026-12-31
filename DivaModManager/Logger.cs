@@ -1,70 +1,90 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Media;
-using System.Windows;
+using System.Windows.Threading;
 
 namespace DivaModManager
 {
-    public enum LoggerType
+    public enum LoggerType { Info, Warning, Error }
+
+    public sealed class Logger
     {
-        Info,
-        Warning,
-        Error
-    }
-    public class Logger
-    {
-        RichTextBox outputWindow;
-        public Logger(RichTextBox textBox)
+        private const int Limit = 500;
+        private readonly Queue<(DateTime Time, LoggerType Type, string Message)> pending = new();
+        private readonly RichTextBox output;
+        private bool scheduled;
+        internal event Action<string> LastLine;
+
+        public Logger(RichTextBox box)
         {
-            outputWindow = textBox;
+            output = box;
+            // The default document starts with an empty paragraph.
+            output.Document = new FlowDocument { PagePadding = new Thickness(0), TextAlignment = TextAlignment.Left };
         }
 
         public void WriteLine(string text, LoggerType type)
         {
-            string color = "#F2F2F2";
-            string header = "";
-            switch (type)
+            if (String.IsNullOrWhiteSpace(text) || output.Dispatcher.HasShutdownStarted)
+                return;
+            lock (pending)
             {
-                case LoggerType.Info:
-                    color = "#52FF00";
-                    header = "INFO";
-                    break;
-                case LoggerType.Warning:
-                    color = "#FFFF00";
-                    header = "WARNING";
-                    break;
-                case LoggerType.Error:
-                    color = "#FFB0B0";
-                    header = "ERROR";
-                    break;
+                if (pending.Count >= Limit)
+                    pending.Dequeue();
+                pending.Enqueue((DateTime.Now, type, text.Length <= 4096 ? text : text[..4096] + "…"));
+                if (scheduled)
+                    return;
+                scheduled = true;
             }
-            // Call on UI thread
-            Application.Current.Dispatcher.Invoke(() =>
-            {
-                outputWindow.AppendText($"[{DateTime.Now}] [{header}] {text}\n", color);
-            });
+            // Worker threads must never wait for the UI while it is closing or awaiting I/O.
+            output.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(Flush));
         }
-    }
 
-    // RichTextBox extension to append color
-    public static class RichTextBoxExtensions
-    {
-        public static void AppendText(this RichTextBox box, string text, string color)
+        internal void Clear()
         {
-            BrushConverter bc = new BrushConverter();
-            TextRange tr = new TextRange(box.Document.ContentEnd, box.Document.ContentEnd);
-            tr.Text = text;
+            lock (pending)
+                pending.Clear();
+            output.Document.Blocks.Clear();
+        }
+
+        private void Flush()
+        {
+            (DateTime Time, LoggerType Type, string Message)[] batch;
+            lock (pending)
+            {
+                batch = pending.ToArray();
+                pending.Clear();
+                scheduled = false;
+            }
+            bool follow = output.VerticalOffset + output.ViewportHeight >= output.ExtentHeight - 4;
+            output.BeginChange();
             try
             {
-                tr.ApplyPropertyValue(TextElement.ForegroundProperty,
-                    bc.ConvertFromString(color));
+                var blocks = output.Document.Blocks;
+                foreach (var line in batch)
+                {
+                    var (label, color) = line.Type switch
+                    {
+                        LoggerType.Error => ("错误", Brushes.LightSalmon),
+                        LoggerType.Warning => ("提醒", Brushes.Gold),
+                        _ => ("信息", Brushes.Turquoise)
+                    };
+                    var row = new Paragraph { Margin = new Thickness(0, 0, 0, 3) };
+                    row.Inlines.Add(new Run($"{line.Time:HH:mm:ss}   ") { Foreground = Brushes.LightSlateGray });
+                    row.Inlines.Add(new Run(label + "   ") { Foreground = color });
+                    row.Inlines.Add(new Run(line.Message));
+                    blocks.Add(row);
+                    if (blocks.Count > Limit)
+                        blocks.Remove(blocks.FirstBlock);
+                }
             }
-            catch (FormatException) { }
+            finally { output.EndChange(); }
+            if (batch.Length > 0)
+                LastLine?.Invoke(batch[^1].Message.ReplaceLineEndings(" "));
+            if (follow)
+                output.ScrollToEnd();
         }
     }
 }

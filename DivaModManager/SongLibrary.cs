@@ -57,7 +57,15 @@ namespace DivaModManager
             .Concat(Entry.ReferencedAssetPaths).Concat(Audio.Select(a => a.Label + " " + a.Path))
             .Concat(Entry.RunStatusReasons).Concat(Findings.Select(f => f.Summary)));
 
-        internal bool Has(SongConcern filter) => filter == SongConcern.None || Findings.Any(f => (f.Kind & filter) != 0);
+        internal bool Has(SongConcern filter)
+        {
+            if (filter == SongConcern.None)
+                return true;
+            foreach (var finding in Findings)
+                if ((finding.Kind & filter) != 0)
+                    return true;
+            return false;
+        }
         internal void Add(SongConcern kind, string title, string advice, string path = "", bool audioFailure = false)
         {
             var finding = new SongFinding(kind, title, advice, path, audioFailure);
@@ -107,8 +115,16 @@ namespace DivaModManager
         internal List<LibrarySong> Songs { get; } = new();
         internal List<SongFinding> Notices { get; } = new();
         internal List<string> UnmountedRoots { get; } = new();
-        internal bool Matches(string query) => String.IsNullOrWhiteSpace(query) ||
-            new[] { Name, Folder, Author, Version }.Any(value => value?.Contains(query.Trim(), StringComparison.CurrentCultureIgnoreCase) == true);
+        internal bool Matches(string query)
+        {
+            if (String.IsNullOrWhiteSpace(query))
+                return true;
+            var text = query.Trim();
+            return Name?.Contains(text, StringComparison.OrdinalIgnoreCase) == true ||
+                Folder?.Contains(text, StringComparison.OrdinalIgnoreCase) == true ||
+                Author?.Contains(text, StringComparison.OrdinalIgnoreCase) == true ||
+                Version?.Contains(text, StringComparison.OrdinalIgnoreCase) == true;
+        }
         internal bool Has(SongConcern kind) => kind == SongConcern.None ||
             Notices.Any(f => (f.Kind & kind) != 0) || Songs.Any(song => song.Has(kind));
 

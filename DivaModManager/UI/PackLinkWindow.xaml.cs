@@ -36,26 +36,28 @@ namespace DivaModManager.UI
             public string Date => SongPackRelease.FormatDate(Match.Release.Updated);
             public string Address => Match.Release.Page;
             public string Site => Match.Release.MirrorId != 0 ? $"双站 #{Math.Abs(Match.Release.Id)}  ↗" :
-                Match.Release.Id < 0 ? $"Diva 云盘 #{-Match.Release.Id}  ↗" : $"GB #{Match.Release.Id}  ↗";
+                Match.Release.Id < 0 ? $"Diva 云盘 #{-Match.Release.Id}  ↗" : $"香蕉网 #{Match.Release.Id}  ↗";
             public string Label => $"{Folder} 关联 {Title} {PackPage.Label(Match.Release.Id)}";
             public string Reason => Match.Reason;
             public string Evidence => Match.Evidence;
             public string Color => Match.Disjoint ? "#FFAFA4" : Match.Recommended ? "#93EEDC" : Match.Unique ? "#CFDDE2" : "#FFD69B";
             public string Background => Match.Disjoint ? "#5B3231" : Match.Recommended ? "#174A42" : Match.Unique ? "#344046" : "#4F3B21";
-            internal bool Matches(string query) => String.IsNullOrWhiteSpace(query) ||
-                (LocalHint + "\n" + RemoteHint + "\n" + Reason + "\n" + Address).Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                PackPage.TryParse(query, out var id) && Match.Release.MatchesId(id);
+            private string SearchText => field ??= String.Join("\n", LocalHint, RemoteHint, Reason, Evidence, Address);
+            internal bool Matches(PackQuery query) => query.Empty || Match.Release.MatchesId(query.PageId) ||
+                SearchText.Contains(query.Text, StringComparison.OrdinalIgnoreCase);
         }
 
         private readonly Choice[] options;
         private readonly ICollectionView visible;
         private readonly Func<string, bool> openPage;
+        private PackQuery query;
         internal PackLinkSuggestion[] Selected => options.Where(c => c.Chosen).Select(c => c.Match).ToArray();
 
         internal PackLinkWindow(Window owner, IReadOnlyList<PackLinkSuggestion> matches, int total, Func<string, bool> open,
             string pvNote = null)
         {
             InitializeComponent();
+            PackSearchInput.Attach(this, Query, Rows);
             Owner = owner;
             Width = Math.Min(Width, SystemParameters.WorkArea.Width - 24);
             Height = Math.Min(Height, SystemParameters.WorkArea.Height - 24);
@@ -66,19 +68,24 @@ namespace DivaModManager.UI
             PvNote.Text = pvNote;
             PvNote.Visibility = String.IsNullOrWhiteSpace(pvNote) ? Visibility.Collapsed : Visibility.Visible;
             visible = CollectionViewSource.GetDefaultView(options);
-            visible.Filter = o => o is Choice c && (OnlySelected.IsChecked != true || c.Chosen) && c.Matches(Query.Text.Trim());
+            visible.Filter = o => o is Choice c && (OnlySelected.IsChecked != true || c.Chosen) && c.Matches(query);
             Rows.ItemsSource = visible;
             UpdateList();
         }
 
-        private void UpdateList()
+        private void UpdateList(bool refresh = true)
         {
             if (visible == null) return;
-            visible.Refresh();
+            if (refresh)
+            {
+                query = new PackQuery(Query.Text);
+                visible.Refresh();
+            }
             var checkedCount = options.Count(c => c.Chosen);
             var recommended = visible.Cast<Choice>().Count(c => c.Match.Recommended && !c.Chosen);
             Empty.Visibility = visible.IsEmpty ? Visibility.Visible : Visibility.Collapsed;
-            Placeholder.Visibility = Query.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            Placeholder.Visibility = query.Empty ? Visibility.Visible : Visibility.Collapsed;
+            ClearQuery.Visibility = query.Empty ? Visibility.Collapsed : Visibility.Visible;
             SuggestButton.Content = $"勾选名称和作者一致项  {recommended}";
             SuggestButton.IsEnabled = recommended > 0;
             ClearButton.IsEnabled = Confirm.IsEnabled = checkedCount > 0;
@@ -92,14 +99,14 @@ namespace DivaModManager.UI
                 foreach (var row in options.Where(c => c != current && c.Chosen &&
                     (c.Folder.Equals(current.Folder, StringComparison.OrdinalIgnoreCase) || c.Match.Release.Id == current.Match.Release.Id)))
                     row.Chosen = false;
-            UpdateList();
+            UpdateList(refresh: OnlySelected.IsChecked == true);
         }
 
         private void Suggest_Click(object sender, RoutedEventArgs e)
         {
             foreach (var c in visible.Cast<Choice>().Where(item => item.Match.Recommended))
                 c.Chosen = true;
-            UpdateList();
+            UpdateList(refresh: false);
         }
 
         private void Clear_Click(object sender, RoutedEventArgs e)
@@ -116,6 +123,7 @@ namespace DivaModManager.UI
         }
 
         private void Query_Changed(object sender, TextChangedEventArgs e) => UpdateList();
+        private void ClearQuery_Click(object sender, RoutedEventArgs e) => Query.Clear();
         private void Filter_Click(object sender, RoutedEventArgs e) => UpdateList();
         private void Confirm_Click(object sender, RoutedEventArgs e) => DialogResult = true;
     }

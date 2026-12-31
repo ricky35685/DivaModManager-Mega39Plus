@@ -1091,7 +1091,7 @@ public sealed class SongCatalogServiceTests
         var song = Assert.Single(SongCatalogService.ScanModsWithoutArtwork(mods.Root));
 
         Assert.Equal(SongFormat.AdditionalDifficulty, song.Format);
-        Assert.Equal("New Classics Extension", song.FormatDisplayName);
+        Assert.Equal("新经典扩展谱面", song.FormatDisplayName);
         Assert.True(song.IsMega39PlusOfficialPvId);
         Assert.True(song.IsSongPatch);
         Assert.Equal(SongRunStatus.Ready, song.RunStatus);

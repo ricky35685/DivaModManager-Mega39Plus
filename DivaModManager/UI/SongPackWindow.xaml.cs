@@ -36,7 +36,7 @@ namespace DivaModManager.UI
                 "暂无更新公告。点击“刷新动态”重新检查。"),
             new(PackView.Diva, "Diva 云盘", "\uE753", "按云盘变动时间排序。首次同步建立基准，之后新增的编号才进入“新发布”。",
                 "暂无 Diva 云盘曲包。点击“刷新动态”重新同步。"),
-            new(PackView.All, "全部曲包", "\uE8A9", "汇总两个站点和本地曲包。可用发布页地址、香蕉网编号或 DMA:编号 查找。",
+            new(PackView.All, "全部曲包", "\uE8A9", "汇总两个站点和本地曲包。可输入发布页地址、“香蕉网 123”或“Diva 云盘 123”。",
                 "本地目录为空。请刷新动态或同步完整目录。"),
             new(PackView.Ignored, "已忽略", "\uED1A", "忽略后不再提示或出现在其他列表。恢复后保留原有安装记录。",
                 "没有忽略的曲包。")
@@ -50,7 +50,7 @@ namespace DivaModManager.UI
                 {
                     var version = Row.Installed ? (Row.NewerVersion ? $"{Row.VersionText} → {Row.RemoteText}" : Row.VersionText) : null;
                     var provider = Row.HasDrive ? "Google Drive" : null;
-                    var site = Row.Release?.HasDiva == true ? Row.Release.MirrorId == 0 ? "DMA" : "双站" : null;
+                    var site = Row.Release?.HasDiva == true ? Row.Release.MirrorId == 0 ? "Diva 云盘" : "双站" : null;
                     return String.Join("   ·   ", new[] { version, Row.Author, site, provider }.Where(s => !String.IsNullOrWhiteSpace(s)));
                 }
             }
@@ -75,7 +75,11 @@ namespace DivaModManager.UI
         private bool rendering;
         private bool loading;
         private bool closeAfterOperation;
+        private bool cancellingRefresh;
         private PackView view = PackView.New;
+        private IReadOnlyList<SongPackRow> displayedRows;
+        private PackView displayedView;
+        private ListItem[] orderedItems;
         private SongPackRow Selected => (Packs.SelectedItem as ListItem)?.Row;
         internal bool ModsChanged { get; private set; }
         internal event Action<bool> ImportingChanged;
@@ -84,6 +88,7 @@ namespace DivaModManager.UI
             Func<PackDownloadClient> downloadClientFactory = null)
         {
             InitializeComponent();
+            PackSearchInput.Attach(this, Search, Packs);
             this.session = session;
             this.downloadClientFactory = downloadClientFactory ?? (() => new PackDownloadClient());
             initialId = id;
@@ -120,12 +125,16 @@ namespace DivaModManager.UI
                     if (row == null)
                         Status("选中的模组未识别为 MEGA39+ 曲包。", true);
                 }
-                else if (session.Rows.Any(row => row.UpdateAvailable))
-                    Navigate(PackView.Updates);
-                else if (session.Rows.Any(row => row.InView(PackView.Pending)))
-                    Navigate(PackView.Pending);
-                else if (session.Catalog.Releases.Count > 0 && !session.Rows.Any(row => row.IsNew))
-                    Navigate(PackView.Recent);
+                // The user can already browse and search cached entries during a slow first scan.
+                else if (view == PackView.New && Search.Text.Length == 0)
+                {
+                    if (session.Rows.Any(row => row.UpdateAvailable))
+                        Navigate(PackView.Updates);
+                    else if (session.Rows.Any(row => row.InView(PackView.Pending)))
+                        Navigate(PackView.Pending);
+                    else if (session.Catalog.Releases.Count > 0 && !session.Rows.Any(row => row.IsNew))
+                        Navigate(PackView.Recent);
+                }
 
                 if (!joiningRefresh && (session.Catalog.LastRefresh == null || session.Catalog.LastDivaRefresh == null ||
                     DateTimeOffset.UtcNow - session.Catalog.LastRefresh > TimeSpan.FromMinutes(10) ||
@@ -152,9 +161,9 @@ namespace DivaModManager.UI
             if (operation != null)
             {
                 closeAfterOperation = true;
-                operation.Cancel();
                 e.Cancel = true;
                 Status("正在结束操作，完成后将关闭窗口…");
+                CancelOperation();
             }
         }
 
@@ -174,50 +183,73 @@ namespace DivaModManager.UI
         private void Navigate(PackView next, string key = null, bool clear = true)
         {
             view = next;
-            rendering = true;
-            if (clear)
-                Search.Clear();
-            Render(key);
+            Render(key, clearSearch: clear);
         }
 
-        private void Render(string key = null)
+        private void Render(string key = null, bool clearSearch = false, bool filtering = false)
         {
             rendering = true;
-            var sections = Sections.Select(section => section with
+            try
             {
-                Count = session.Rows.Count(row => row.InView(section.View))
-            }).ToArray();
-            Navigation.ItemsSource = sections;
-            Navigation.SelectedItem = sections.Single(s => s.View == view);
-            var selected = (Section)Navigation.SelectedItem;
-            ViewTitle.Text = selected.Title;
-            ViewHint.Text = selected.Hint;
-            var unlinked = session.Rows.Count(r => r.Id == 0 && r.Local != null);
-            MatchButton.Visibility = Show(unlinked > 0);
-            MatchButton.Content = $"批量关联  {unlinked}";
-            var visible = SongPackLibrary.Filter(session.Rows, view, Search.Text)
-                .Select(row => new ListItem(row, view)).ToArray();
-            var oldIndex = Packs.SelectedIndex;
-            Packs.ItemsSource = visible;
-            var item = visible.FirstOrDefault(i => i.Row.Key == key);
-            if (visible.Length > 0)
-            {
-                Packs.SelectedItem = item ?? visible[key == null ? 0 : Math.Clamp(oldIndex, 0, visible.Length - 1)];
-                Packs.ScrollIntoView(Packs.SelectedItem);
+                if (clearSearch)
+                    Search.Clear();
+                // A session rebuild replaces Rows. Typing in the search box doesn't
+                // change the navigation counts, ordering, or the selected pack.
+                if (!ReferenceEquals(displayedRows, session.Rows) || displayedView != view)
+                    UpdateSection();
+                var section = (Section)Navigation.SelectedItem;
+                var query = new PackQuery(Search.Text);
+                var visible = query.Empty ? orderedItems : orderedItems.Where(i => i.Row.Matches(query)).ToArray();
+                if (!filtering || Packs.ItemsSource is not ListItem[] previous ||
+                    !previous.AsSpan().SequenceEqual(visible))
+                {
+                    var oldIndex = filtering || key == null ? 0 : Packs.SelectedIndex;
+                    var item = filtering && Packs.SelectedItem is ListItem selected
+                        ? (visible.Contains(selected) ? selected : null)
+                        : key == null ? null : visible.FirstOrDefault(i => i.Row.Key == key);
+                    Packs.ItemsSource = visible;
+                    if (visible.Length > 0)
+                    {
+                        Packs.SelectedItem = item ?? visible[Math.Clamp(oldIndex, 0, visible.Length - 1)];
+                        Packs.ScrollIntoView(Packs.SelectedItem);
+                    }
+                }
+                ViewTitle.Text = query.Empty ? section.Title : $"{section.Title}  ·  {visible.Length}";
+                SearchHint.Visibility = Show(query.Empty);
+                ClearButton.Visibility = Show(!query.Empty);
+                ReadAllButton.Visibility = Show(view == PackView.New && visible.Length > 0);
+                ReadAllButton.Content = query.Empty ? "全部标为已读" : "筛选结果标为已读";
+                EmptyList.Visibility = Show(visible.Length == 0);
+                EmptyText.Text = !query.Empty ? "当前列表中没有符合条件的曲包。" :
+                    session.Refreshing || loading && session.Catalog.LastRefresh == null ? "正在读取曲包信息…" : section.Empty;
+                SearchAllButton.Visibility = Show(!query.Empty && view != PackView.All);
             }
-            var searching = !String.IsNullOrWhiteSpace(Search.Text);
-            SearchHint.Visibility = Show(!searching);
-            ClearButton.Visibility = Show(searching);
-            ReadAllButton.Visibility = Show(view == PackView.New && visible.Length > 0);
-            ReadAllButton.Content = searching ? "筛选结果标为已读" : "全部标为已读";
-            EmptyList.Visibility = Show(visible.Length == 0);
-            EmptyText.Text = searching ? "当前列表中没有符合条件的曲包。" :
-                session.Refreshing || loading && session.Catalog.LastRefresh == null ? "正在读取曲包信息…" : selected.Empty;
-            SearchAllButton.Visibility = Show(searching && view != PackView.All);
-            static string Synced(DateTimeOffset? date) => date?.ToLocalTime().ToString("MM-dd HH:mm") ?? "尚未刷新";
-            LastSync.Text = $"GB  {Synced(session.Catalog.LastRefresh)}    DMA  {Synced(session.Catalog.LastDivaRefresh)}";
-            rendering = false;
-            ShowDetails();
+            finally { rendering = false; }
+            if (!ReferenceEquals(Detail.DataContext, Selected))
+                ShowDetails();
+        }
+
+        private void UpdateSection()
+        {
+            var rows = session.Rows;
+            if (!ReferenceEquals(displayedRows, rows))
+            {
+                Navigation.ItemsSource = Sections.Select(section => section with
+                {
+                    Count = rows.Count(row => row.InView(section.View))
+                }).ToArray();
+                var unlinked = rows.Count(r => r.Id == 0 && r.Local != null);
+                MatchButton.Visibility = Show(unlinked > 0);
+                MatchButton.Content = $"批量关联  {unlinked}";
+                static string Synced(DateTimeOffset? date) => date?.ToLocalTime().ToString("MM-dd HH:mm") ?? "尚未刷新";
+                LastSync.Text = $"香蕉网  {Synced(session.Catalog.LastRefresh)}    Diva 云盘  {Synced(session.Catalog.LastDivaRefresh)}";
+            }
+            var section = Navigation.Items.Cast<Section>().Single(s => s.View == view);
+            Navigation.SelectedItem = section;
+            ViewHint.Text = section.Hint;
+            orderedItems = SongPackLibrary.Filter(rows, view, null).Select(row => new ListItem(row, view)).ToArray();
+            displayedRows = rows;
+            displayedView = view;
         }
 
         private static Visibility Show(bool yes) => yes ? Visibility.Visible : Visibility.Collapsed;
@@ -240,15 +272,23 @@ namespace DivaModManager.UI
         private void Search_Changed(object sender, TextChangedEventArgs e)
         {
             if (session != null && !rendering)
-                Render();
+                Render(filtering: true);
         }
 
         private async void Search_KeyDown(object sender, KeyEventArgs e)
         {
-            if (e.Key == Key.Escape)
-                Search.Clear();
-            if (e.Key == Key.Enter && PackPage.TryParse(Search.Text, out var id) && operation == null)
-                await LocateAsync(id, false);
+            if (e.Key != Key.Enter || e.IsRepeat)
+                return;
+            e.Handled = true;
+            if (PackPage.TryParseInput(Search.Text, out var id))
+            {
+                if (operation == null && !loading && !session.Refreshing)
+                    await LocateAsync(id, false);
+                else
+                    Status("正在处理其他操作，请稍后再查找发布页。");
+            }
+            else if (Selected != null)
+                Packs.Focus();
         }
 
         private void Clear_Click(object sender, RoutedEventArgs e) => Search.Clear();
@@ -301,7 +341,7 @@ namespace DivaModManager.UI
             Sources.ItemsSource = sources;
             SourcesHint.Text = sources.Length == 0 ? "未找到下载链接，请查看作者发布页，也可在这里保存网盘链接。" :
                 sources.Any(item => item.CanDownload)
-                    ? "下载试听会先保存完整包，听完再决定是否安装。↗ 可在浏览器打开。"
+                    ? "先下载完整包试听，再决定是否安装。↗ 在浏览器打开。"
                     : "↗ 在浏览器打开并加入待导入。请勿将增量补丁作为完整包替换。";
             News.Visibility = Show(!String.IsNullOrWhiteSpace(remote?.Description) ||
                 !String.IsNullOrWhiteSpace(remote?.Changes) || !String.IsNullOrWhiteSpace(remote?.UpdateTitle));
@@ -368,11 +408,26 @@ namespace DivaModManager.UI
         private async void Refresh_Click(object sender, RoutedEventArgs e)
         {
             if (operation != null)
-                operation.Cancel();
+                CancelOperation();
             else if (session.Refreshing)
+            {
+                cancellingRefresh = true;
+                ShowProgress();
                 session.CancelRefresh();
+            }
             else
                 await RefreshFeedAsync(false);
+        }
+
+        private void CancelOperation()
+        {
+            if (operation == null || operation.IsCancellationRequested)
+                return;
+            RefreshButton.IsEnabled = false;
+            RefreshButton.Content = "正在取消…";
+            if (!closeAfterOperation)
+                Status("正在取消并清理临时文件…");
+            operation.Cancel();
         }
 
         private async void Full_Click(object sender, RoutedEventArgs e) => await RefreshFeedAsync(true);
@@ -414,17 +469,20 @@ namespace DivaModManager.UI
         private void ShowProgress()
         {
             var busy = session.Refreshing || operation != null;
+            if (!session.Refreshing)
+                cancellingRefresh = false;
+            var cancelling = cancellingRefresh || operation?.IsCancellationRequested == true;
             Activity.Visibility = Show(busy);
             FullButton.IsEnabled = MatchButton.IsEnabled = AddPageButton.IsEnabled = !busy && !loading;
             PlaylistButton.IsEnabled = PreviewArchiveButton.IsEnabled = operation == null && (!loading || initialId == 0);
             PreviewImportButton.IsEnabled = !busy && !loading;
-            RefreshButton.Content = busy ? "取消" : "刷新动态";
-            RefreshButton.IsEnabled = busy || !loading;
+            RefreshButton.Content = cancelling ? "正在取消…" : busy ? "取消" : "刷新动态";
+            RefreshButton.IsEnabled = !cancelling && (busy || !loading);
             Body.IsEnabled = operation == null;
-            ImportButton.IsEnabled = !busy;
-            Sources.IsEnabled = !busy && !loading;
+            LinkButton.IsEnabled = RecordButton.IsEnabled = ImportButton.IsEnabled =
+                Sources.IsEnabled = !busy && !loading;
             if (session.Refreshing && operation == null)
-                Status(session.Progress ?? "正在读取曲包信息…");
+                Status(cancellingRefresh ? "正在取消刷新…" : session.Progress ?? "正在读取曲包信息…");
         }
 
         private void Report(Exception ex)
@@ -439,9 +497,9 @@ namespace DivaModManager.UI
             var message = ex is System.Net.Http.HttpRequestException or TaskCanceledException
                 ? "无法访问曲包来源，请检查网络后重试。仍可查看本地记录。" : UserErrorMessage.From(ex);
             Status(message, true);
-            Global.logger?.WriteLine("曲包动态 · " + ex.Message, LoggerType.Warning);
+            Global.logger?.WriteLine("曲包动态 · " + message, LoggerType.Warning);
             if (ex is not System.Net.Http.HttpRequestException && ex is not TaskCanceledException)
-                MessageBox.Show(this, message, "曲包动态", MessageBoxButton.OK, MessageBoxImage.Warning);
+                ManagerPrompt.Show(this, message, "曲包动态", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
 
         private void Status(string message, bool warning = false)

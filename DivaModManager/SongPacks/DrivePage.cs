@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -8,7 +9,23 @@ using HtmlAgilityPack;
 
 namespace DivaModManager.SongPacks
 {
-    internal sealed record DriveEntry(DriveLink Link, string Name, string Modified);
+    internal sealed record DriveEntry(DriveLink Link, string Name, string Modified)
+    {
+        public string ModifiedLabel
+        {
+            get
+            {
+                if (DateOnly.TryParseExact(Modified, "MMM d, yyyy", CultureInfo.InvariantCulture,
+                    DateTimeStyles.None, out var date))
+                    return date.ToString("yyyy年M月d日", CultureInfo.InvariantCulture);
+                // Google omits the year on some folder views. Do not infer it.
+                if (DateOnly.TryParseExact(Modified + ", 2000", "MMM d, yyyy", CultureInfo.InvariantCulture,
+                    DateTimeStyles.None, out date))
+                    return date.ToString("M月d日", CultureInfo.InvariantCulture);
+                return Modified;
+            }
+        }
+    }
     internal sealed record DriveConfirmation(Uri Address, string FileDescription);
 
     // Only static markup in Google's public folder view and download confirmation

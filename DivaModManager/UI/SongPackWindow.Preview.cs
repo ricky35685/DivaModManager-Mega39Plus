@@ -54,7 +54,7 @@ namespace DivaModManager.UI
                 if (await PreviewAsync(path, label, target, false) && target != null)
                 {
                     operation.Token.ThrowIfCancellationRequested();
-                    Status("正在核对歌曲文件和 PV ID…");
+                    Status("正在核对歌曲文件和 PV 编号…");
                     await InstallAsync(target, path);
                 }
             }
@@ -66,7 +66,7 @@ namespace DivaModManager.UI
         {
             var token = operation.Token;
             var previous = target?.Local == null ? null : Path.Combine(session.ModsFolder, target.Local.Folder);
-            Status("正在读取包内曲目和音轨，未改动 Mods…");
+            Status("正在读取包内曲目和音轨，未改动模组目录…");
             using var playlist = await Task.Run(() => PackPlaylist.Open(path, session.ModsFolder, previous, token), token);
             token.ThrowIfCancellationRequested();
             var action = target == null ? null : target.Installed ? "用此包更新" : "安装此包";

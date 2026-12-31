@@ -1,98 +1,93 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
-using System.IO;
-using System.Reflection;
-using System.Windows.Input;
-using System.Windows.Controls.Primitives;
-using System.Collections.ObjectModel;
-using Tomlyn;
-using Tomlyn.Model;
-using System.Diagnostics;
+using System.Windows.Controls;
+using System.Windows.Media;
 using Microsoft.Win32;
 
 namespace DivaModManager.UI
 {
-    /// <summary>
-    /// Interaction logic for CreateModWindow.xaml
-    /// </summary>
     public partial class CreateModWindow : Window
     {
-        public TomlTable config;
-        public CreateModWindow()
+        private CancellationTokenSource operation;
+
+        public CreateModWindow() => InitializeComponent();
+
+        private void NameBox_TextChanged(object sender, TextChangedEventArgs e)
         {
-            InitializeComponent();
+            var error = NameBox.Text.Length == 0 ? null : ModEditorFiles.NameError(NameBox.Text, true);
+            Status.Foreground = error == null ? (Brush)FindResource("Muted") : Brushes.LightSalmon;
+            Status.Text = error ?? "创建成功后会打开模组文件夹。";
+            SaveButton.IsEnabled = operation == null && NameBox.Text.Length > 0 && error == null;
         }
 
-        private void CloseButton_Click(object sender, RoutedEventArgs e)
+        private async void SaveButton_Click(object sender, RoutedEventArgs e)
         {
-            Close();
-        }
-        private void SaveButton_Click(object sender, RoutedEventArgs e)
-        {
-            var path = String.Join(String.Empty, NameBox.Text.Split(Path.GetInvalidFileNameChars()));
-            if (Directory.Exists($"{Global.config.Configs[Global.config.CurrentGame].ModsFolder}{Global.s}{path}"))
-            {
-                Global.logger.WriteLine($"{path} already exists in your mod folder, please choose another name", LoggerType.Warning);
+            if (operation != null)
                 return;
-            }
-            config = new();
-            config.Add("enabled", true);
-            config.Add("include", new string[1] { "." });
-            if (!String.IsNullOrWhiteSpace(NameBox.Text))
-                config.Add("name", NameBox.Text);
-            if (!String.IsNullOrWhiteSpace(AuthorBox.Text))
-                config.Add("author", AuthorBox.Text);
-            if (!String.IsNullOrWhiteSpace(VersionBox.Text))
-                config.Add("version", VersionBox.Text);
-            if (!String.IsNullOrWhiteSpace(DateBox.Text))
-                config.Add("date", DateBox.Text);
-            if (!String.IsNullOrWhiteSpace(DescriptionBox.Text))
-                config.Add("description", DescriptionBox.Text);
-            Directory.CreateDirectory($"{Global.config.Configs[Global.config.CurrentGame].ModsFolder}{Global.s}{path}");
-            var configFile = Toml.FromModel(config);
-            File.WriteAllText($"{Global.config.Configs[Global.config.CurrentGame].ModsFolder}{Global.s}{path}{Global.s}config.toml", configFile);
-            var note = ModLoader.RegisterInstall(Path.Combine(Global.config.Configs[Global.config.CurrentGame].ModsFolder, path));
-            if (note.Length > 0)
-                Global.logger.WriteLine(path + note, LoggerType.Warning);
-            if (!String.IsNullOrEmpty(PreviewBox.Text) && File.Exists(PreviewBox.Text))
-                File.Copy(PreviewBox.Text, $"{Global.config.Configs[Global.config.CurrentGame].ModsFolder}{Global.s}{path}{Global.s}Preview{Path.GetExtension(PreviewBox.Text)}", true);
-            Global.logger.WriteLine($"Created {NameBox.Text}!", LoggerType.Info);
+            using var source = new CancellationTokenSource();
+            operation = source;
+            Form.IsEnabled = SaveButton.IsEnabled = false;
+            Status.Foreground = (Brush)FindResource("Accent");
+            Status.Text = "正在创建模组…";
             try
             {
-                Process process = Process.Start("explorer.exe", $"{Global.config.Configs[Global.config.CurrentGame].ModsFolder}{Global.s}{path}");
-                Global.logger.WriteLine($@"Opened {Global.config.Configs[Global.config.CurrentGame].ModsFolder}{Global.s}{path}.", LoggerType.Info);
+                var mods = Global.config.Configs[Global.config.CurrentGame].ModsFolder;
+                var config = ModEditorFiles.NewConfig(NameBox.Text, AuthorBox.Text, VersionBox.Text,
+                    DateBox.Text, DescriptionBox.Text);
+                var preview = PreviewBox.Text;
+                var result = await Task.Run(() => ModEditorFiles.CreateAsync(mods, config, preview, source.Token));
+                Global.logger?.WriteLine($"已创建模组“{NameBox.Text}”{result.Note}。",
+                    result.Note.Length > 0 ? LoggerType.Warning : LoggerType.Info);
+                try
+                {
+                    Process.Start(new ProcessStartInfo(result.Folder) { UseShellExecute = true });
+                }
+                catch (Exception ex)
+                {
+                    Global.logger?.WriteLine($"模组已创建，无法打开文件夹。{UserErrorMessage.From(ex)}", LoggerType.Warning);
+                }
             }
+            catch (OperationCanceledException) when (source.IsCancellationRequested) { }
             catch (Exception ex)
             {
-                Global.logger.WriteLine($@"Couldn't open {Global.config.Configs[Global.config.CurrentGame].ModsFolder}{Global.s}{path}. ({ex.Message})", LoggerType.Error);
+                Status.Foreground = Brushes.LightSalmon;
+                Status.Text = $"创建失败。{UserErrorMessage.From(ex)}";
+                Global.logger?.WriteLine(Status.Text, LoggerType.Warning);
+                return;
+            }
+            finally
+            {
+                operation = null;
+                Form.IsEnabled = SaveButton.IsEnabled = true;
             }
             Close();
         }
 
-        private void NameBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+        protected override void OnClosing(CancelEventArgs e)
         {
-            if (!String.IsNullOrWhiteSpace(NameBox.Text))
-                SaveButton.IsEnabled = true;
-            else
-                SaveButton.IsEnabled = false;
+            if (operation != null)
+            {
+                e.Cancel = true;
+                operation.Cancel();
+                Status.Text = "正在取消创建…";
+            }
+            base.OnClosing(e);
         }
 
         private void Browse_Click(object sender, RoutedEventArgs e)
         {
-            OpenFileDialog dialog = new OpenFileDialog();
-            dialog.Filter = $"Image Files (*.*)|*.*";
-            dialog.Title = $"Select Preview";
-            dialog.Multiselect = false;
-            dialog.InitialDirectory = Global.assemblyLocation;
-            dialog.ShowDialog();
-            if (!String.IsNullOrEmpty(dialog.FileName) && File.Exists(dialog.FileName))
+            var dialog = new OpenFileDialog
+            {
+                Filter = "图片文件|*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.tif;*.tiff;*.ico;*.webp",
+                Title = "选择模组预览图",
+                CheckFileExists = true
+            };
+            if (dialog.ShowDialog(this) == true)
                 PreviewBox.Text = dialog.FileName;
-            // Bring Create Package window back to foreground after closing dialog
-            Activate();
         }
     }
 }

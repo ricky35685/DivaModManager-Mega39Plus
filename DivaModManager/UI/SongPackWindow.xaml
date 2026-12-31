@@ -83,11 +83,13 @@
                 <Border Grid.Row="1" Padding="17,4,17,14" BorderThickness="0,0,0,1" BorderBrush="{StaticResource Rule}">
                     <Grid>
                         <TextBox x:Name="Search" Height="35" TextChanged="Search_Changed" KeyDown="Search_KeyDown"
-                                 Padding="11,6,32,6" AutomationProperties.Name="搜索曲包名称、作者、目录或发布页编号"/>
+                                 Padding="11,6,32,6" AutomationProperties.Name="搜索曲包名称、作者、目录或发布页编号"
+                                 ToolTip="可输入“香蕉网 123”或“Diva 云盘 123”。按回车查找发布页，按 Esc 清空。"/>
                         <TextBlock x:Name="SearchHint" IsHitTestVisible="False" VerticalAlignment="Center" Margin="12,0,0,0"
-                                   Foreground="#87979F" Text="搜索名称、作者、目录或编号"/>
+                                   Foreground="#9FB2B8" Text="搜索名称、作者、目录或编号    Ctrl+F"/>
                         <Button x:Name="ClearButton" Style="{StaticResource Link}" HorizontalAlignment="Right" Margin="2"
-                                Content="×" Padding="6,0" FontSize="17" Click="Clear_Click" Visibility="Collapsed" ToolTip="清除搜索"/>
+                                Content="×" Padding="6,0" FontSize="17" Click="Clear_Click" Visibility="Collapsed"
+                                ToolTip="清除搜索（Esc）" AutomationProperties.Name="清除搜索"/>
                     </Grid>
                 </Border>
                 <ListBox Grid.Row="2" x:Name="Packs" SelectionChanged="Packs_Changed" AutomationProperties.Name="曲包列表"
@@ -114,7 +116,7 @@
                                     <DockPanel Grid.Row="1" Margin="0,6,0,0">
                                         <TextBlock DockPanel.Dock="Right" Text="{Binding Date}" Foreground="{StaticResource Muted}"
                                                    FontSize="12" Margin="6,0,0,0"/>
-                                        <TextBlock Text="{Binding Line}" Foreground="#B4C3C8" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding Line}" ToolTip="{Binding Line}" Foreground="#B4C3C8" FontSize="12" TextTrimming="CharacterEllipsis"/>
                                     </DockPanel>
                                 </Grid>
                             </Border>
@@ -205,7 +207,7 @@
                                                                VerticalAlignment="Center" Foreground="{StaticResource Muted}"/>
                                                     <StackPanel VerticalAlignment="Center">
                                                         <TextBlock Text="{Binding Provider}" Foreground="{StaticResource Accent}" FontSize="12"
-                                                                   TextTrimming="CharacterEllipsis"/>
+                                                                   TextWrapping="Wrap"/>
                                                         <TextBlock Text="{Binding Label}" Visibility="{Binding LabelVisibility}"
                                                                    FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"/>
                                                     </StackPanel>
@@ -214,7 +216,7 @@
                                             <Button Grid.Column="1" Margin="6,0,0,0" Padding="9,7" Click="DownloadPreview_Click"
                                                     Content="下载试听" Foreground="{StaticResource Accent}"
                                                     Visibility="{Binding DownloadVisibility}"
-                                                    ToolTip="下载完整包到临时目录，查看曲目并试听。确认安装后才会改动 Mods。"/>
+                                                    ToolTip="下载完整包到临时目录，查看曲目并试听。确认安装后才会改动模组目录。"/>
                                             <Button Grid.Column="2" Margin="6,0,0,0" MinWidth="94" Style="{StaticResource Primary}"
                                                     Content="{Binding Action}" Visibility="{Binding DownloadVisibility}"
                                                     ToolTip="{Binding DownloadTip}" Click="Download_Click"/>
@@ -256,7 +258,8 @@
             <StackPanel>
                 <DockPanel x:Name="TransferPanel" Visibility="Collapsed" Margin="0,2,0,6">
                     <TextBlock x:Name="TransferStats" DockPanel.Dock="Right" Foreground="{StaticResource Accent}" Margin="14,0,0,0"/>
-                    <TextBlock x:Name="TransferName" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="TransferName" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"
+                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                 </DockPanel>
                 <DockPanel>
                     <TextBlock x:Name="LastSync" DockPanel.Dock="Right" Foreground="{StaticResource Muted}" FontSize="12"

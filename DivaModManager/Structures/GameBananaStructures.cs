@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Text.Json.Serialization;
-using System.Text.RegularExpressions;
 
 namespace DivaModManager
 {
@@ -40,7 +39,6 @@ namespace DivaModManager
     }
     public class GameBananaItemFile
     {
-        private static readonly DateTime Epoch = new DateTime(1970, 1, 1);
         [JsonPropertyName("_idRow")]
         public string Id { get; set; }
         [JsonPropertyName("_sFile")]
@@ -67,10 +65,10 @@ namespace DivaModManager
         public long DateAddedLong { get; set; }
 
         [JsonIgnore]
-        public DateTime DateAdded => Epoch.AddSeconds(DateAddedLong);
+        public DateTime DateAdded => ModDisplay.UnixDate(DateAddedLong) ?? default;
 
         [JsonIgnore]
-        public string TimeSinceUpload => StringConverters.FormatTimeAgo(DateTime.UtcNow - DateAdded);
+        public string TimeSinceUpload => ModDisplay.RelativeDate(DateAdded, "上传", includeAction: false);
     }
     public class GameBananaGame
     {
@@ -86,8 +84,7 @@ namespace DivaModManager
         [JsonPropertyName("_sProfileUrl")]
         public Uri Link { get; set; }
         [JsonIgnore]
-        public Uri Image => Media.Where(x => x.Type == "image").ToList().Count > 0 ? new Uri($"{Media[0].Base}/{Media[0].File}")
-            : new Uri("https://images.gamebanana.com/static/img/DefaultEmbeddables/Sound.jpg");
+        public Uri Image => GameBananaImage.FirstImage(Media);
         [JsonPropertyName("_aPreviewMedia")]
         public List<GameBananaImage> Media { get; set; }
         [JsonPropertyName("_sDescription")]
@@ -99,16 +96,16 @@ namespace DivaModManager
         [JsonPropertyName("_aSuperCategory")]
         public GameBananaCategory RootCategory { get; set; }
         [JsonIgnore]
-        public string CategoryName => RootCategory == null ? StringConverters.FormatSingular(null, Category.Name)
-            : StringConverters.FormatSingular(RootCategory.Name, Category.Name);
+        public string CategoryName => StringConverters.FormatSingular(RootCategory?.Name, Category?.Name);
+        [JsonIgnore]
+        public string DisplayCategory => ModDisplay.Category(RootCategory?.Name, Category?.Name);
         [JsonPropertyName("_aFiles")]
         public List<GameBananaItemFile> Files { get; set; }
         [JsonPropertyName("_tsDateUpdated")]
         public long? DateUpdatedLong { get; set; }
-        private static readonly DateTime Epoch = new DateTime(1970, 1, 1);
 
         [JsonIgnore]
-        public DateTime? DateUpdated => DateUpdatedLong != null ? Epoch.AddSeconds((long)DateUpdatedLong) : null;
+        public DateTime? DateUpdated => ModDisplay.UnixDate(DateUpdatedLong);
         [JsonPropertyName("_aAlternateFileSources")]
         public List<GameBananaAlternateFileSource> AlternateFileSources { get; set; }
         [JsonPropertyName("_bHasUpdates")]
@@ -124,8 +121,10 @@ namespace DivaModManager
     public class GameBananaCategory
     {
         [JsonPropertyName("_idRow")]
+        [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
         public int? ID { get; set; }
         [JsonPropertyName("_idParentCategoryRow")]
+        [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
         public int? RootID { get; set; }
         [JsonPropertyName("_sModelName")]
         public string Model { get; set; }
@@ -134,7 +133,9 @@ namespace DivaModManager
         [JsonPropertyName("_sIconUrl")]
         public Uri Icon { get; set; }
         [JsonIgnore]
-        public bool HasIcon => Icon.OriginalString.Length > 0;
+        public bool HasIcon => SongPacks.PackSource.IsWebUrl(Icon);
+        [JsonIgnore]
+        public string DisplayName => ModDisplay.Category(Name);
     }
     public class GameBananaMember
     {
@@ -145,11 +146,10 @@ namespace DivaModManager
         [JsonPropertyName("_sUpicUrl")]
         public Uri Upic { get; set; }
         [JsonIgnore]
-        public bool HasUpic => Upic.OriginalString.Length > 0;
+        public bool HasUpic => SongPacks.PackSource.IsWebUrl(Upic);
     }
     public class GameBananaItemUpdate
     {
-        private static readonly DateTime Epoch = new DateTime(1970, 1, 1);
         [JsonPropertyName("_sTitle")]
         public string Title { get; set; }
         [JsonPropertyName("_sVersion")]
@@ -165,12 +165,15 @@ namespace DivaModManager
         public long DateAddedLong { get; set; }
 
         [JsonIgnore]
-        public DateTime DateAdded => Epoch.AddSeconds(DateAddedLong);
+        public DateTime DateAdded => ModDisplay.UnixDate(DateAddedLong) ?? default;
     }
     public class GameBananaItemUpdateChange
     {
         [JsonPropertyName("cat")]
         public string Category { get; set; }
+
+        [JsonIgnore]
+        public string DisplayCategory => ModDisplay.ChangeCategory(Category);
 
         [JsonPropertyName("text")]
         public string Text { get; set; }
@@ -180,7 +183,7 @@ namespace DivaModManager
         [JsonPropertyName("_sName")]
         public string Title { get; set; }
         [JsonIgnore]
-        public bool IsSpoiler => Title.ToUpperInvariant().StartsWith("(SPOILER)");
+        public bool IsSpoiler => Title?.StartsWith("(SPOILER)", StringComparison.OrdinalIgnoreCase) == true;
         [JsonPropertyName("_sProfileUrl")]
         public Uri Link { get; set; }
         [JsonPropertyName("_aAlternateFileSources")]
@@ -192,18 +195,19 @@ namespace DivaModManager
             Category?.ID == SongPacks.SongPackRelease.CategoryId) &&
             SongPacks.SongPackRelease.TryGetId(Link?.ToString(), out _);
         [JsonIgnore]
-        public Uri Image => Media.Where(x => x.Type == "image").ToList().Count > 0 ? new Uri($"{Media[0].Base}/{Media[0].File}") 
-            : new Uri("https://images.gamebanana.com/static/img/DefaultEmbeddables/Sound.jpg");
+        public Uri Image => GameBananaImage.FirstImage(Media);
         [JsonPropertyName("_aPreviewMedia")]
         public List<GameBananaImage> Media { get; set; }
         [JsonPropertyName("_sDescription")]
         public string Description { get; set; }
         [JsonIgnore]
-        public bool HasDescription => Description.Length > 40;
+        public bool HasDescription => Description?.Length > 40;
+        [JsonIgnore]
+        public List<GameBananaImage> DisplayImages => Media?.Where(item => item?.ImageUri != null).ToList() ?? new();
         [JsonPropertyName("_sText")]
         public string Text { get; set; }
         [JsonIgnore]
-        public string ConvertedText => ConvertHtmlToText(Text);
+        public string ConvertedText => ModDisplay.PlainText(String.IsNullOrWhiteSpace(Text) ? Description : Text);
         [JsonPropertyName("_nViewCount")]
         public int Views { get; set; }
         [JsonPropertyName("_nLikeCount")]
@@ -225,55 +229,30 @@ namespace DivaModManager
         [JsonPropertyName("_aRootCategory")]
         public GameBananaCategory RootCategory { get; set; }
         [JsonIgnore]
-        public string CategoryName => StringConverters.FormatSingular(RootCategory.Name, Category.Name);
+        public string CategoryName => StringConverters.FormatSingular(RootCategory?.Name, Category?.Name);
         [JsonIgnore]
-        public bool HasLongCategoryName => CategoryName.Length > 30;
+        public string DisplayCategory => ModDisplay.Category(RootCategory?.Name, Category?.Name);
+        [JsonIgnore]
+        public bool HasLongCategoryName => DisplayCategory.Length > 15;
         [JsonIgnore]
         public bool Compatible => AllFiles?.Count > 0;
 
         [JsonPropertyName("_tsDateUpdated")]
         public long DateUpdatedLong { get; set; }
-        private static readonly DateTime Epoch = new DateTime(1970, 1, 1);
 
         [JsonIgnore]
-        public DateTime DateUpdated => Epoch.AddSeconds(DateUpdatedLong);
+        public DateTime DateUpdated => ModDisplay.UnixDate(DateUpdatedLong) ?? default;
         [JsonPropertyName("_tsDateAdded")]
         public long DateAddedLong { get; set; }
 
         [JsonIgnore]
-        public DateTime DateAdded => Epoch.AddSeconds(DateAddedLong);
+        public DateTime DateAdded => ModDisplay.UnixDate(DateAddedLong) ?? default;
         [JsonIgnore]
-        public string DateAddedFormatted => $"Added {StringConverters.FormatTimeAgo(DateTime.UtcNow - DateAdded)}";
+        public string DateAddedFormatted => ModDisplay.RelativeDate(DateAdded, "发布");
         [JsonIgnore]
-        public bool HasUpdates => DateAdded.CompareTo(DateUpdated) != 0;
+        public bool HasUpdates => DateUpdatedLong > 0 && DateUpdated > DateAdded;
         [JsonIgnore]
-        public string DateUpdatedAgo => $"Updated {StringConverters.FormatTimeAgo(DateTime.UtcNow - DateUpdated)}";
-        private string ConvertHtmlToText(string html)
-        {
-            // Newlines
-            html = html.Replace("<br>", "\n");
-            html = html.Replace(@"</li>", "\n");
-            html = html.Replace(@"</h3>", "\n");
-            html = html.Replace(@"</h2>", "\n");
-            html = html.Replace(@"</h1>", "\n");
-            html = html.Replace("<ul>", "\n");
-            // Bullet point
-            html = html.Replace("<li>", "• ");
-            // Unique spaces
-            html = html.Replace("&nbsp;", " ");
-            html = html.Replace(@"\u00a0", " ");
-            // Unique characters
-            html = html.Replace("&amp;", "&");
-            html = html.Replace("&gt;", ">");
-            // Remove tabs
-            html = html.Replace("\t", string.Empty);
-            // Remove all unaccounted html tags
-            html = Regex.Replace(html, "<.*?>", string.Empty);
-            // Convert newlines of 3 or more to 2 newlines
-            html = Regex.Replace(html, "[\\r\\n]{3,}", "\n\n", RegexOptions.Multiline);
-            // Trim extra whitespace at start and end
-            return html.Trim();
-        }
+        public string DateUpdatedAgo => ModDisplay.RelativeDate(DateUpdated, "更新");
         [JsonPropertyName("_bIsNsfw")]
         public bool IsNsfw { get; set; }
     }
@@ -290,9 +269,39 @@ namespace DivaModManager
         public Uri Url { get; set; }
         [JsonPropertyName("description")]
         public string Description { get; set; } = "Mirror";
+        [JsonIgnore]
+        public string DisplayDescription => String.IsNullOrWhiteSpace(Description) ||
+            Description.Trim().Equals("Mirror", StringComparison.OrdinalIgnoreCase) ? "备用下载" : Description;
     }
     public class GameBananaImage
     {
+        private static readonly Uri Fallback = new("https://images.gamebanana.com/static/img/DefaultEmbeddables/Sound.jpg");
+
+        internal static Uri FirstImage(List<GameBananaImage> media)
+        {
+            if (media != null)
+                foreach (var item in media)
+                    if (item?.ImageUri is Uri image)
+                        return image;
+            return Fallback;
+        }
+
+        [JsonIgnore]
+        public Uri ImageUri
+        {
+            get
+            {
+                if (File == null || !String.Equals(Type, "image", StringComparison.OrdinalIgnoreCase))
+                    return null;
+                if (File.IsAbsoluteUri)
+                    return SongPacks.PackSource.IsWebUrl(File) ? File : null;
+                if (!SongPacks.PackSource.IsWebUrl(Base) || String.IsNullOrWhiteSpace(File.OriginalString))
+                    return null;
+                return Uri.TryCreate(Base.AbsoluteUri.TrimEnd('/') + "/" + File.OriginalString.TrimStart('/'),
+                    UriKind.Absolute, out var uri) ? uri : null;
+            }
+        }
+
         [JsonPropertyName("_sType")]
         public string Type { get; set; }
         [JsonPropertyName("_sUrl")]

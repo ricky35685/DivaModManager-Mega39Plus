@@ -1,54 +1,45 @@
 ﻿using System;
+using System.Linq;
 using System.Windows;
-using System.Windows.Media.Imaging;
+using DivaModManager.SongPacks;
+using DivaModManager.UI;
 
 namespace DivaModManager
 {
-    /// <summary>
-    /// Interaction logic for Download.xaml
-    /// </summary>
     public partial class DownloadWindow : Window
     {
-        public bool YesNo = false;
+        public bool YesNo;
+
         public DownloadWindow(GameBananaAPIV4 record)
-        {
-            InitializeComponent();
-            DownloadText.Text = $"{record.Title}\nSubmitted by {record.Owner.Name}";
-            var bitmap = new BitmapImage();
-            bitmap.BeginInit();
-            bitmap.UriSource = record.Image;
-            bitmap.EndInit();
-            Preview.Source = bitmap;
-        }
+            : this(record?.Title, record?.Owner?.Name, "GameBanana", PreviewFor(record?.Media)) { }
+
         public DownloadWindow(GameBananaRecord record)
-        {
-            InitializeComponent();
-            DownloadText.Text = $"{record.Title}\nSubmitted by {record.Owner.Name}";
-            var bitmap = new BitmapImage();
-            bitmap.BeginInit();
-            bitmap.UriSource = record.Image;
-            bitmap.EndInit();
-            Preview.Source = bitmap;
-        }
+            : this(record?.Title, record?.Owner?.Name, "GameBanana", PreviewFor(record?.Media)) { }
+
         public DownloadWindow(DivaModArchivePost post)
+            : this(post?.Name,
+                string.Join("、", post?.Authors?.Select(person => person?.Name)
+                    .Where(name => !string.IsNullOrWhiteSpace(name)).Distinct() ?? []),
+                "Diva 云盘", post?.Images?.FirstOrDefault(PackSource.IsWebUrl)) { }
+
+        private DownloadWindow(string title, string author, string source, Uri preview)
         {
             InitializeComponent();
-            DownloadText.Text = $"{post.Name}\nSubmitted by {post.Authors[0].Name}";
-            var bitmap = new BitmapImage();
-            bitmap.BeginInit();
-            bitmap.UriSource = post.Images[0];
-            bitmap.EndInit();
-            Preview.Source = bitmap;
+            TransferDialog.Prepare(this);
+            DownloadText.Text = string.IsNullOrWhiteSpace(title) ? "未命名模组" : title;
+            Author.Text = $"{source}  ·  发布者 {(string.IsNullOrWhiteSpace(author) ? "未知" : author)}";
+            TransferDialog.ShowPreview(Preview, preview);
         }
+
+        private static Uri PreviewFor(System.Collections.Generic.IEnumerable<GameBananaImage> media) =>
+            media?.Select(item => item?.ImageUri).FirstOrDefault(image => image != null);
+
         private void Yes_Click(object sender, RoutedEventArgs e)
         {
             YesNo = true;
-            
             Close();
         }
-        private void No_Click(object sender, RoutedEventArgs e)
-        {
-            Close();
-        }
+
+        private void No_Click(object sender, RoutedEventArgs e) => Close();
     }
 }

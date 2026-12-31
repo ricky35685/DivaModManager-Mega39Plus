@@ -1,5 +1,5 @@
 using System;
-using System.ComponentModel;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -21,6 +21,29 @@ namespace DivaModManager.UI
         private int? samePv;
         private bool updating;
         private LibraryPack SelectedPack => PackList.SelectedItem as LibraryPack;
+        private readonly HashSet<int> repeatedPv = new();
+
+        private void RefreshLibrarySummary()
+        {
+            // Counts and duplicate IDs are independent of both search boxes.
+            repeatedPv.Clear();
+            var ids = new HashSet<int>();
+            var unique = new HashSet<int>();
+            foreach (var row in songs)
+            {
+                if (!ids.Add(row.PvId))
+                    repeatedPv.Add(row.PvId);
+                if (!row.IsOrphanResourceEntry && !row.Entry.IsMetadataFragment)
+                    unique.Add(row.PvId);
+            }
+            LibrarySummary.Text = $"{library.Packs.Count} 个曲包  ·  {library.Packs.Count(p => p.Active)} 个按配置启用  ·  {unique.Count} 个不同 PV";
+            AllButton.Content = $"全部   {library.Songs.Count}";
+            MissingButton.Content = $"缺图排查   {library.Problems(SongConcern.Artwork)}";
+            HiddenButton.Content = $"未显示排查   {library.Problems(SongConcern.Visibility)}";
+            RiskButton.Content = $"选歌风险   {library.Problems(SongConcern.Selection)}";
+            ConflictButton.Content = $"覆盖冲突   {library.Problems(SongConcern.Conflict)}";
+            DependencyButton.Content = $"依赖   {library.Problems(SongConcern.Dependency)}";
+        }
 
         private void RefreshPacks()
         {
@@ -28,24 +51,16 @@ namespace DivaModManager.UI
             updating = true;
             try
             {
-                var packs = library.Packs.Where(p => p.Has(concern) && p.Matches(PackSearch.Text)).ToArray();
+                var query = PackSearch.Text.Trim();
+                var packs = library.Packs.Where(p => p.Has(concern) && p.Matches(query)).ToArray();
                 var selected = packs.FirstOrDefault(p => PathsEqual(p.Root, selectedModRoot));
                 selectedModRoot = selected?.Root;
                 PackList.ItemsSource = packs;
                 PackList.SelectedItem = selected;
                 if (selected != null)
                     PackList.ScrollIntoView(selected);
-                var unique = library.Songs.Where(s => !s.Entry.IsOrphanResourceEntry && !s.Entry.IsMetadataFragment)
-                    .Select(s => s.Entry.PvId).Distinct().Count();
-                LibrarySummary.Text = $"{library.Packs.Count} 个曲包  ·  {library.Packs.Count(p => p.Active)} 个按配置启用  ·  {unique} 个不同 PV";
                 AllPacksButton.Content = $"全部曲包   {packs.Length}";
                 AllPacksButton.Foreground = selected == null ? (Brush)FindResource("Accent") : (Brush)FindResource("Muted");
-                AllButton.Content = $"全部   {library.Songs.Count}";
-                MissingButton.Content = $"缺图排查   {library.Problems(SongConcern.Artwork)}";
-                HiddenButton.Content = $"未显示排查   {library.Problems(SongConcern.Visibility)}";
-                RiskButton.Content = $"选歌风险   {library.Problems(SongConcern.Selection)}";
-                ConflictButton.Content = $"覆盖冲突   {library.Problems(SongConcern.Conflict)}";
-                DependencyButton.Content = $"依赖   {library.Problems(SongConcern.Dependency)}";
             }
             finally { updating = previous; }
         }
@@ -69,7 +84,7 @@ namespace DivaModManager.UI
             RiskHelp.Visibility = track.Has(SongConcern.Selection) || concern == SongConcern.Selection
                 ? Visibility.Visible : Visibility.Collapsed;
             LoadDetail.Text = track.LoadDetail;
-            SamePvButton.Visibility = library?.Songs.Count(t => t.Entry.PvId == row.PvId) > 1
+            SamePvButton.Visibility = repeatedPv.Contains(row.PvId)
                 ? Visibility.Visible : Visibility.Collapsed;
             AudioSource.Text = track.AudioSource;
             AudioSource.Visibility = track.AudioSource.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -97,36 +112,31 @@ namespace DivaModManager.UI
 
         private void ApplySort()
         {
-            using (songsView.DeferRefresh())
+            // Comparing typed scan results avoids WPF property path lookups
+            // and boxing every PV, priority and level on every search.
+            var mode = (SortBox.SelectedItem as ComboBoxItem)?.Tag as string;
+            var culture = songsView.Culture;
+            Comparison<SongRow> compare = mode switch
             {
-                var descriptions = songsView.SortDescriptions;
-                descriptions.Clear();
-                var mode = (SortBox.SelectedItem as ComboBoxItem)?.Tag as string;
-                switch (mode)
-                {
-                    case "Title":
-                        descriptions.Add(new SortDescription(nameof(SongRow.SongName), ListSortDirection.Ascending));
-                        break;
-                    case "Order":
-                        descriptions.Add(new SortDescription(nameof(SongRow.LoadPriority), ListSortDirection.Ascending));
-                        break;
-                    case "High":
-                    case "Low":
-                        descriptions.Add(new SortDescription(nameof(SongRow.UnknownLevel), ListSortDirection.Ascending));
-                        descriptions.Add(new SortDescription(nameof(SongRow.MaxLevel),
-                            mode == "High" ? ListSortDirection.Descending : ListSortDirection.Ascending));
-                        break;
-                    case "Risk":
-                        descriptions.Add(new SortDescription(nameof(SongRow.AudioFailure), ListSortDirection.Descending));
-                        descriptions.Add(new SortDescription(nameof(SongRow.SelectionRisk), ListSortDirection.Descending));
-                        break;
-                    default:
-                        return; // The original library is already in PV, then load order.
-                }
-                descriptions.Add(new SortDescription(nameof(SongRow.PvId), ListSortDirection.Ascending));
-                if (mode != "Order")
-                    descriptions.Add(new SortDescription(nameof(SongRow.LoadPriority), ListSortDirection.Ascending));
+                "Title" => (a, b) => String.Compare(a.SongName, b.SongName, false, culture),
+                "Order" => (a, b) => a.LoadPriority.CompareTo(b.LoadPriority),
+                "High" => (a, b) => Nullable.Compare(b.MaxLevel, a.MaxLevel),
+                "Low" => (a, b) => (a.UnknownLevel, a.MaxLevel).CompareTo((b.UnknownLevel, b.MaxLevel)),
+                "Risk" => (a, b) => (b.AudioFailure, b.SelectionRisk).CompareTo((a.AudioFailure, a.SelectionRisk)),
+                _ => null
+            };
+            if (compare == null)
+            {
+                // The source already uses PV and loading order.
+                if (songsView.CustomSort != null)
+                    songsView.CustomSort = null;
+                return;
             }
+            songsView.CustomSort = Comparer<SongRow>.Create((a, b) =>
+            {
+                var primary = compare(a, b);
+                return primary != 0 ? primary : (a.PvId, a.LoadPriority).CompareTo((b.PvId, b.LoadPriority));
+            });
         }
 
         private void Sort_Changed(object sender, SelectionChangedEventArgs e)
@@ -134,7 +144,11 @@ namespace DivaModManager.UI
             if (!initialized || updating || library == null)
                 return;
             ApplySort();
-            if (SongGrid.Items.Count > 0)
+            // Scroll by offset. Bringing the first row into view would force
+            // WPF to realize its full template synchronously after each sort.
+            if (SongGrid.Template?.FindName("PART_ScrollViewer", SongGrid) is ScrollViewer viewer)
+                viewer.ScrollToTop();
+            else if (SongGrid.Items.Count > 0)
                 SongGrid.ScrollIntoView(SongGrid.Items[0]);
         }
 
@@ -291,7 +305,7 @@ namespace DivaModManager.UI
                     ? (library.VerifiedPack != null ? "  静音复查  ·  " : "  常规复查  ·  ") + PackRepairWindow.Describe(updated)
                     : done ? "  复查未读到此曲包，请检查目录。" : "  复查未完成。" + StatusText.Text);
                 if (!String.IsNullOrWhiteSpace(window.TrackingWarning))
-                    MessageBox.Show(this, window.TrackingWarning, "曲包版本记录", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    ManagerPrompt.Show(this, window.TrackingWarning, "曲包版本记录", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
             catch (Exception ex) { StatusText.Text = UserErrorMessage.From(ex); }
             finally { if (IsLoaded) SetBusyState(false); }
@@ -313,7 +327,7 @@ namespace DivaModManager.UI
                 using var playlist = await Task.Run(() => PackPlaylist.OpenUnmounted(pack, token), token);
                 if (!IsLoaded || token.IsCancellationRequested)
                     return;
-                await new PackPlaylistWindow(this, playlist, "未加载的子目录  ·  只读试听，不会修改 include 或启用曲包").ShowPreviewAsync();
+                await new PackPlaylistWindow(this, playlist, "未加载的子目录  ·  只读试听，不会修改挂载列表或启用曲包").ShowPreviewAsync();
                 StatusText.Text = "试听已结束，加载配置保持不变。";
             }
             catch (OperationCanceledException) { }
@@ -345,7 +359,7 @@ namespace DivaModManager.UI
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, UserErrorMessage.From(ex), "无法保存检查报告", MessageBoxButton.OK, MessageBoxImage.Warning);
+                ManagerPrompt.Show(this, UserErrorMessage.From(ex), "无法保存检查报告", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
 
@@ -382,16 +396,22 @@ namespace DivaModManager.UI
 
         private async void StepTrack(int delta)
         {
-            var list = songsView.Cast<SongRow>().Where(s => s.Playable).ToArray();
-            if (list.Length < 2 || isBusy)
+            var count = SongGrid.Items.Count;
+            var selected = SongGrid.SelectedIndex;
+            if (count < 2 || selected < 0 || isBusy)
                 return;
-            var index = Array.IndexOf(list, SongGrid.SelectedItem as SongRow);
-            var next = list[(index + delta + list.Length) % list.Length];
-            var playing = AudioBar.Playing;
-            SongGrid.SelectedItem = next;
-            SongGrid.ScrollIntoView(next);
-            if (playing)
-                await AudioBar.ToggleAsync();
+            for (var offset = 1; offset < count; offset++)
+            {
+                var index = (selected + delta * offset + count) % count;
+                if (SongGrid.Items[index] is not SongRow { Playable: true } next)
+                    continue;
+                var playing = AudioBar.Playing;
+                SongGrid.SelectedIndex = index;
+                SongGrid.ScrollIntoView(next);
+                if (playing)
+                    await AudioBar.ToggleAsync();
+                return;
+            }
         }
 
         private async void ArtTab_Checked(object sender, RoutedEventArgs e)
@@ -400,21 +420,27 @@ namespace DivaModManager.UI
                 await LoadArtworkPreviewAsync(SongGrid.SelectedItem as SongRow);
         }
 
+        private void ArtTab_Unchecked(object sender, RoutedEventArgs e)
+        {
+            if (initialized)
+                ClearArtworkPreview("请选择歌曲");
+        }
+
         private sealed partial class SongRow
         {
             internal LibrarySong Track { get; }
             public bool Playable => Track.Audio.Count > 0;
-            public bool AudioFailure => Track.AudioFailure;
-            public bool SelectionRisk => Track.Has(SongConcern.Selection);
+            public bool AudioFailure { get; }
+            public bool SelectionRisk { get; }
             public int LoadPriority => Track.Pack.Active ? Track.Pack.Priority : Int32.MaxValue;
-            public decimal? MaxLevel => Entry.Difficulties.Max(d => d.NumericLevel);
+            public decimal? MaxLevel { get; }
             public bool UnknownLevel => !MaxLevel.HasValue;
             public string Secondary => $"PV {PvIdDisplay}  ·  {ModName}" +
                 (String.IsNullOrWhiteSpace(Entry.AuthorSummary) ? "" : "  ·  " + Entry.AuthorSummary);
             public string LevelSummary => MaxLevel is decimal level
                 ? $"★ {level:0.#}" : Entry.Difficulties.Count > 0 ? $"{Entry.Difficulties.Count} 张谱面" : FormatDisplayName;
             public string Diagnosis => !Track.Pack.Active ? "未加载" : AudioFailure ? "解码失败" : Track.Shadowed ? "可能被覆盖" :
-                Track.Has(SongConcern.Selection) ? "选歌风险" : Track.Has(SongConcern.Conflict) ? "覆盖冲突" :
+                SelectionRisk ? "选歌风险" : Track.Has(SongConcern.Conflict) ? "覆盖冲突" :
                 Track.Has(SongConcern.Visibility) ? "检查显示" : Track.Has(SongConcern.Dependency) ? "核对依赖" :
                 Track.Has(SongConcern.Artwork) ? ArtIssue : Entry.IsOrphanResourceEntry ? "未登记" :
                 Entry.HasManualRunStatusOverride ? RunStatusDisplay : Entry.AutomaticRunStatus == SongRunStatus.Ready ? "未见异常" : "需复核";
@@ -429,7 +455,7 @@ namespace DivaModManager.UI
                 (false, false, true) => "缺图标和封面",
                 _ => "缺图"
             };
-            public string DiagnosisColor => !Track.Pack.Active ? "#A4AFB6" : Track.Has(SongConcern.Selection) ? "#FF9D93" :
+            public string DiagnosisColor => !Track.Pack.Active ? "#A4AFB6" : SelectionRisk ? "#FF9D93" :
                 Track.Has(SongConcern.Conflict) || Track.Has(SongConcern.Visibility) ? "#EEC284" :
                 Track.Has(SongConcern.Artwork) || Track.Has(SongConcern.Dependency) ? "#ACC5DA" : "#71D6C3";
             public string RowHint => $"{Entry.SongName}\n{Secondary}\n{Track.Badges}\n{Entry.DifficultiesDisplay}\n{RunStatusTooltip}";

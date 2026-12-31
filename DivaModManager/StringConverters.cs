@@ -1,136 +1,89 @@
 ﻿using System;
+using System.Globalization;
 using System.IO;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace DivaModManager
 {
     public static class StringConverters
     {
-        public static string FormatFileName(string filename)
-        {
-            return Path.GetFileName(filename);
-        }
-        // Load all suffixes in an array  
-        static readonly string[] suffixes =
-        { " Bytes", " KB", " MB", " GB", " TB", " PB" };
+        private static readonly string[] SizeUnits = { "字节", "KB", "MB", "GB", "TB", "PB", "EB" };
+
+        public static string FormatFileName(string filename) => Path.GetFileName(filename);
+
+        // Download labels are also cached. Keep decimal units and stable decimal points across locales.
         public static string FormatSize(long bytes)
         {
-            int counter = 0;
-            decimal number = (decimal)bytes;
-            while (Math.Round(number / 1000) >= 1)
+            if (bytes < 0)
+                return "大小未知";
+            if (bytes < 1000)
+                return $"{bytes} 字节";
+
+            int unit = 0;
+            decimal amount = bytes;
+            while (amount >= 1000 && unit < SizeUnits.Length - 1)
             {
-                number = number / 1000;
-                counter++;
+                amount /= 1000;
+                unit++;
             }
-            return bytes != 0 ? string.Format("{0:n1}{1}", number, suffixes[counter])
-                : string.Format("{0:n0}{1}", number, suffixes[counter]);
+            amount = Decimal.Round(amount, 1, MidpointRounding.AwayFromZero);
+            if (amount == 1000 && unit < SizeUnits.Length - 1)
+            {
+                amount = 1;
+                unit++;
+            }
+            return amount.ToString("F1", CultureInfo.InvariantCulture) + " " + SizeUnits[unit];
         }
-        public static string FormatNumber(int number)
+
+        public static string FormatNumber(int number) => FormatNumber((long)number);
+
+        public static string FormatNumber(long number)
         {
-            if (number > 1000000)
-                return Math.Round((double)number / 1000000, 1).ToString() + "M";
-            else if (number > 1000)
-                return Math.Round((double)number / 1000, 1).ToString() + "K";
-            else
-                return number.ToString();
+            if (number < 0)
+                return "未知";
+            if (number < 10_000)
+                return number.ToString(CultureInfo.InvariantCulture);
+
+            var (scale, suffix) = number switch
+            {
+                >= 1_000_000_000_000 => (1_000_000_000_000m, "万亿"),
+                >= 100_000_000 => (100_000_000m, "亿"),
+                _ => (10_000m, "万")
+            };
+            var compact = Decimal.Truncate(number / scale * 10) / 10;
+            return compact.ToString("0.#", CultureInfo.InvariantCulture) + suffix;
         }
-        public static string FormatTimeSpan(TimeSpan timeSpan)
+
+        public static string FormatTimeSpan(TimeSpan duration) => duration.TotalDays switch
         {
-            if (timeSpan.TotalMinutes < 60)
-            {
-                return Math.Floor(timeSpan.TotalMinutes).ToString() + "min";
-            }
-            else if (timeSpan.TotalHours < 24)
-            {
-                return Math.Floor(timeSpan.TotalHours).ToString() + "hr";
-            }
-            else if (timeSpan.TotalDays < 7)
-            {
-                return Math.Floor(timeSpan.TotalDays).ToString() + "d";
-            }
-            else if (timeSpan.TotalDays < 30.4)
-            {
-                return Math.Floor(timeSpan.TotalDays / 7).ToString() + "wk";
-            }
-            else if (timeSpan.TotalDays < 365.25)
-            {
-                return Math.Floor(timeSpan.TotalDays / 30.4).ToString() + "mo";
-            }
-            else
-            {
-                return Math.Floor(timeSpan.TotalDays % 365.25).ToString() + "yr";
-            }
-        }
-        public static string FormatTimeAgo(TimeSpan timeSpan)
-        {
-            if (timeSpan.TotalMinutes < 60)
-            {
-                var minutes = Math.Floor(timeSpan.TotalMinutes);
-                return minutes > 1 ? $"{minutes} minutes ago" : $"{minutes} minute ago";
-            }
-            else if (timeSpan.TotalHours < 24)
-            {
-                var hours = Math.Floor(timeSpan.TotalHours);
-                return hours > 1 ? $"{hours} hours ago" : $"{hours} hour ago";
-            }
-            else if (timeSpan.TotalDays < 7)
-            {
-                var days = Math.Floor(timeSpan.TotalDays);
-                return days > 1 ? $"{days} days ago" : $"{days} day ago";
-            }
-            else if (timeSpan.TotalDays < 30.4)
-            {
-                var weeks = Math.Floor(timeSpan.TotalDays / 7);
-                return weeks > 1 ? $"{weeks} weeks ago" : $"{weeks} week ago";
-            }
-            else if (timeSpan.TotalDays < 365.25)
-            {
-                var months = Math.Floor(timeSpan.TotalDays / 30.4);
-                return months > 1 ? $"{months} months ago" : $"{months} month ago";
-            }
-            else
-            {
-                var years = Math.Floor(timeSpan.TotalDays / 365.25);
-                return years > 1 ? $"{years} years ago" : $"{years} year ago";
-            }
-        }
+            >= 365 => $"{duration.Days / 365} 年",
+            >= 30 => $"{duration.Days / 30} 个月",
+            >= 7 => $"{duration.Days / 7} 周",
+            >= 1 => $"{duration.Days} 天",
+            _ when duration.Hours > 0 => $"{duration.Hours} 小时",
+            _ when duration.Minutes > 0 => $"{duration.Minutes} 分钟",
+            _ => "不足 1 分钟"
+        };
+
+        public static string FormatTimeAgo(TimeSpan elapsed) =>
+            elapsed < TimeSpan.FromMinutes(1) ? "刚刚" : FormatTimeSpan(elapsed) + "前";
+
+        // Historical mod.json values have English singularization rules. Display names use ModDisplay.
         public static string FormatSingular(string rootCat, string cat)
         {
-            if (rootCat == null)
-            {
-                if (cat.EndsWith("es"))
-                    return cat.Substring(0, cat.Length - 2);
-                return cat.TrimEnd('s');
-            }
+            if (String.IsNullOrWhiteSpace(cat))
+                cat = rootCat;
+            if (String.IsNullOrWhiteSpace(cat))
+                return String.Empty;
+            if (String.IsNullOrWhiteSpace(rootCat))
+                return cat.EndsWith("es", StringComparison.Ordinal) ? cat[..^2] : cat.TrimEnd('s');
+
             rootCat = rootCat.Replace("User Interface", "UI");
-
             if (cat == "Skin Packs")
-                return cat.Substring(0, cat.Length - 1);
+                return cat[..^1];
 
-            if (rootCat.EndsWith("es"))
-            {
-                if (cat == rootCat)
-                    return rootCat.Substring(0, rootCat.Length - 2);
-                else
-                    return $"{cat} {rootCat.Substring(0, rootCat.Length - 2)}";
-            }
-            else if (rootCat[rootCat.Length - 1] == 's')
-            {
-                if (cat == rootCat)
-                    return rootCat.Substring(0, rootCat.Length - 1);
-                else
-                    return $"{cat} {rootCat.Substring(0, rootCat.Length - 1)}";
-            }
-            else
-            {
-                if (cat == rootCat)
-                    return rootCat;
-                else
-                    return $"{cat} {rootCat}";
-            }
+            var root = rootCat.EndsWith("es", StringComparison.Ordinal)
+                ? rootCat[..^2] : rootCat.EndsWith('s') ? rootCat[..^1] : rootCat;
+            return cat == rootCat ? root : $"{cat} {root}";
         }
     }
 }

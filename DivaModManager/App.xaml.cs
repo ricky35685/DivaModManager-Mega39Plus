@@ -1,95 +1,133 @@
-﻿using System.Diagnostics;
-using System.Windows;
-using System.Windows.Threading;
-using System.Threading;
 using System;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 namespace DivaModManager
 {
-    /// <summary>
-    /// Interaction logic for App.xaml
-    /// </summary>
     public partial class App : Application
     {
-        protected static bool AlreadyRunning()
-        {
-            bool running = false;
-            try
-            {
-                // Getting collection of process  
-                Process currentProcess = Process.GetCurrentProcess();
+        private ManagerActivation activation;
 
-                // Check with other process already running   
-                foreach (var p in Process.GetProcesses())
-                {
-                    if (p.Id != currentProcess.Id) // Check running process   
-                    {
-                        if (p.ProcessName.Equals(currentProcess.ProcessName) && p.MainModule.FileName.Equals(currentProcess.MainModule.FileName))
-                        {
-                            running = true;
-                            break;
-                        }
-                    }
-                }
-            }
-            catch { }
-            return running;
-        }
-        protected override void OnStartup(StartupEventArgs e)
+        public App()
         {
-            // Exercise the actual .NET bundle before touching the user's registry or game.
+            // Localize WPF controls while leaving data formats and file parsing alone.
+            CultureInfo.CurrentUICulture = CultureInfo.DefaultThreadCurrentUICulture =
+                CultureInfo.GetCultureInfo("zh-CN");
+            EventManager.RegisterClassHandler(typeof(TextBoxBase), FrameworkElement.LoadedEvent,
+                new RoutedEventHandler(SetTextCommands));
+        }
+
+        private static void SetTextCommands(object sender, RoutedEventArgs args)
+        {
+            if (sender is not TextBoxBase field || field.ContextMenu != null ||
+                field.ReadLocalValue(FrameworkElement.ContextMenuProperty) != DependencyProperty.UnsetValue ||
+                !ContextMenuService.GetIsEnabled(field))
+                return;
+            var menu = new ContextMenu { FontFamily = new System.Windows.Media.FontFamily("Microsoft YaHei UI") };
+            void Add(string label, RoutedCommand command) =>
+                menu.Items.Add(new MenuItem { Header = label, Command = command, CommandTarget = field });
+            if (!field.IsReadOnly)
+            {
+                Add("撤销", ApplicationCommands.Undo);
+                Add("重做", ApplicationCommands.Redo);
+                menu.Items.Add(new Separator());
+                Add("剪切", ApplicationCommands.Cut);
+            }
+            Add("复制", ApplicationCommands.Copy);
+            if (!field.IsReadOnly)
+                Add("粘贴", ApplicationCommands.Paste);
+            menu.Items.Add(new Separator());
+            Add("全选", ApplicationCommands.SelectAll);
+            field.ContextMenu = menu;
+        }
+
+        protected override async void OnStartup(StartupEventArgs e)
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
             if (e.Args.Length == 1 && e.Args[0] == "--verify-install")
             {
-                try
-                {
-                    var preview = System.Windows.Media.Imaging.BitmapFrame.Create(
-                        new Uri("pack://application:,,,/Assets/preview.png"),
-                        System.Windows.Media.Imaging.BitmapCreateOptions.None,
-                        System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
-                    using var archive = new MikuMikuLibrary.Archives.FarcArchive();
-                    ZipExtractor.VerifyNativeLibrary();
-                    Shutdown(preview.PixelWidth > 0 ? 0 : 1);
-                }
-                catch (Exception error)
-                {
-                    Console.Error.WriteLine(error);
-                    Shutdown(1);
-                }
+                VerifyInstallation();
                 return;
             }
 
-            ShutdownMode = ShutdownMode.OnMainWindowClose;
-
-            DispatcherUnhandledException += App_DispatcherUnhandledException;
-            RegistryConfig.InstallGBHandler();
-            MainWindow mw = new MainWindow();
-            bool running = AlreadyRunning();
-            if (!running)
-                mw.Show();
-            if (e.Args.Length > 1 && e.Args[0] == "-download")
-                new ModDownloader().Download(e.Args[1], running);
-            else if (running)
-                MessageBox.Show("Diva Mod Manager is already running", "Warning", MessageBoxButton.OK, MessageBoxImage.Exclamation);
-        }
-        private static void App_DispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
-        {
-            MessageBox.Show($"Unhandled exception occured:\n{e.Exception.Message}\n\nInner Exception:\n{e.Exception.InnerException}" +
-                $"\n\nStack Trace:\n{e.Exception.StackTrace}", "Error", MessageBoxButton.OK,
-                             MessageBoxImage.Error);
-
-            e.Handled = true;
-            App.Current.Dispatcher.Invoke((Action)delegate
+            var link = e.Args.Length > 1 && e.Args[0] == "-download" ? e.Args[1] : "";
+            try
             {
-                ((MainWindow)Current.MainWindow).ModGrid.IsEnabled = true;
-                ((MainWindow)Current.MainWindow).ConfigButton.IsEnabled = true;
-                ((MainWindow)Current.MainWindow).LaunchButton.IsEnabled = true;
-                ((MainWindow)Current.MainWindow).OpenModsButton.IsEnabled = true;
-                ((MainWindow)Current.MainWindow).UpdateButton.IsEnabled = true;
-                ((MainWindow)Current.MainWindow).GameBox.IsEnabled = true;
-                ((MainWindow)Current.MainWindow).LoadoutBox.IsEnabled = true;
-                ((MainWindow)Current.MainWindow).EditLoadoutsButton.IsEnabled = true;
-                ((MainWindow)Current.MainWindow).DropBox.Visibility = Visibility.Collapsed;
-            });
+                if (!ManagerActivation.Accepts(link))
+                {
+                    ManagerPrompt.Show("一键安装链接无效，请从 GameBanana 或 Diva 云盘的发布页重新选择文件。",
+                        "一键安装", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    Shutdown(1);
+                    return;
+                }
+                activation = new ManagerActivation(Environment.ProcessPath);
+                if (!activation.IsPrimary)
+                {
+                    await activation.ForwardAsync(link);
+                    Shutdown();
+                    return;
+                }
+
+                DispatcherUnhandledException += OnUiError;
+                var window = new MainWindow();
+                MainWindow = window;
+                ShutdownMode = ShutdownMode.OnMainWindowClose;
+                if (!RegistryConfig.InstallGBHandler())
+                    Global.logger.WriteLine(RegistryConfig.LastError, LoggerType.Warning);
+                _ = activation.ListenAsync(request =>
+                    Dispatcher.BeginInvoke(new Action(() => window.ReceiveActivation(request))));
+                window.Show();
+                if (!String.IsNullOrEmpty(link))
+                    window.ReceiveActivation(link);
+            }
+            catch (Exception error)
+            {
+                var reason = activation?.IsPrimary == false
+                    ? "无法与已打开的管理器通信，请切换到原窗口后重试。"
+                    : "管理器启动失败。";
+                ManagerPrompt.Show(reason + UserErrorMessage.From(error), "启动管理器",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+                Shutdown(1);
+            }
+        }
+
+        protected override void OnExit(ExitEventArgs e)
+        {
+            activation?.Dispose();
+            base.OnExit(e);
+        }
+
+        private static void OnUiError(object sender, DispatcherUnhandledExceptionEventArgs e)
+        {
+            e.Handled = true;
+            var message = UserErrorMessage.From(e.Exception);
+            Global.logger?.WriteLine(message, LoggerType.Error);
+            ManagerPrompt.Show(message, "操作未完成", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+
+        private void VerifyInstallation()
+        {
+            // Do not register a protocol or touch local settings during package verification.
+            try
+            {
+                var logo = BitmapFrame.Create(new Uri("pack://application:,,,/Assets/Icons/mmplus.png"),
+                    BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+                using var archive = new MikuMikuLibrary.Archives.FarcArchive();
+                var shell = new MainWindow(verifyOnly: true);
+                shell.ApplyTemplate();
+                ZipExtractor.VerifyNativeLibrary();
+                Shutdown(logo.PixelWidth > 0 ? 0 : 1);
+            }
+            catch (Exception error)
+            {
+                Console.Error.WriteLine(UserErrorMessage.From(error));
+                Shutdown(1);
+            }
         }
     }
 }

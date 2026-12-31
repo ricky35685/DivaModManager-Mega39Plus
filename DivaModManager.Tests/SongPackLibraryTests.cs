@@ -166,7 +166,7 @@ public sealed class SongPackLibraryTests
     {
         using var temp = new PackWorkspace();
         var path = temp.CreatePack("Manual", "1.0", 9901);
-        Directory.Move(path, Path.Combine(temp.Mods, "Manual"));
+        SongEditService.MovePackageDirectory(path, Path.Combine(temp.Mods, "Manual"));
         var store = new SongPackStore(temp.Mods, temp.Root);
         store.Save(new PackCatalog { Releases = new() { [Pack.Id] = Pack } });
         var session = new SongPackSession(temp.Mods, store);
@@ -183,7 +183,7 @@ public sealed class SongPackLibraryTests
         Assert.False(File.Exists(Path.Combine(temp.Mods, "Manual", "mod.json")));
         session.Change(Pack.Id, p => p.Record(new InstalledPack("Manual", "1.0", PackRevision.From(Pack),
             "manual", DateTimeOffset.UtcNow, null)));
-        Directory.Move(Path.Combine(temp.Mods, "Manual"), Path.Combine(temp.Mods, "Renamed"));
+        SongEditService.MovePackageDirectory(Path.Combine(temp.Mods, "Manual"), Path.Combine(temp.Mods, "Renamed"));
         session.RenameFolder("Manual", "Renamed");
         await session.ScanAsync(default);
         Assert.Equal("Renamed", Assert.Single(session.Rows).Receipt.Folder);

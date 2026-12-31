@@ -1,0 +1,156 @@
+<UserControl x:Class="DivaModManager.UI.ModBrowser"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:DivaModManager.UI" xmlns:fa="http://schemas.fontawesome.com/icons/"
+             Foreground="#EFF5F7" FontFamily="Microsoft YaHei UI" FontSize="13"
+             PreviewKeyDown="Browser_KeyDown" Loaded="Browser_Loaded" Unloaded="Browser_Unloaded">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="../Controls/Workspace.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <DataTemplate x:Key="Card">
+                <Border Style="{StaticResource Panel}" Margin="5" Padding="11" Height="331">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="136"/><RowDefinition Height="35"/><RowDefinition Height="21"/>
+                            <RowDefinition Height="45"/><RowDefinition Height="26"/><RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <Border CornerRadius="5" Background="#121B22" MouseLeftButtonUp="ShowListing" Cursor="Hand">
+                            <Grid ClipToBounds="True">
+                                <TextBlock Text="{Binding Placeholder}" HorizontalAlignment="Center" Style="{StaticResource Caption}"/>
+                                <ui:RemotePreview Address="{Binding Thumbnail}" Stretch="UniformToFill"
+                                                  RenderOptions.BitmapScalingMode="HighQuality"/>
+                                <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" CornerRadius="4" Padding="8,3"
+                                        Background="#E315282F" Margin="8" MaxWidth="215">
+                                    <TextBlock Text="{Binding Category}" Foreground="#88E5D8" TextTrimming="CharacterEllipsis"
+                                               FontSize="12" ToolTip="{Binding Category}"/>
+                                </Border>
+                            </Grid>
+                        </Border>
+                        <TextBlock Grid.Row="1" FontWeight="SemiBold" FontSize="15" Margin="1,3,1,0" VerticalAlignment="Center"
+                                   Text="{Binding Name}" ToolTip="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                        <DockPanel Grid.Row="2" Margin="1,0">
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding Updated}" ToolTip="{Binding DateDetail}" Style="{StaticResource Caption}" Margin="8,0,0,0"/>
+                            <TextBlock Text="{Binding Author}" Style="{StaticResource Caption}" Foreground="#CAD8E0"
+                                       ToolTip="{Binding Author}"/>
+                        </DockPanel>
+                        <TextBlock Grid.Row="3" Margin="1,5,0,0" Text="{Binding Summary}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                                   Foreground="#ABBCC6" LineHeight="19" FontSize="12"/>
+                        <TextBlock Grid.Row="4" Text="{Binding Stats}" Style="{StaticResource Caption}" ToolTip="{Binding Stats}" Margin="1,0"/>
+                        <Grid Grid.Row="5" VerticalAlignment="Bottom">
+                            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="1.35*"/></Grid.ColumnDefinitions>
+                            <Button Click="ShowListing" Content="查看详情" Style="{StaticResource Tool}" Margin="0"/>
+                            <Button Grid.Column="1" Click="Action_Click" Content="{Binding ActionText}" IsEnabled="{Binding CanAct}" Style="{StaticResource Highlight}"/>
+                        </Grid>
+                    </Grid>
+                </Border>
+            </DataTemplate>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <Grid Margin="13,0">
+        <Grid x:Name="Overview">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="62"/>
+                <RowDefinition/>
+                <RowDefinition Height="51"/>
+            </Grid.RowDefinitions>
+            <DockPanel Margin="5,0">
+                <ComboBox x:Name="Sort" Width="114" SelectionChanged="Filter_Changed" AutomationProperties.Name="排序方式"/>
+                <ComboBox x:Name="Kind" Width="112" Margin="8,0,0,0" SelectionChanged="Filter_Changed" AutomationProperties.Name="作品类型"/>
+                <ComboBox x:Name="Category" Width="138" Margin="8,0,0,0" SelectionChanged="Category_Changed"
+                          DisplayMemberPath="DisplayName" AutomationProperties.Name="分类" ToolTip="选择分类"/>
+                <ComboBox x:Name="Subcategory" Width="128" Margin="8,0,0,0" SelectionChanged="Filter_Changed"
+                          DisplayMemberPath="DisplayName" AutomationProperties.Name="子分类" ToolTip="选择子分类"/>
+                <CheckBox x:Name="Sensitive" Margin="13,0,4,0" Content="含敏感内容" VerticalAlignment="Center" VerticalContentAlignment="Center"
+                          Foreground="#AFBFCA" Click="Filter_Changed" ToolTip="仅在主动勾选后包含标记为敏感的条目"/>
+                <Button DockPanel.Dock="Right" Style="{StaticResource Tool}" Content="搜索" Click="Search_Click"/>
+                <Grid Margin="12,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Stretch">
+                    <TextBox x:Name="Search" Style="{StaticResource SearchField}" Padding="34,4,34,4" Height="34" KeyDown="Search_KeyDown" TextChanged="Search_Changed"
+                             AutomationProperties.Name="搜索在线模组"/>
+                    <fa:ImageAwesome Icon="Solid_Search" Width="13" HorizontalAlignment="Left" Margin="11,0,0,0"
+                                     Foreground="#98ADBB" IsHitTestVisible="False"/>
+                    <TextBlock x:Name="Hint" Style="{StaticResource Caption}" IsHitTestVisible="False" Margin="34,0,28,0" Text="搜索模组"/>
+                    <Button x:Name="Reset" Style="{StaticResource Quiet}" Content="×" FontSize="17" HorizontalAlignment="Right"
+                            Click="Clear_Click" Visibility="Collapsed" AutomationProperties.Name="清空搜索" ToolTip="清空搜索"/>
+                </Grid>
+            </DockPanel>
+            <ScrollViewer x:Name="Viewport" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl x:Name="Results" ItemTemplate="{StaticResource Card}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><UniformGrid Columns="3" SizeChanged="ResizeCards"/></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                </ItemsControl>
+            </ScrollViewer>
+            <StackPanel x:Name="Feedback" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="560">
+                <TextBlock x:Name="Status" FontSize="15" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
+                <Button x:Name="Retry" Click="Refresh_Click" Style="{StaticResource Highlight}" Margin="0,17,0,0" Content="重新加载" HorizontalAlignment="Center"/>
+            </StackPanel>
+            <ProgressBar x:Name="Loading" Grid.Row="1" IsIndeterminate="True" Height="3" VerticalAlignment="Top"
+                         Visibility="Collapsed" Foreground="#65DCCA" Background="#223038" BorderThickness="0"/>
+            <Grid Grid.Row="2" Margin="5,0">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                    <Button x:Name="Visit" Click="Visit_Click" Style="{StaticResource Quiet}"/>
+                    <TextBlock x:Name="ResultSummary" Style="{StaticResource Caption}" Margin="11,0,0,0"/>
+                </StackPanel>
+                <StackPanel x:Name="Pages" Orientation="Horizontal" HorizontalAlignment="Center">
+                    <Button x:Name="Previous" Content="上一页" Click="Previous_Click" Style="{StaticResource Tool}"/>
+                    <ComboBox x:Name="PagePicker" Width="86" Margin="10,0" SelectionChanged="Page_Changed" AutomationProperties.Name="选择页码"/>
+                    <TextBlock x:Name="PageCount" Style="{StaticResource Caption}" Margin="0,0,5,0"/>
+                    <Button x:Name="Next" Content="下一页" Click="Next_Click" Style="{StaticResource Tool}"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <TextBlock Text="每页" Style="{StaticResource Caption}" Margin="0,0,7,0"/>
+                    <ComboBox x:Name="PageSize" Width="70" SelectionChanged="Filter_Changed" AutomationProperties.Name="每页显示数量"/>
+                    <Button Style="{StaticResource Tool}" Content="刷新" Click="Refresh_Click" ToolTip="重新获取当前页（F5）"/>
+                </StackPanel>
+            </Grid>
+        </Grid>
+
+        <Border x:Name="Detail" Style="{StaticResource Panel}" Visibility="Collapsed" Margin="5,15,5,4" Padding="21,17,21,19">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <DockPanel Margin="0,0,0,15">
+                    <Button x:Name="Back" DockPanel.Dock="Right" Click="Back_Click" Style="{StaticResource Tool}" Content="返回列表" ToolTip="返回列表（Esc）"/>
+                    <StackPanel>
+                        <TextBlock Text="{Binding Name}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" FontSize="20"
+                                   FontWeight="SemiBold" ToolTip="{Binding Name}" MaxHeight="62"/>
+                        <TextBlock Margin="0,6,0,0" Style="{StaticResource Caption}">
+                            <Run Text="{Binding Category,Mode=OneWay}" Foreground="#78E3D1"/><Run Text="    ·    "/>
+                            <Run Text="{Binding Author,Mode=OneWay}"/><Run Text="    ·    "/><Run Text="{Binding DateDetail,Mode=OneWay}"/>
+                        </TextBlock>
+                    </StackPanel>
+                </DockPanel>
+                <Grid Grid.Row="1">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="1.2*"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                    <Grid x:Name="Gallery">
+                        <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                        <Border Background="#11191E" CornerRadius="7" Cursor="Hand" MouseLeftButtonUp="Zoom_Click" ToolTip="单击放大或还原">
+                            <Grid>
+                                <TextBlock Style="{StaticResource Caption}" Text="暂时无法显示图片" HorizontalAlignment="Center"/>
+                                <ui:RemotePreview x:Name="Picture" DecodeWidth="1680" Stretch="Uniform"/>
+                            </Grid>
+                        </Border>
+                        <DockPanel Grid.Row="1" Margin="0,9,0,0">
+                            <Button x:Name="NextImage" DockPanel.Dock="Right" Content="下一张" Style="{StaticResource Tool}" Click="NextImage_Click"/>
+                            <Button x:Name="PrevImage" DockPanel.Dock="Right" Content="上一张" Style="{StaticResource Tool}" Click="PrevImage_Click"/>
+                            <TextBlock x:Name="ImageLabel" Style="{StaticResource Caption}"/>
+                        </DockPanel>
+                    </Grid>
+                    <RichTextBox x:Name="Description" Grid.Column="1" IsReadOnly="True" IsUndoEnabled="False" IsDocumentEnabled="True" BorderThickness="0"
+                                 Padding="0" VerticalScrollBarVisibility="Auto" Foreground="#D1DEE3" Background="Transparent" FontSize="14" AutomationProperties.Name="作者说明"/>
+                </Grid>
+                <DockPanel Grid.Row="2" Margin="0,17,0,0">
+                    <Button x:Name="InstallButton" DockPanel.Dock="Right" Content="{Binding ActionText}" Style="{StaticResource Launch}"
+                            IsEnabled="{Binding CanAct}" Click="Action_Click"/>
+                    <Button x:Name="PageButton" DockPanel.Dock="Right" Content="打开发布页" Style="{StaticResource Tool}" Click="Visit_Click"/>
+                    <TextBlock Text="{Binding Stats}" Style="{StaticResource Caption}"/>
+                </DockPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

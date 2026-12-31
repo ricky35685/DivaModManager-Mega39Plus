@@ -36,7 +36,7 @@ namespace DivaModManager.SongPacks
                 throw new InvalidDataException("请选择 ZIP、7z 或 RAR 曲包。");
             var parent = Directory.GetParent(Path.GetFullPath(modsFolder))?.FullName;
             if (parent == null || !Directory.Exists(modsFolder))
-                throw new DirectoryNotFoundException("请先设置 Mods 目录。");
+                throw new DirectoryNotFoundException("请先设置模组目录。");
             Workspace = Path.Combine(parent, ".dmm-song-preview-" + Guid.NewGuid().ToString("N"));
         }
 

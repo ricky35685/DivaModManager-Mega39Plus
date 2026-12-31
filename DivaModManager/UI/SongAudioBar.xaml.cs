@@ -113,11 +113,11 @@ namespace DivaModManager.UI
                 FileNotFoundException or DirectoryNotFoundException => "音频已移走，请刷新曲目。",
                 UnauthorizedAccessException => "无法读取音频，请检查文件权限。",
                 ArgumentOutOfRangeException { ParamName: "position" } => "选歌起点超过音频时长，请从头试听并核对曲包版本。",
-                InvalidDataException ex when ex.Message.StartsWith("Ogg") => ex.Message,
+                InvalidDataException ex => UserErrorMessage.From(ex),
                 _ => "无法播放这条音轨，请检查文件是否完整，或切换演唱版本。支持 Ogg Vorbis 和 WAV。"
             };
             Error.Visibility = Visibility.Visible;
-            Global.logger?.WriteLine($"歌曲试听失败。{error.Message}", LoggerType.Warning);
+            Global.logger?.WriteLine($"歌曲试听失败。{Error.Text}", LoggerType.Warning);
         }
 
         internal async Task ToggleAsync()

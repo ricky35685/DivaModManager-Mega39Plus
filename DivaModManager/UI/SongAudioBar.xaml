@@ -116,7 +116,7 @@
                            VerticalAlignment="Center" Text="–:––"/>
             </Grid>
             <Button x:Name="Cue" Style="{StaticResource Link}" Click="Cue_Click" HorizontalAlignment="Left"
-                    Visibility="Collapsed" Padding="0,5,4,2" ToolTip="从曲包数据库的 sabi.start_time 开始播放"/>
+                    Visibility="Collapsed" Padding="0,5,4,2" ToolTip="从曲包设置的选歌试听起点播放"/>
             <DockPanel x:Name="Versions" Margin="0,6,0,0" Visibility="Collapsed">
                 <TextBlock Text="演唱版本" Style="{StaticResource Note}" VerticalAlignment="Center" Margin="0,0,10,0"/>
                 <ComboBox x:Name="Voice" Height="30" VerticalContentAlignment="Center" DisplayMemberPath="Label"

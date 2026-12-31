@@ -97,7 +97,7 @@ namespace DivaModManager
             var recovering = request.Target?.ManifestOnly == true && oldIds.Count == 0 &&
                 request.Target.PageId != 0 && release.MatchesId(request.Target.PageId);
             if (replacing && !recovering && !oldIds.Overlaps(newIds))
-                throw new InvalidDataException("新旧曲包没有共同的 PV ID。为避免覆盖其他曲包，请核对发布页及完整包。");
+                throw new InvalidDataException("新旧曲包没有共同的 PV 编号。为避免覆盖其他曲包，请核对发布页及完整包。");
             if (LocalSongPack.Scan(modsFolder, token).Any(pack => release.MatchesId(pack.PageId) &&
                 !pack.Folder.Equals(request.Target?.Folder, StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidDataException("发现同一发布页的其他本地目录，请刷新并核对，避免重复安装。");
@@ -121,7 +121,7 @@ namespace DivaModManager
                     DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..8]);
                 ValidateDirectoryChain(Path.GetDirectoryName(modsFolder), backupFolder);
                 if (IsUnderRoot(modsFolder, backupFolder))
-                    throw new InvalidDataException("曲包备份必须位于 Mods 目录之外。");
+                    throw new InvalidDataException("曲包备份必须位于模组目录之外。");
                 backup = Path.Combine(backupFolder, folder);
             }
 

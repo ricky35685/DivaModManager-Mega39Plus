@@ -12,6 +12,9 @@ namespace DivaModManager.SongPacks
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));
         private static readonly Regex DmaNumber = new(@"^dma\s*[:#]?\s*([0-9]+)$",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));
+        private static readonly Regex InputNumber = new(
+            @"^(?:(?<diva>diva\s*云盘|dma)|香蕉网|gamebanana|gb)\s*[:：#＃]?\s*(?<id>[0-9]+)$",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));
 
         internal static bool IsRemote(int key) => key != 0 && key != Int32.MinValue;
 
@@ -19,6 +22,24 @@ namespace DivaModManager.SongPacks
             ? $"https://divamodarchive.com/post/{-key}" : $"https://gamebanana.com/mods/{key}";
 
         internal static string Label(int key) => key < 0 ? $"DMA #{-key}" : $"GameBanana #{key}";
+
+        // Localized aliases are for keyboard input only. Do not loosen the URL or
+        // on-disk metadata parser used to decide which pack can be replaced.
+        internal static bool TryParseInput(string text, out int key)
+        {
+            key = 0;
+            if (String.IsNullOrWhiteSpace(text) || text.Length > 4096)
+                return false;
+            text = text.Trim();
+            var match = InputNumber.Match(text);
+            if (!match.Success)
+                return TryParse(text, out key);
+            if (!Int32.TryParse(match.Groups["id"].Value, NumberStyles.None,
+                CultureInfo.InvariantCulture, out var number) || number <= 0)
+                return false;
+            key = match.Groups["diva"].Success ? -number : number;
+            return true;
+        }
 
         internal static bool TryParse(string text, out int key)
         {
@@ -44,6 +65,20 @@ namespace DivaModManager.SongPacks
                 return false;
             key = -id;
             return true;
+        }
+    }
+
+    // Parse the address once per keystroke, not for every visible release.
+    internal readonly record struct PackQuery
+    {
+        internal string Text { get; }
+        internal int PageId { get; }
+        internal bool Empty => String.IsNullOrEmpty(Text);
+
+        internal PackQuery(string value)
+        {
+            Text = value?.Trim() ?? String.Empty;
+            PageId = PackPage.TryParseInput(Text, out var key) ? key : 0;
         }
     }
 }

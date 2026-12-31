@@ -1,15 +1,54 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using DivaModManager.UI;
 
 namespace DivaModManager
 {
-    public class Mod
+    public class Mod : INotifyPropertyChanged
     {
+        private bool isEnabled;
+        private bool validConfig;
+        private int loadIndex;
+        public event PropertyChangedEventHandler PropertyChanged;
         public string name { get; set; }
-        public bool enabled { get; set; }
-        internal bool ValidConfig { get; set; }
+        public bool enabled
+        {
+            get => isEnabled;
+            set
+            {
+                if (isEnabled == value) return;
+                isEnabled = value;
+                PropertyChanged?.Invoke(this, new(nameof(enabled)));
+            }
+        }
+        internal bool ValidConfig
+        {
+            get => validConfig;
+            set
+            {
+                if (validConfig == value) return;
+                validConfig = value;
+                PropertyChanged?.Invoke(this, new(nameof(ConfigReady)));
+            }
+        }
+        [JsonIgnore] public string Author { get; internal set; }
+        [JsonIgnore] public string Version { get; internal set; }
+        [JsonIgnore] public int LoadIndex
+        {
+            get => loadIndex;
+            internal set
+            {
+                if (loadIndex == value) return;
+                loadIndex = value;
+                PropertyChanged?.Invoke(this, new(nameof(LoadIndex)));
+            }
+        }
+        [JsonIgnore] public bool ConfigReady => ValidConfig;
+        [JsonExtensionData] public Dictionary<string, JsonElement> AdditionalData { get; set; }
     }
     public class Metadata
     {
@@ -27,6 +66,7 @@ namespace DivaModManager
     }
     public class Config
     {
+        [JsonExtensionData] public Dictionary<string, JsonElement> AdditionalData { get; set; }
         public string CurrentGame { get; set; }
         public Dictionary<string, GameConfig> Configs { get; set; }
         public double? LeftGridWidth { get; set; }
@@ -36,9 +76,11 @@ namespace DivaModManager
         public double? Height { get; set; }
         public double? Width { get; set; }
         public bool Maximized { get; set; }
+        public bool LogCollapsed { get; set; } = true;
     }
     public class GameConfig
     {
+        [JsonExtensionData] public Dictionary<string, JsonElement> AdditionalData { get; set; }
         public string Launcher { get; set; }
         public string GamePath { get; set; }
         public bool LauncherOption { get; set; }

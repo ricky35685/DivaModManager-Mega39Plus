@@ -9,7 +9,22 @@ using System.Threading.Tasks;
 
 namespace DivaModManager.SongPacks
 {
-    internal sealed record PackTransferProgress(string Name, long Received, long? Length, double BytesPerSecond, int Retry = 0);
+    internal sealed record PackTransferProgress(string Name, long Received, long? Length, double BytesPerSecond, int Retry = 0)
+    {
+        internal double? Percent => Length is > 0 ? Math.Clamp(Received * 100.0 / Length.Value, 0, 100) : null;
+
+        internal string Summary
+        {
+            get
+            {
+                var received = StringConverters.FormatSize(Received);
+                var speed = StringConverters.FormatSize((long)BytesPerSecond) + "/秒";
+                return Percent is double percent
+                    ? $"{received} / {StringConverters.FormatSize(Length.Value)}  ·  {speed}  ·  {percent:F1}%"
+                    : $"{received}  ·  {speed}";
+            }
+        }
+    }
 
     // The temporary archive lives next to Mods, never inside it. Only use the remote
     // filename for display, even when Content-Disposition contains a path.
@@ -79,10 +94,10 @@ namespace DivaModManager.SongPacks
                 throw new InvalidDataException("压缩包超过 100 GiB 下载上限。");
             var parent = Directory.GetParent(Path.GetFullPath(modsFolder))?.FullName;
             if (parent == null || !Directory.Exists(modsFolder))
-                throw new DirectoryNotFoundException("未找到 Mods 目录，请先检查管理器设置。");
+                throw new DirectoryNotFoundException("未找到模组目录，请先检查管理器设置。");
             if (length != null && Path.GetPathRoot(parent) is string root && !root.StartsWith(@"\\") &&
                 new DriveInfo(root).AvailableFreeSpace < length)
-                throw new IOException("Mods 所在磁盘的剩余空间不足，无法下载完整包。");
+                throw new IOException("模组目录所在磁盘的剩余空间不足，无法下载完整包。");
 
             var expected = ExpectedHash(response);
             // A checksum supplied by the server can detect transport corruption, not publisher identity.

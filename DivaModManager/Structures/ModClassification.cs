@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json.Serialization;
 
 namespace DivaModManager
 {
@@ -13,6 +15,9 @@ namespace DivaModManager
 
     public sealed class ModClassification
     {
+        private IReadOnlyList<string> displayCategories;
+        private IReadOnlyList<string> displayEvidence;
+
         public ModClassification(
             string primaryCategory,
             IEnumerable<string> detectedCategories,
@@ -21,10 +26,10 @@ namespace DivaModManager
             IEnumerable<string> evidence)
         {
             PrimaryCategory = primaryCategory ?? String.Empty;
-            DetectedCategories = Array.AsReadOnly(new List<string>(detectedCategories ?? Array.Empty<string>()).ToArray());
+            DetectedCategories = Array.AsReadOnly(detectedCategories?.ToArray() ?? Array.Empty<string>());
             FormatVariant = formatVariant ?? String.Empty;
             Confidence = confidence;
-            Evidence = Array.AsReadOnly(new List<string>(evidence ?? Array.Empty<string>()).ToArray());
+            Evidence = Array.AsReadOnly(evidence?.ToArray() ?? Array.Empty<string>());
         }
 
         public string PrimaryCategory { get; }
@@ -33,6 +38,14 @@ namespace DivaModManager
         public ModClassificationConfidence Confidence { get; }
         public IReadOnlyList<string> Evidence { get; }
         public bool IsUnknown => DetectedCategories.Count == 0;
+
+        [JsonIgnore] public string DisplayPrimaryCategory => ModDisplay.Category(PrimaryCategory);
+        [JsonIgnore] public IReadOnlyList<string> DisplayCategories =>
+            displayCategories ??= Array.AsReadOnly(DetectedCategories.Select(ModDisplay.Category).ToArray());
+        [JsonIgnore] public string DisplayVariant => ModDisplay.Variant(FormatVariant);
+        [JsonIgnore] public string DisplayConfidence => ModDisplay.Label(Confidence);
+        [JsonIgnore] public IReadOnlyList<string> DisplayEvidence =>
+            displayEvidence ??= Array.AsReadOnly(Evidence.Select(ModDisplay.Evidence).ToArray());
 
         public static ModClassification Unknown(params string[] evidence)
         {
