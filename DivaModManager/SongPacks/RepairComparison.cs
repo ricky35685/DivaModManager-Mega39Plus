@@ -19,7 +19,7 @@ namespace DivaModManager.SongPacks
         public string Title => Renamed ? Before.Entry.SongName + "  →  " + Entry.SongName : Entry.SongName;
         public string Detail => String.Join("  ·  ", new[] { $"PV {Id}", Entry.AuthorSummary, Entry.DifficultiesDisplay,
             After == null ? "仅在本地" : After.Has(SongConcern.Selection) ? "来源有选歌风险" : "" }
-            .Where(field => !String.IsNullOrWhiteSpace(field)));
+            .Where(value => !String.IsNullOrWhiteSpace(value)));
     }
 
     // Only this private copy, never the selected archive or the current mod,

@@ -14,6 +14,17 @@ public sealed class PackPlaylistTests
     private static string[] Workspaces(PackWorkspace temp) => Directory.GetDirectories(temp.Root, ".dmm-song-preview-*");
 
     [Fact]
+    public void BundledSevenZipExtractsSongFromSolidArchive()
+    {
+        using var archive = ZipExtractor.OpenSevenZip(Fixture("preview-solid.7z"));
+        var audio = Assert.Single(archive.Entries, entry => Path.GetFileName(entry.FileName) == "pv_9880.wav");
+        using var output = new MemoryStream();
+        audio.Extract(output);
+        Assert.Equal(1644, output.Length);
+        Assert.True(output.GetBuffer().AsSpan(0, 4).SequenceEqual("RIFF"u8));
+    }
+
+    [Fact]
     public void ReadsDisabledPackWithNamedVoicesSearchAndActiveArrayLengths()
     {
         using var temp = new PackWorkspace();
@@ -61,7 +72,7 @@ public sealed class PackPlaylistTests
         Assert.Equal(1, playlist.Removed);
         Assert.Equal(2, playlist.Tracks.Count);
         Assert.False(playlist.Tracks[0].CanPlay);
-        Assert.Equal(9903, Assert.Single(playlist.Tracks.Where(t => t.Added)).Id);
+        Assert.Equal(9903, Assert.Single(playlist.Tracks, t => t.Added).Id);
     }
 
     [Fact]

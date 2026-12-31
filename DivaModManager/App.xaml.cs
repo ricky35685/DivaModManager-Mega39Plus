@@ -37,6 +37,27 @@ namespace DivaModManager
         }
         protected override void OnStartup(StartupEventArgs e)
         {
+            // Exercise the actual .NET bundle before touching the user's registry or game.
+            if (e.Args.Length == 1 && e.Args[0] == "--verify-install")
+            {
+                try
+                {
+                    var preview = System.Windows.Media.Imaging.BitmapFrame.Create(
+                        new Uri("pack://application:,,,/Assets/preview.png"),
+                        System.Windows.Media.Imaging.BitmapCreateOptions.None,
+                        System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
+                    using var archive = new MikuMikuLibrary.Archives.FarcArchive();
+                    ZipExtractor.VerifyNativeLibrary();
+                    Shutdown(preview.PixelWidth > 0 ? 0 : 1);
+                }
+                catch (Exception error)
+                {
+                    Console.Error.WriteLine(error);
+                    Shutdown(1);
+                }
+                return;
+            }
+
             ShutdownMode = ShutdownMode.OnMainWindowClose;
 
             DispatcherUnhandledException += App_DispatcherUnhandledException;

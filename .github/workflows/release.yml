@@ -43,7 +43,7 @@ jobs:
           "version=$version" >> $env:GITHUB_OUTPUT
 
       - name: Checkout tag
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.release.outputs.tag }}
           fetch-depth: 0
@@ -57,30 +57,13 @@ jobs:
             throw "Tag ${{ steps.release.outputs.tag }} does not target the checked-out commit."
           }
 
-      # Pin the audit/build SDK even when a manual rerun targets an older tag.
-      - name: Select .NET 9 SDK
-        shell: pwsh
-        run: |
-          $sdkConfig = [ordered]@{
-            sdk = [ordered]@{
-              version = '9.0.100'
-              rollForward = 'latestFeature'
-              allowPrerelease = $false
-            }
-          }
-          $sdkConfig | ConvertTo-Json -Depth 3 |
-            Set-Content -LiteralPath global.json -Encoding utf8NoBOM
-
-      - name: Set up .NET
-        uses: actions/setup-dotnet@v4
+      - name: Set up .NET 10 LTS
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          dotnet-version: |
-            6.0.x
-            9.0.x
+          dotnet-version: '10.0.x'
           cache: true
           cache-dependency-path: "**/*.csproj"
 
-      # SDK 9 provides NuGet Audit while the application still targets .NET 6.
       - name: Restore and audit dependencies
         shell: pwsh
         run: >-
@@ -98,7 +81,7 @@ jobs:
           -UpdateRepository "${{ github.event.repository.name }}"
 
       - name: Upload workflow artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: DivaModManager-${{ steps.release.outputs.version }}
           path: |
@@ -121,6 +104,9 @@ jobs:
             '--title', 'Diva Mod Manager ${{ steps.release.outputs.version }}',
             '--verify-tag'
           )
+          if ('${{ steps.release.outputs.version }}' -match '^\d+\.\d+\.\d+-') {
+            $releaseArguments += '--prerelease'
+          }
           $notesFile = "docs/RELEASE_NOTES_${{ steps.release.outputs.version }}.md"
           if (Test-Path -LiteralPath $notesFile -PathType Leaf) {
             $releaseArguments += @('--notes-file', $notesFile)

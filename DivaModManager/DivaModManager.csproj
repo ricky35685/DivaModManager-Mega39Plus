@@ -2,17 +2,17 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net6.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <RootNamespace>DivaModManager</RootNamespace>
     <UseWPF>true</UseWPF>
     <ApplicationIcon>Assets\miku.ico</ApplicationIcon>
     <AssemblyName>DivaModManager</AssemblyName>
-    <Version>1.6.0-preview.4</Version>
+    <Version>1.6.0-preview.5</Version>
     <AssemblyVersion>1.6.0.0</AssemblyVersion>
     <FileVersion>1.6.0.0</FileVersion>
-    <RuntimeIdentifier>win10-x64</RuntimeIdentifier>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
-    <UseSystemDrawing>true</UseSystemDrawing>
+    <IncludeNativeLibrariesForSelfExtract Condition="'$(SelfContained)' == 'true'">true</IncludeNativeLibrariesForSelfExtract>
   </PropertyGroup>
 
   <ItemGroup>
@@ -42,12 +42,20 @@
     <PackageReference Include="NVorbis" Version="1.0.0-rc.3" />
     <PackageReference Include="Octokit" Version="0.51.0" />
     <PackageReference Include="Onova" Version="2.6.2" />
-    <PackageReference Include="SevenZipExtractor" Version="1.0.17" />
+    <PackageReference Include="SevenZipExtractor" Version="1.0.17" GeneratePathProperty="true" ExcludeAssets="build" />
     <PackageReference Include="SharpCompress" Version="0.49.1" />
     <PackageReference Include="BCnEncoder.Net" Version="2.3.0" />
-    <PackageReference Include="System.Drawing.Common" Version="6.0.0" />
     <PackageReference Include="Tomlyn" Version="0.14.3" />
     <PackageReference Include="WpfAnimatedGif" Version="2.0.2" />
+  </ItemGroup>
+
+  <!-- SevenZipExtractor resolves 7z.dll beside the EXE, outside the .NET bundle. -->
+  <ItemGroup Condition="'$(PkgSevenZipExtractor)' != ''">
+    <None Include="$(PkgSevenZipExtractor)\build\**\7z.dll"
+          Link="%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest"
+          ExcludeFromSingleFile="true" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(DmmUpdateOwner)' != '' and '$(DmmUpdateRepository)' != ''">

@@ -194,7 +194,7 @@ public sealed class ModConfigurationTests
         Write(Path.Combine(temp.Mods, "Only"), "enabled=true");
         var hidden = Write(Path.Combine(temp.Mods, "Hidden"), "enabled=true");
         var rows = ModLoader.Read(temp.Mods, Array.Empty<Mod>(), false, null);
-        var mod = Assert.Single(rows.Where(m => m.enabled));
+        var mod = Assert.Single(rows, m => m.enabled);
         mod.enabled = false;
         ModLoader.Apply(temp.Mods, rows, new[] { mod });
         Assert.True(new ModConfiguration(hidden).Enabled);

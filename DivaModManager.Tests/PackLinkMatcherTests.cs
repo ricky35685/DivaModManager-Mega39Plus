@@ -33,7 +33,7 @@ public sealed class PackLinkMatcherTests
             Local("Next Pack 2", "Someone"), Local("Config", folder: "Another name"), Local("Aster", "未知作者") };
         var found = PackLinkMatcher.Find(SongPackLibrary.Build(releases, new(), locals));
         Assert.Equal(5, found.Count);
-        var recommended = Assert.Single(found.Where(m => m.Recommended));
+        var recommended = Assert.Single(found, m => m.Recommended);
         Assert.Equal(111, recommended.Release.Id);
         Assert.Equal(-12, recommended.Release.MirrorId);
         Assert.True(found.Single(m => m.Release.Id == 122).SimilarName);

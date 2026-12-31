@@ -91,7 +91,7 @@ public sealed class SongPackSessionRepairTests
             Assert.Contains("PV 重合 2 / 2", result.Evidence);
             Assert.True(String.IsNullOrEmpty(session.Warning));
         }
-        Assert.Single(server.Requests.Where(url => url == PackPvIndex.Address));
+        Assert.Single(server.Requests, url => url == PackPvIndex.Address);
         Assert.Equal(2, server.Requests.Count(url => url.Contains("/Multi?")));
         Assert.DoesNotContain(server.Requests, url => url.Contains("_sOrderBy=_tsDateUpdated"));
         Assert.Contains(server.Messages, message => message.Contains("PV 登记表"));
@@ -167,7 +167,7 @@ public sealed class SongPackSessionRepairTests
         server.Resume.TrySetResult();
         await startup;
         Assert.Single(await searching);
-        Assert.Single(server.Requests.Where(url => url.Contains("/Multi?")));
+        Assert.Single(server.Requests, url => url.Contains("/Multi?"));
         Assert.Equal(full ? 1 : 2, server.Requests.Count(url => url.Contains("posts?")));
     }
 

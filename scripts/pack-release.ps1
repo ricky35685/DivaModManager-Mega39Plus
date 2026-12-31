@@ -21,7 +21,7 @@ $publishRoot = Join-Path $repositoryRoot 'artifacts/publish'
 $packageName = "DivaModManager-v$Version-win-x64"
 $packageRoot = Join-Path $releaseRoot $packageName
 $thirdPartyLibrary = Join-Path $repositoryRoot 'DivaModManager/ThirdParty/MikuMikuLibrary/MikuMikuLibrary.dll'
-$expectedThirdPartyHash = '2EE3FC37A0024D3B8AE7D108A6AB0FD0E093C495D4090B14C834C87883DA4D58'
+$expectedThirdPartyHash = '2B2CE669CD9AE64C90E44AB9B6B2C1B3D51DDB4A2FA9663117CE2DAFCDF222F9'
 $releaseNotesPath = Join-Path $repositoryRoot "docs/RELEASE_NOTES_$Version.md"
 $numericVersion = [regex]::Match($Version, '^(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)')
 $assemblyVersion = '{0}.{1}.{2}.0' -f
@@ -51,11 +51,17 @@ if (-not (Test-Path -LiteralPath $releaseNotesPath -PathType Leaf)) {
 
 Push-Location $repositoryRoot
 try {
-    if (Test-Path -LiteralPath $releaseRoot) {
-        Remove-Item -LiteralPath $releaseRoot -Recurse -Force
+    foreach ($path in @((Join-Path $repositoryRoot 'artifacts'), $releaseRoot, $publishRoot)) {
+        if ((Test-Path -LiteralPath $path) -and
+            ((Resolve-Path -LiteralPath $path).Path -ne $path -or
+             (Get-Item -LiteralPath $path).Attributes.HasFlag([IO.FileAttributes]::ReparsePoint))) {
+            throw "Refusing to clean a redirected package directory: $path"
+        }
     }
-    if (Test-Path -LiteralPath $publishRoot) {
-        Remove-Item -LiteralPath $publishRoot -Recurse -Force
+    foreach ($path in @($releaseRoot, $publishRoot)) {
+        if (Test-Path -LiteralPath $path) {
+            Remove-Item -LiteralPath $path -Recurse -Force
+        }
     }
     New-Item -ItemType Directory -Path $packageRoot -Force | Out-Null
     New-Item -ItemType Directory -Path $publishRoot -Force | Out-Null
@@ -78,10 +84,13 @@ try {
     $publishArguments = @(
         'publish', $projectPath,
         '-c', 'Release',
-        '--no-restore',
-        '--self-contained', 'false',
-        '-r', 'win10-x64',
+        # Publish restores the additional runtime packs used by the self-contained build.
+        '--self-contained', 'true',
+        '-r', 'win-x64',
         '-o', $publishRoot,
+        '-p:NuGetAudit=true',
+        '-p:NuGetAuditMode=all',
+        '-p:WarningsAsErrors=NU1901%3BNU1902%3BNU1903%3BNU1904',
         "-p:Version=$Version",
         "-p:AssemblyVersion=$assemblyVersion",
         "-p:FileVersion=$assemblyVersion",
@@ -133,13 +142,34 @@ try {
     Copy-Item -LiteralPath (Join-Path $repositoryRoot 'DivaModManager/ThirdParty/MikuMikuLibrary/LICENSE.md') -Destination $mikuLicenseRoot
     Copy-Item -LiteralPath (Join-Path $repositoryRoot 'DivaModManager/ThirdParty/MikuMikuLibrary/README.md') -Destination $mikuLicenseRoot
 
+    # Read the runtime versions and licenses from the exact packs selected by the SDK.
+    $resolved = dotnet msbuild $projectPath -t:ResolveFrameworkReferences -p:SelfContained=true `
+        -p:RuntimeIdentifier=win-x64 -getItem:ResolvedRuntimePack
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Could not inspect the .NET runtime packs.'
+    }
+    $packs = ($resolved | ConvertFrom-Json).Items.ResolvedRuntimePack
+    $core = $packs | Where-Object FrameworkName -eq 'Microsoft.NETCore.App'
+    $desktop = $packs | Where-Object FrameworkName -eq 'Microsoft.WindowsDesktop.App'
+    if (-not $core -or -not $desktop -or $desktop.NuGetPackageVersion -notmatch '^10\.0\.\d+$' -or
+        $core.NuGetPackageVersion -ne $desktop.NuGetPackageVersion) {
+        throw 'Expected matching .NET 10 and Windows Desktop runtime packs.'
+    }
+    $dotnetLicenses = Join-Path $packageRoot 'licenses/dotnet'
+    New-Item -ItemType Directory -Path $dotnetLicenses -Force | Out-Null
+    foreach ($notice in @('LICENSE.TXT', 'THIRD-PARTY-NOTICES.TXT')) {
+        Copy-Item -LiteralPath (Join-Path $core.PackageDirectory $notice) -Destination $dotnetLicenses
+    }
+    Copy-Item -LiteralPath (Join-Path $desktop.PackageDirectory 'LICENSE') `
+        -Destination (Join-Path $dotnetLicenses 'WINDOWS-DESKTOP-LICENSE.TXT')
+
     $commit = (git rev-parse HEAD).Trim()
     $buildInfo = @(
         "Diva Mod Manager $Version",
         "Commit: $commit",
-        'Target: net6.0-windows / win10-x64',
-        'Deployment: framework-dependent single-file application',
-        'Runtime: Microsoft .NET 6 Desktop Runtime (x64)',
+        'Target: net10.0-windows / win-x64',
+        'Deployment: self-contained single-file application',
+        "Runtime: Microsoft .NET Desktop Runtime $($desktop.NuGetPackageVersion) (x64, included)",
         '',
         'Keep the x64 and x86 directories beside DivaModManager.exe.'
     )
@@ -147,6 +177,17 @@ try {
     # UTF-8 with a BOM is valid for this plain-text metadata file and keeps the
     # release script usable from both Windows PowerShell and PowerShell 7.
     Set-Content -LiteralPath (Join-Path $packageRoot 'BUILD-INFO.txt') -Value $buildInfo -Encoding UTF8
+
+    $verify = Start-Process -FilePath (Join-Path $packageRoot 'DivaModManager.exe') `
+        -ArgumentList '--verify-install' -WindowStyle Hidden -PassThru
+    if (-not $verify.WaitForExit(60000)) {
+        $verify.Kill()
+        throw 'The packaged application timed out during startup verification.'
+    }
+    if ($verify.ExitCode -ne 0) {
+        throw "Failed to verify the bundled runtime, preview image or 7-Zip. Exit code $($verify.ExitCode)."
+    }
+    Write-Host "Verified Windows x64 application with .NET Desktop Runtime $($desktop.NuGetPackageVersion)."
 
     if ($NoArchive) {
         Write-Host "Package directory: $packageRoot"

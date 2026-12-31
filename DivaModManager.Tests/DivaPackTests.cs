@@ -319,8 +319,8 @@ public sealed class DivaPackTests
             .Change(new[] { 44 }, p => p.Follow(Banana));
         var rows = SongPackLibrary.Build(Both(), prefs, Array.Empty<LocalSongPack>());
         Assert.Equal(2, rows.Count);
-        Assert.Equal(-44, Assert.Single(rows.Where(row => row.InView(PackView.Ignored))).Id);
-        Assert.Equal(44, Assert.Single(rows.Where(row => row.InView(PackView.Following))).Id);
+        Assert.Equal(-44, Assert.Single(rows, row => row.InView(PackView.Ignored)).Id);
+        Assert.Equal(44, Assert.Single(rows, row => row.InView(PackView.Following)).Id);
     }
 
     [Fact]

@@ -18,15 +18,14 @@ DivaModManager 是《初音未来 Project DIVA MEGA39+ / Hatsune Miku: Project D
 
 ## 下载与安装
 
-当前源码为 **1.6.0-preview.4 曲包修复与歌曲预览图**。预览版请完整解压对应的 Windows x64 压缩包，使用方法见[曲包动态](#曲包动态)和[曲包排查指南](docs/SongLibrary.md)。以下 1.5.0 稳定版没有这些新功能。
+当前源码为 **1.6.0-preview.5**。Windows x64 包内置 **.NET 10 LTS 桌面运行时**，无需另外安装 .NET。升级不会主动修改游戏或曲包。详细用法见[曲包动态](#曲包动态)和[曲包排查指南](docs/SongLibrary.md)。
 
-1. 从当前仓库的 [Releases](../../releases) 下载 `DivaModManager-v1.5.0-win-x64.zip`。
-2. 将 ZIP **完整解压**到一个可写目录。不要只从压缩包内运行 EXE。
-3. 保持 `x64`、`x86` 目录与 `DivaModManager.exe` 位于同一目录；它们包含程序解压 7z/RAR 所需的原生库。
-4. 安装 [Microsoft .NET 6 Desktop Runtime x64](https://dotnet.microsoft.com/download/dotnet/6.0/runtime)，然后运行 `DivaModManager.exe`。
-5. 首次启动时按提示选择 MEGA39+ 的 `DivaMegaMix.exe`。管理器会安装或检查 DivaModLoader，并读取现有 `Mods` 目录。
+1. 预览版可登录 GitHub，在 [Build and test](https://github.com/ricky35685/DivaModManager-Mega39Plus/actions/workflows/build-singlefile.yml?query=branch%3Afeature%2Fsong-pack-tracker) 打开该分支最近一次成功的构建，下载页面底部 Artifacts 里的 `DivaModManager-win-x64-…`。如需正式发布版，请看 [Releases](../../releases)。旧版 1.5.0 没有这些新功能。
+2. 关闭游戏和旧管理器。将 ZIP **完整解压**到一个可写目录，让 `x64`、`x86` 两个解压库目录与 `DivaModManager.exe` 保持在一起。
+3. 要沿用本机设置，请在首次启动前将旧目录的 `Config.json` 复制到新目录，确认 Mods 路径。管理器按该路径保留关注、忽略、关联和安装记录。不要分享自己的设置文件。
+4. 运行 `DivaModManager.exe`。首次设置时按提示选择 MEGA39+ 的 `DivaMegaMix.exe`。管理器会安装或检查 DivaModLoader，并读取现有 `Mods` 目录。
 
-升级旧版本时，先关闭管理器，再用新发布包替换程序文件。不要把其他人的 `Config.json` 放进自己的安装目录；该文件包含本机设置，应由程序在本地创建或沿用。
+内置运行时随管理器一起更新。请使用新构建的完整包获取后续 .NET 补丁。旧管理器的启动更新弹窗保持关闭。
 
 ## 主要功能
 
@@ -105,29 +104,26 @@ DivaModManager 是《初音未来 Project DIVA MEGA39+ / Hatsune Miku: Project D
 
 ## 从源码构建
 
-需要 Windows、Git 和 [.NET 6 SDK](https://dotnet.microsoft.com/download/dotnet/6.0)。仓库已包含构建图片编辑功能所需的 MikuMikuLibrary 程序集及其许可证。
+需要 Windows x64、Git 和 [.NET 10 SDK](https://dotnet.microsoft.com/zh-cn/download/dotnet/10.0)。`global.json` 会选择本机最新的稳定版 10.0 SDK。仓库包含按同一框架重新构建的 [MikuMikuLibrary](DivaModManager/ThirdParty/MikuMikuLibrary) 及许可证。
 
 ```powershell
-dotnet restore DivaModManager.sln
 dotnet test DivaModManager.sln -c Release
-dotnet publish DivaModManager/DivaModManager.csproj -c Release -p:PublishSingleFile=true --self-contained false
+./scripts/pack-release.ps1 -Version 1.6.0-preview.5
 ```
 
-发布结果位于：
+打包脚本会重新生成 `artifacts/publish` 与 `artifacts/release`，执行依赖审计、测试，并启动打包后的 EXE 验证图片和解压库。可在刚完成测试后加 `-SkipTests` 跳过重复测试。`artifacts/release` 下的 `*-win-x64.zip` 可直接分发，另有调试符号和 `SHA256SUMS.txt`。`BUILD-INFO.txt` 记录提交和实际内置的运行时版本。
 
-```text
-DivaModManager/bin/Release/net6.0-windows/win10-x64/publish/
-```
-
-分发时应包含 `DivaModManager.exe`、`x64/7z.dll`、`x86/7z.dll`、`LICENSE`、`README.md`、`RELEASE-NOTES.md` 和 `THIRD-PARTY-NOTICES.md`。这是依赖 .NET 6 Desktop Runtime 的单文件发布，不是 self-contained 发布。
-
-社区 fork 若要启用自更新，必须在构建时显式提供自己的 GitHub Release 仓库：
+在完整解压的程序目录里也可以单独自检。返回码为 0 表示通过。自检不会注册下载协议、读取个人设置或扫描游戏目录。
 
 ```powershell
-dotnet publish DivaModManager/DivaModManager.csproj -c Release `
-  -p:PublishSingleFile=true --self-contained false `
-  -p:DmmUpdateOwner=YOUR_GITHUB_OWNER `
-  -p:DmmUpdateRepository=YOUR_REPOSITORY
+(Start-Process .\DivaModManager.exe -ArgumentList '--verify-install' -Wait -PassThru).ExitCode
+```
+
+社区 fork 可以在打包时指定自己的 GitHub Release 仓库。
+
+```powershell
+./scripts/pack-release.ps1 -Version 1.6.0-preview.5 `
+  -UpdateOwner YOUR_GITHUB_OWNER -UpdateRepository YOUR_REPOSITORY
 ```
 
 配置了仓库的构建仅在右键 Update 并主动选择“手动检查管理器版本”时查询管理器更新。未配置的构建没有该菜单。
@@ -135,6 +131,7 @@ dotnet publish DivaModManager/DivaModManager.csproj -c Release `
 ## 发布与许可
 
 - 版本记录：[CHANGELOG.md](CHANGELOG.md)
+- 1.6.0-preview.5 [升级与曲包使用说明](docs/RELEASE_NOTES_1.6.0-preview.5.md)
 - 1.5.0 发布说明：[docs/RELEASE_NOTES_1.5.0.md](docs/RELEASE_NOTES_1.5.0.md)
 - 第三方组件：[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
 - 项目许可证：[GNU GPL v3](LICENSE)

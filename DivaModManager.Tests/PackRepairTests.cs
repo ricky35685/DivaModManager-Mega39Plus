@@ -214,7 +214,7 @@ public sealed class PackRepairTests
         File.WriteAllBytes(Audio(source), new byte[32]);
         using var review = Compare(tmp, root, source);
         Assert.False(review.CanReplace);
-        var chart = Assert.Single(review.Assets.Where(a => a.RelativePath.EndsWith(".dsc")));
+        var chart = Assert.Single(review.Assets, a => a.RelativePath.EndsWith(".dsc"));
         await Editor.ApplyRepairAsync(review.Target, review.Original, new(review, new[]{chart}), default);
         Assert.True(File.Exists(Chart(root)));
         Assert.True(File.Exists(Audio(root)));

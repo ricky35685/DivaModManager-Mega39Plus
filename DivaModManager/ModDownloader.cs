@@ -11,7 +11,6 @@ using SharpCompress.Readers;
 using DivaModManager.UI;
 using SharpCompress.Archives.SevenZip;
 using System.Linq;
-using SevenZipExtractor;
 
 namespace DivaModManager
 {
@@ -238,7 +237,7 @@ namespace DivaModManager
                 {
                     if (Path.GetExtension(_ArchiveSource).Equals(".7z", StringComparison.InvariantCultureIgnoreCase))
                     {
-                        using (var archive = new ArchiveFile(_ArchiveSource))
+                        using (var archive = ZipExtractor.OpenSevenZip(_ArchiveSource))
                         {
                             archive.Extract(ArchiveDestination);
                         }

@@ -17,13 +17,11 @@ DivaModManager 社区版使用或随二进制发布以下第三方组件。下�
 | [7-Zip](https://www.7-zip.org/) | 随 SevenZipExtractor 提供的 `x64/7z.dll`、`x86/7z.dll` | LGPL-2.1-or-later；部分代码适用 BSD-3-Clause 和 unRAR restriction | 压缩包解压 |
 | [SharpCompress](https://github.com/adamhathcock/sharpcompress) | 0.49.1 | MIT | ZIP/7z/RAR 读取 |
 | [BCnEncoder.NET](https://github.com/Nominom/BCnEncoder.NET) | 2.3.0 | MIT OR Unlicense | BCn 贴图解码和编码 |
-| [System.Drawing.Common](https://github.com/dotnet/runtime) | 6.0.0 | MIT | Windows 位图处理 |
+| [.NET Runtime](https://github.com/dotnet/runtime)、[Windows Desktop Runtime](https://github.com/dotnet/wpf) | 10.0.x LTS，补丁版本见 `BUILD-INFO.txt` | MIT 及随附声明 | Windows x64 自包含运行时、WPF、System.Drawing.Common 与系统组件 |
 | [CommunityToolkit.HighPerformance](https://github.com/CommunityToolkit/dotnet) | 8.4.0（传递依赖） | MIT | 高性能内存处理辅助 |
-| [Microsoft.Win32.SystemEvents](https://github.com/dotnet/runtime) | 6.0.0（传递依赖） | MIT | Windows 系统事件 |
-| [System.Runtime.CompilerServices.Unsafe](https://github.com/dotnet/maintenance-packages) | 6.1.0（传递依赖） | MIT | 底层内存操作辅助 |
 | [Tomlyn](https://github.com/xoofx/Tomlyn) | 0.14.3 | BSD-2-Clause | TOML 读取 |
 | [WpfAnimatedGif](https://github.com/XamlAnimatedGif/WpfAnimatedGif) | 2.0.2 | Apache-2.0 | GIF 预览 |
-| [MikuMikuLibrary](https://github.com/blueskythlikesclouds/MikuMikuLibrary) | commit `82380f1`，为 .NET 6 重新构建 | MIT | MEGA39+ FARC、SpriteSet 和 SpriteDatabase 读取/写入 |
+| [MikuMikuLibrary](https://github.com/blueskythlikesclouds/MikuMikuLibrary) | commit `82380f1`，为 .NET 10 重新构建 | MIT | MEGA39+ FARC、SpriteSet 和 SpriteDatabase 读取/写入 |
 
 MikuMikuLibrary 的本地来源说明、许可证和程序集哈希位于 [`DivaModManager/ThirdParty/MikuMikuLibrary`](DivaModManager/ThirdParty/MikuMikuLibrary)。
 
@@ -46,7 +44,7 @@ Font Awesome 名称和图标可能还受其自身商标或图标许可约束；�
 - GongSolutions.WPF.DragDrop 的 BSD-3-Clause、Tomlyn 的 BSD-2-Clause、WpfAnimatedGif 的 Apache-2.0、Onova 的 LGPL-3.0-only，以及 NuGet 组件的其他许可证正文，可从上表链接和相应 NuGet 包内获取。
 - Microsoft、GitHub、SEGA、Crypton Future Media 和其他名称、标志及商标均属于其各自权利人。
 
-二进制分发者应把本文件、根目录 `LICENSE` 和 MikuMikuLibrary 的 `LICENSE.md` 与发布包一同提供，并保留所有原有版权和许可证声明。
+二进制分发者应保留本文件、根目录 `LICENSE`、`licenses/MikuMikuLibrary` 和 `licenses/dotnet` 目录内的所有版权、许可证与第三方声明。
 
 ## Html Agility Pack、NAudio 与 NVorbis 的 MIT 许可证
 

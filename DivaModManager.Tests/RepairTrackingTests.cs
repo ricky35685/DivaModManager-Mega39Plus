@@ -68,7 +68,7 @@ public sealed class RepairTrackingTests
         await Undo(temp, session, journal);
         Assert.Empty(store.ReadPreferences().Items);
         await session.ScanAsync(default);
-        Assert.Equal(0, Assert.Single(session.Rows.Where(r => r.Installed)).Id);
+        Assert.Equal(0, Assert.Single(session.Rows, r => r.Installed).Id);
         Assert.False(File.Exists(Path.Combine(temp.Mods, "Local", "mod.json")));
     }
 
