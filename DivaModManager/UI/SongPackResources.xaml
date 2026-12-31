@@ -7,7 +7,7 @@
         <Setter Property="Padding" Value="12,7"/>
         <Setter Property="Foreground" Value="{StaticResource MainInk}"/>
         <Setter Property="Background" Value="{StaticResource Surface}"/>
-        <Setter Property="BorderBrush" Value="#33465B"/>
+        <Setter Property="BorderBrush" Value="{StaticResource InputLine}"/>
         <Setter Property="BorderThickness" Value="1"/>
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="HorizontalContentAlignment" Value="Center"/>
@@ -22,7 +22,7 @@
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Body" Property="BorderBrush" Value="#46ACAC"/>
-                            <Setter TargetName="Body" Property="Background" Value="#1A4548"/>
+                            <Setter TargetName="Body" Property="Background" Value="{StaticResource HoverFill}"/>
                             <Setter Property="Foreground" Value="White"/>
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
@@ -40,7 +40,7 @@
         </Setter>
     </Style>
     <Style TargetType="Button" x:Key="Primary" BasedOn="{StaticResource {x:Type Button}}">
-        <Setter Property="Background" Value="#11766E"/>
+        <Setter Property="Background" Value="{StaticResource AccentButton}"/>
         <Setter Property="BorderBrush" Value="{StaticResource SelectionHighlight}"/>
         <Setter Property="FontWeight" Value="SemiBold"/>
         <Setter Property="Foreground" Value="#FFFFFF"/>
@@ -58,7 +58,7 @@
     <Style TargetType="TextBox">
         <Setter Property="Padding" Value="9,6"/>
         <Setter Property="FontSize" Value="13"/>
-        <Setter Property="Foreground" Value="#EEF5FC"/>
+        <Setter Property="Foreground" Value="{StaticResource MainInk}"/>
         <Setter Property="CaretBrush" Value="White"/>
         <Setter Property="Background" Value="{StaticResource InputFill}"/>
         <Setter Property="BorderBrush" Value="{StaticResource InputLine}"/>
@@ -86,7 +86,7 @@
         <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling"/>
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="BorderThickness" Value="0"/>
-        <Setter Property="Foreground" Value="#E8F2FE"/>
+        <Setter Property="Foreground" Value="{StaticResource MainInk}"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ListBox">
@@ -114,7 +114,7 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Row" Property="Background" Value="#203246"/>
+                            <Setter TargetName="Row" Property="Background" Value="{StaticResource HoverFill}"/>
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
                             <Setter TargetName="Row" Property="Background" Value="{StaticResource SelectedRow}"/>

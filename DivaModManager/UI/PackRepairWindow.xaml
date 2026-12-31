@@ -17,7 +17,7 @@
             <RowDefinition/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-        <Border Background="{StaticResource PanelFill}" BorderBrush="{StaticResource Rule}" BorderThickness="0,0,0,1" Padding="20,12">
+        <Border Background="{StaticResource StageFill}" BorderBrush="{StaticResource StageLine}" BorderThickness="0,0,0,1" Padding="20,12">
             <DockPanel LastChildFill="True">
                 <StackPanel x:Name="History" DockPanel.Dock="Right" Visibility="Collapsed" VerticalAlignment="Center"
                             MaxWidth="245" Margin="16,0,0,0">
@@ -150,7 +150,7 @@
                         <ListBox.ItemTemplate>
                             <DataTemplate>
                                 <DockPanel>
-                                    <Border Background="#101B28" CornerRadius="5" Padding="6,4" Width="64" VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <Border Background="{StaticResource InputFill}" CornerRadius="5" Padding="6,4" Width="64" VerticalAlignment="Center" Margin="0,0,12,0">
                                         <TextBlock Text="{Binding Change}" Foreground="{Binding Color}" FontSize="12" TextAlignment="Center"
                                                    TextTrimming="CharacterEllipsis" ToolTip="{Binding Change}" FontWeight="SemiBold"/>
                                     </Border>

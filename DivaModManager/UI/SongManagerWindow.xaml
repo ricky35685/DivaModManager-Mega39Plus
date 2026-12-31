@@ -118,7 +118,7 @@
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsHighlighted" Value="True">
-                                    <Setter TargetName="ItemBorder" Property="Background" Value="#304359" />
+                                    <Setter TargetName="ItemBorder" Property="Background" Value="{StaticResource Rule}" />
                                 </Trigger>
                                 <Trigger Property="IsSelected" Value="True">
                                     <Setter TargetName="ItemBorder" Property="Background" Value="{StaticResource SelectedRow}" />
@@ -176,8 +176,8 @@
             <Style x:Key="SearchInput" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
                 <Setter Property="Height" Value="34"/>
                 <Setter Property="Padding" Value="30,4,26,4"/>
-                <Setter Property="Background" Value="#101A27"/>
-                <Setter Property="BorderBrush" Value="#354B60"/>
+                <Setter Property="Background" Value="{StaticResource RailFill}"/>
+                <Setter Property="BorderBrush" Value="{StaticResource InputLine}"/>
             </Style>
             <Style x:Key="DangerButtonStyle" TargetType="Button" BasedOn="{StaticResource CommandButtonStyle}">
                 <Setter Property="Background" Value="#5D2A30"/>
@@ -210,7 +210,7 @@
                                 </Trigger>
                                 <Trigger Property="IsChecked" Value="True">
                                     <Setter TargetName="ScopeBorder" Property="Background" Value="{StaticResource SelectedRow}"/>
-                                    <Setter TargetName="ScopeBorder" Property="BorderBrush" Value="#367B77"/>
+                                    <Setter TargetName="ScopeBorder" Property="BorderBrush" Value="{StaticResource AccentBorder}"/>
                                     <Setter Property="Foreground" Value="{StaticResource Accent}"/>
                                     <Setter Property="FontWeight" Value="SemiBold"/>
                                 </Trigger>
@@ -256,7 +256,7 @@
                 <Border BorderBrush="{StaticResource Rule}" BorderThickness="0,0,0,1" Padding="0,10">
                     <StackPanel>
                         <TextBlock x:Name="FindingTitle" Text="{Binding Title}" Foreground="#F4C77C" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                        <TextBlock Text="{Binding Advice}" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="#C7D7E8" LineHeight="19"/>
+                        <TextBlock Text="{Binding Advice}" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{StaticResource DetailInk}" LineHeight="19"/>
                         <Button Style="{StaticResource Link}" Click="LocateIssue_Click" Tag="{Binding Location}"
                                 ToolTip="{Binding Location}" Visibility="{Binding HasLocation, Converter={StaticResource VisibleIf}}"
                                 Padding="0,4,0,0" HorizontalContentAlignment="Stretch">
@@ -361,40 +361,42 @@
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-        <DockPanel Margin="18,13,18,10">
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                <Button x:Name="ReportButton" Style="{StaticResource LibraryAction}" Content="导出报告" Click="Report_Click"
-                        Tag="{x:Static icons:EFontAwesomeIcon.Solid_FileExport}" Background="Transparent" BorderBrush="Transparent"
-                        Foreground="{StaticResource Muted}"
-                        ToolTip="将当前曲包或全部曲包的检查结果保存到本地文本文件，含文件路径"/>
-                <Button x:Name="RefreshButton" Style="{StaticResource LibraryAction}" Content="刷新" Click="RefreshButton_Click"
-                        Tag="{x:Static icons:EFontAwesomeIcon.Solid_SyncAlt}"
-                        ToolTip="重新扫描。按住 Ctrl 点击可强制重读未变动的图集。"/>
-                <Button x:Name="VerifyButton" Style="{StaticResource LibraryAction}" Content="深度检查" Click="Verify_Click"
-                        Tag="{x:Static icons:EFontAwesomeIcon.Solid_ShieldAlt}"
-                        ToolTip="刷新曲库并静音试解码每首本地歌曲的选歌片段，不播放、不写入"/>
-                <Border Height="20" Width="1" Background="{StaticResource Rule}" Margin="12,0,6,0"/>
-                <Button x:Name="ImportButton" Style="{StaticResource LibraryAction}" Content="导入曲包" Click="ImportButton_Click"
-                        Tag="{x:Static icons:EFontAwesomeIcon.Solid_FileImport}"/>
-                <Button x:Name="RepairButton" Style="{StaticResource LibraryAction}" Content="修复曲包" Click="Repair_Click"
-                        Tag="{x:Static icons:EFontAwesomeIcon.Solid_Wrench}"
-                        IsEnabled="False" ToolTipService.ShowOnDisabled="True"
-                        ToolTip="选择一个曲包或一首歌曲，重新下载、补文件、修正目录与选歌时间，或撤销上次修复"/>
-                <Button x:Name="FeedButton" Style="{StaticResource Primary}" Margin="10,0,0,0" Content="曲包动态" Click="Feed_Click"
-                        Tag="{x:Static icons:EFontAwesomeIcon.Solid_Rss}" ContentTemplate="{StaticResource ActionLabel}" Height="34"
-                        ToolTip="检查版本，获取新歌或更新选中的曲包"/>
-            </StackPanel>
-            <StackPanel>
-                <StackPanel Orientation="Horizontal">
-                    <fa5:SvgAwesome Icon="Solid_Music" Width="20" Height="20" Margin="0,0,9,0"
-                                    Foreground="{StaticResource Accent}" VerticalAlignment="Center"/>
-                    <TextBlock FontWeight="SemiBold" FontSize="22" Text="曲包管理"/>
+        <Border Background="{StaticResource StageFill}" Padding="18,13,18,10">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="ReportButton" Style="{StaticResource LibraryAction}" Content="导出报告" Click="Report_Click"
+                            Tag="{x:Static icons:EFontAwesomeIcon.Solid_FileExport}" Background="Transparent" BorderBrush="Transparent"
+                            Foreground="{StaticResource Muted}"
+                            ToolTip="将当前曲包或全部曲包的检查结果保存到本地文本文件，含文件路径"/>
+                    <Button x:Name="RefreshButton" Style="{StaticResource LibraryAction}" Content="刷新" Click="RefreshButton_Click"
+                            Tag="{x:Static icons:EFontAwesomeIcon.Solid_SyncAlt}"
+                            ToolTip="重新扫描。按住 Ctrl 点击可强制重读未变动的图集。"/>
+                    <Button x:Name="VerifyButton" Style="{StaticResource LibraryAction}" Content="深度检查" Click="Verify_Click"
+                            Tag="{x:Static icons:EFontAwesomeIcon.Solid_ShieldAlt}"
+                            ToolTip="刷新曲库并静音试解码每首本地歌曲的选歌片段，不播放、不写入"/>
+                    <Border Height="20" Width="1" Background="{StaticResource Rule}" Margin="12,0,6,0"/>
+                    <Button x:Name="ImportButton" Style="{StaticResource LibraryAction}" Content="导入曲包" Click="ImportButton_Click"
+                            Tag="{x:Static icons:EFontAwesomeIcon.Solid_FileImport}"/>
+                    <Button x:Name="RepairButton" Style="{StaticResource LibraryAction}" Content="修复曲包" Click="Repair_Click"
+                            Tag="{x:Static icons:EFontAwesomeIcon.Solid_Wrench}"
+                            IsEnabled="False" ToolTipService.ShowOnDisabled="True"
+                            ToolTip="选择一个曲包或一首歌曲，重新下载、补文件、修正目录与选歌时间，或撤销上次修复"/>
+                    <Button x:Name="FeedButton" Style="{StaticResource Primary}" Margin="10,0,0,0" Content="曲包动态" Click="Feed_Click"
+                            Tag="{x:Static icons:EFontAwesomeIcon.Solid_Rss}" ContentTemplate="{StaticResource ActionLabel}" Height="34"
+                            ToolTip="检查版本，获取新歌或更新选中的曲包"/>
                 </StackPanel>
-                <TextBlock x:Name="LibrarySummary" Text="正在读取本地曲包…" Margin="0,3,10,0" Style="{StaticResource Metadata}"
-                           ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
-            </StackPanel>
-        </DockPanel>
-        <Border Grid.Row="1" BorderBrush="{StaticResource Rule}" BorderThickness="0,0,0,1" Padding="18,2,18,12">
+                <StackPanel MaxWidth="290">
+                    <StackPanel Orientation="Horizontal">
+                        <Control Style="{StaticResource TwinTails}" Width="27" Height="26" Margin="0,0,9,0"/>
+                        <TextBlock FontWeight="SemiBold" FontSize="22" Text="曲包管理"/>
+                    </StackPanel>
+                    <TextBlock x:Name="LibrarySummary" Text="正在读取本地曲包…" Margin="0,3,10,0" Style="{StaticResource Metadata}"
+                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                </StackPanel>
+                <Control Style="{StaticResource FamilyBanner}" Height="70" Margin="8,-13,8,-10"/>
+            </DockPanel>
+        </Border>
+        <Border Grid.Row="1" Background="{StaticResource StageFill}" BorderBrush="{StaticResource StageLine}" BorderThickness="0,0,0,1" Padding="18,2,18,12">
             <DockPanel>
                 <Button DockPanel.Dock="Right" x:Name="ClearFilters" Style="{StaticResource Link}" Click="Reset_Click" Content="清除筛选"/>
                 <StackPanel Orientation="Horizontal" x:Name="Concerns">
@@ -416,7 +418,7 @@
                 <ColumnDefinition Width="48*" MinWidth="360"/>
                 <ColumnDefinition Width="32*" MinWidth="324" MaxWidth="490"/>
             </Grid.ColumnDefinitions>
-            <Border Background="#101A27" BorderThickness="0,0,1,0" BorderBrush="{StaticResource Rule}">
+            <Border Background="{StaticResource RailFill}" BorderThickness="0,0,1,0" BorderBrush="{StaticResource Rule}">
                 <DockPanel>
                     <Border DockPanel.Dock="Top" BorderBrush="{StaticResource Rule}" BorderThickness="0,0,0,1" Padding="10,12,10,6">
                         <StackPanel>
@@ -453,10 +455,10 @@
                             <UniformGrid Columns="2">
                                 <Button x:Name="BatchUpdateButton" Content="一键更新" Tag="{x:Static icons:EFontAwesomeIcon.Solid_Download}"
                                         Click="BatchPacks_Click" Style="{StaticResource BatchAction}" Margin="0,0,3,0"
-                                        Background="{StaticResource SelectedRow}" BorderBrush="#347A77" Foreground="{StaticResource Accent}"/>
+                                        Background="{StaticResource SelectedRow}" BorderBrush="{StaticResource AccentBorder}" Foreground="{StaticResource Accent}"/>
                                 <Button x:Name="BatchRepairButton" Content="一键修复" Tag="{x:Static icons:EFontAwesomeIcon.Solid_Wrench}"
                                         Click="BatchPacks_Click" Style="{StaticResource BatchAction}" Margin="3,0,0,0"
-                                        Background="#282941" BorderBrush="#4E4F7A" Foreground="{StaticResource RepairInk}"/>
+                                        Background="{StaticResource RepairFill}" BorderBrush="{StaticResource RepairLine}" Foreground="{StaticResource RepairInk}"/>
                             </UniformGrid>
                         </StackPanel>
                     </Border>
@@ -473,7 +475,7 @@
                                         <TextBlock Text="{Binding Name}" Style="{StaticResource Label}"/>
                                         <DockPanel Margin="0,5,0,0">
                                             <TextBlock DockPanel.Dock="Right" Text="{Binding Status}" Margin="4,0,0,0"
-                                                       Style="{StaticResource Metadata}" Foreground="#B8CDDF"/>
+                                                       Style="{StaticResource Metadata}" Foreground="{StaticResource DetailInk}"/>
                                             <TextBlock Text="{Binding CountText}" Style="{StaticResource Metadata}"/>
                                         </DockPanel>
                                     </StackPanel>
@@ -566,7 +568,7 @@
                                             <Condition Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="Playing"/>
                                         </MultiDataTrigger.Conditions>
                                         <Setter TargetName="RowIcon" Property="Text" Value="&#xE769;"/>
-                                        <Setter TargetName="RowTitle" Property="Foreground" Value="#8EF1DD"/>
+                                        <Setter TargetName="RowTitle" Property="Foreground" Value="{StaticResource Accent}"/>
                                         <Setter TargetName="RowPlay" Property="ToolTip" Value="暂停试听（空格）"/>
                                     </MultiDataTrigger>
                                 </DataTemplate.Triggers>
@@ -583,7 +585,7 @@
                     </Grid>
                 </Grid>
             </DockPanel>
-            <Border Grid.Column="2" Background="#172331" BorderThickness="1,0,0,0" BorderBrush="{StaticResource Rule}">
+            <Border Grid.Column="2" Background="{StaticResource PanelFill}" BorderThickness="1,0,0,0" BorderBrush="{StaticResource Rule}">
                 <ScrollViewer x:Name="DetailsScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel x:Name="DetailsPanel" Margin="16,16,14,18">
                         <StackPanel x:Name="PackInfo" Visibility="Collapsed">

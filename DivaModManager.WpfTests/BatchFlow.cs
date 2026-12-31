@@ -339,16 +339,19 @@ public sealed partial class WorkspaceFlow
             Toggle(check);
             Assert.Contains(choices.Selected, p => p.Release.Id == 41);
             Assert.True(choices.Confirm.IsEnabled);
-            void Space()
+            // Use CheckBox's explicit keyboard commands. A synthetic space-up in a
+            // hidden window also depends on physical mouse capture and modifiers.
+            void SetByKeyboard(Key key)
             {
-                foreach (var keyEvent in new[] { Keyboard.KeyDownEvent, Keyboard.KeyUpEvent })
-                    check.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(check),
-                        Environment.TickCount, Key.Space) { RoutedEvent = keyEvent });
+                var keyEvent = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(check),
+                    Environment.TickCount, key) { RoutedEvent = Keyboard.KeyDownEvent };
+                check.RaiseEvent(keyEvent);
+                Assert.True(keyEvent.Handled);
             }
-            Space();
+            SetByKeyboard(Key.Subtract);
             Assert.Equal(-50, Assert.Single(choices.Selected).Release.Id);
             Assert.Contains("核对勾选", choices.Confirm.Content.ToString());
-            Space();
+            SetByKeyboard(Key.Add);
             Assert.Equal(2, choices.Selected.Length);
             Click(choices.Confirm);
             Assert.True(choices.IsVisible && choices.OnlySelected.IsChecked == true);

@@ -7,7 +7,7 @@
     <UseWPF>true</UseWPF>
     <ApplicationIcon>Assets\miku.ico</ApplicationIcon>
     <AssemblyName>DivaModManager</AssemblyName>
-    <Version>1.6.0-preview.9</Version>
+    <Version>1.6.0-preview.10</Version>
     <AssemblyVersion>1.6.0.0</AssemblyVersion>
     <FileVersion>1.6.0.0</FileVersion>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -18,6 +18,8 @@
   <ItemGroup>
     <None Remove="Assets\Icons\mmplus.png" />
     <Resource Include="Assets\Icons\mmplus.png" />
+    <!-- Personal artwork is read from the installation folder only. -->
+    <None Remove="Assets\Themes\Miku\**\*" />
   </ItemGroup>
 
   <ItemGroup>

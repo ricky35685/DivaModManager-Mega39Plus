@@ -13,7 +13,7 @@
                 <ResourceDictionary Source="../Controls/Workspace.xaml"/>
             </ResourceDictionary.MergedDictionaries>
             <Style x:Key="Header" TargetType="TextBlock" BasedOn="{StaticResource Caption}">
-                <Setter Property="Foreground" Value="#B4C8D9"/>
+                <Setter Property="Foreground" Value="{StaticResource Muted}"/>
                 <Setter Property="FontWeight" Value="SemiBold"/>
             </Style>
             <Style x:Key="ItemLabel" TargetType="TextBlock">
@@ -26,7 +26,7 @@
                 <Setter Property="HorizontalAlignment" Value="Left"/>
                 <Setter Property="VerticalAlignment" Value="Center"/>
                 <Setter Property="TextElement.Foreground" Value="{StaticResource DetailInk}"/>
-                <Setter Property="Background" Value="#273647"/>
+                <Setter Property="Background" Value="{StaticResource Rule}"/>
                 <Style.Triggers>
                     <DataTrigger Binding="{Binding NewRelease}" Value="True">
                         <Setter Property="TextElement.Foreground" Value="{StaticResource Accent}"/>
@@ -41,8 +41,8 @@
                         <Setter Property="Background" Value="#203A5A"/>
                     </DataTrigger>
                     <DataTrigger Binding="{Binding State}" Value="Succeeded">
-                        <Setter Property="TextElement.Foreground" Value="#83EEDA"/>
-                        <Setter Property="Background" Value="#154649"/>
+                        <Setter Property="TextElement.Foreground" Value="{StaticResource Accent}"/>
+                        <Setter Property="Background" Value="{StaticResource SelectedRow}"/>
                     </DataTrigger>
                     <DataTrigger Binding="{Binding State}" Value="NeedsReview">
                         <Setter Property="TextElement.Foreground" Value="{StaticResource WarningInk}"/>
@@ -65,14 +65,7 @@
             <RowDefinition Height="86"/><RowDefinition Height="Auto"/>
             <RowDefinition/><RowDefinition Height="Auto"/><RowDefinition Height="66"/>
         </Grid.RowDefinitions>
-        <Border BorderThickness="0,0,0,1" BorderBrush="{StaticResource Rule}">
-            <Border.Background>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0.6">
-                    <GradientStop Color="#162B36" Offset="0"/>
-                    <GradientStop Color="#151F2C" Offset=".52"/>
-                    <GradientStop Color="#1D2037" Offset="1"/>
-                </LinearGradientBrush>
-            </Border.Background>
+        <Border BorderThickness="0,0,0,1" BorderBrush="{StaticResource StageLine}" Background="{StaticResource StageFill}">
             <DockPanel Margin="22,0">
                 <Border x:Name="GlyphTile" Width="46" Height="46" CornerRadius="14" Background="#1B4447">
                     <fa:ImageAwesome x:Name="Glyph" Width="21" Height="21" Icon="Solid_Download" Foreground="{StaticResource Accent}"/>
@@ -94,7 +87,7 @@
             <Grid Width="216" Margin="0,0,10,0">
                 <TextBox x:Name="Search" Height="34" Style="{StaticResource SearchField}" Padding="30,5,28,5"
                          TextChanged="Search_Changed" AutomationProperties.Name="搜索目录、版本或结果"/>
-                <fa:ImageAwesome Icon="Solid_Search" Foreground="#88A5BE" Width="12" Margin="10,0,0,0" HorizontalAlignment="Left" IsHitTestVisible="False"/>
+                <fa:ImageAwesome Icon="Solid_Search" Foreground="{StaticResource Muted}" Width="12" Margin="10,0,0,0" HorizontalAlignment="Left" IsHitTestVisible="False"/>
                 <TextBlock x:Name="SearchHint" Style="{StaticResource Caption}" Text="搜索目录、版本或结果" IsHitTestVisible="False" Margin="30,0,0,0"/>
                 <Button x:Name="ResetSearch" Content="×" Visibility="Collapsed" Style="{StaticResource Quiet}" HorizontalAlignment="Right"
                         Click="ResetSearch_Click" ToolTip="清空搜索" AutomationProperties.Name="清空搜索"/>
@@ -136,7 +129,7 @@
                     </ListBox.ItemContainerStyle>
                     <ListBox.ItemTemplate>
                         <DataTemplate>
-                            <Border BorderThickness="0,0,0,1" BorderBrush="#263647" MinHeight="52" ToolTip="{Binding Tooltip}">
+                            <Border BorderThickness="0,0,0,1" BorderBrush="{StaticResource Rule}" MinHeight="52" ToolTip="{Binding Tooltip}">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="45"/><ColumnDefinition Width="2.4*"/><ColumnDefinition Width="100"/>
@@ -162,7 +155,7 @@
                 </ListBox>
                 <TextBlock x:Name="Empty" Grid.Row="1" Text="没有符合条件的项目" HorizontalAlignment="Center" Style="{StaticResource Caption}"
                            IsHitTestVisible="False" Visibility="Collapsed"/>
-                <Border Grid.Row="2" Background="#111C29" CornerRadius="0,0,9,9" Padding="15,10" BorderThickness="0,1,0,0" BorderBrush="#293B50">
+                <Border Grid.Row="2" Background="{StaticResource InputFill}" CornerRadius="0,0,9,9" Padding="15,10" BorderThickness="0,1,0,0" BorderBrush="#293B50">
                     <DockPanel>
                         <Button x:Name="UndoButton" DockPanel.Dock="Right" Content="撤销本次修复" Margin="12,0,0,0"
                                 Style="{StaticResource Tool}" Visibility="Collapsed" VerticalAlignment="Center" Click="Undo_Click"/>

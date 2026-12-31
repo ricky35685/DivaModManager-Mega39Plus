@@ -141,6 +141,7 @@ public sealed partial class WorkspaceFlow
             Assert.Equal(ShutdownMode.OnExplicitShutdown, app.ShutdownMode);
             Assert.Equal("zh-CN", CultureInfo.CurrentUICulture.Name);
             Assert.Equal(0, catalog.Requests);
+            CheckThemeLayout(window);
             Assert.Contains(window.ModSearch.ContextMenu.Items.OfType<MenuItem>(), m => Equals(m.Header, "全选"));
             var grid = window.ModGrid;
             Assert.Equal(3, grid.Items.Count);

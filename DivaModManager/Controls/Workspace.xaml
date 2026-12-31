@@ -17,7 +17,7 @@
     </Style>
     <Style x:Key="SearchField" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
         <Setter Property="Background" Value="{StaticResource InputFill}"/>
-        <Setter Property="BorderBrush" Value="#334B61"/>
+        <Setter Property="BorderBrush" Value="{StaticResource InputLine}"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="TextBox">
@@ -39,7 +39,7 @@
     </Style>
     <Style x:Key="Tool" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
         <Setter Property="Background" Value="{StaticResource Surface}"/>
-        <Setter Property="BorderBrush" Value="#33465B"/>
+        <Setter Property="BorderBrush" Value="{StaticResource InputLine}"/>
         <Setter Property="FontSize" Value="13"/>
         <Setter Property="Padding" Value="12,0"/>
         <Setter Property="MinHeight" Value="34"/>
@@ -47,7 +47,7 @@
         <Setter Property="Margin" Value="6,0,0,0"/>
     </Style>
     <Style x:Key="Quiet" TargetType="Button" BasedOn="{StaticResource Tool}">
-        <Setter Property="Foreground" Value="#B7CBE0"/>
+        <Setter Property="Foreground" Value="{StaticResource DetailInk}"/>
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="BorderBrush" Value="Transparent"/>
         <Setter Property="MinHeight" Value="28"/>
@@ -55,14 +55,14 @@
         <Setter Property="Margin" Value="0"/>
     </Style>
     <Style x:Key="Highlight" TargetType="Button" BasedOn="{StaticResource Tool}">
-        <Setter Property="Background" Value="#183F43"/>
-        <Setter Property="BorderBrush" Value="#275C60"/>
-        <Setter Property="Foreground" Value="#81EDDC"/>
+        <Setter Property="Background" Value="{StaticResource SelectedRow}"/>
+        <Setter Property="BorderBrush" Value="{StaticResource AccentBorder}"/>
+        <Setter Property="Foreground" Value="{StaticResource Accent}"/>
         <Setter Property="FontWeight" Value="SemiBold"/>
     </Style>
     <Style x:Key="Launch" TargetType="Button" BasedOn="{StaticResource Tool}">
         <Setter Property="FontWeight" Value="SemiBold"/>
-        <Setter Property="Background" Value="{StaticResource Accent}"/>
+        <Setter Property="Background" Value="{StaticResource LaunchFill}"/>
         <Setter Property="Foreground" Value="{StaticResource OnAccent}"/>
         <Setter Property="BorderBrush" Value="{StaticResource Accent}"/>
         <Setter Property="Padding" Value="17,0"/>
@@ -95,8 +95,8 @@
                         <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center"/>
                     </Border>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsSelected" Value="True"><Setter TargetName="Item" Property="Background" Value="#1C4D50"/></Trigger>
-                        <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Item" Property="Background" Value="#223F4E"/></Trigger>
+                        <Trigger Property="IsSelected" Value="True"><Setter TargetName="Item" Property="Background" Value="{StaticResource SelectedRow}"/></Trigger>
+                        <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Item" Property="Background" Value="{StaticResource HoverFill}"/></Trigger>
                         <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".5"/></Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -104,7 +104,7 @@
         </Setter>
     </Style>
     <Style TargetType="ComboBox">
-        <Setter Property="Foreground" Value="#E1ECF9"/>
+        <Setter Property="Foreground" Value="{StaticResource MainInk}"/>
         <Setter Property="MinHeight" Value="34"/>
         <Setter Property="FontSize" Value="13"/>
         <Setter Property="VerticalAlignment" Value="Center"/>
@@ -120,8 +120,8 @@
                                       IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
                             <ToggleButton.Template>
                                 <ControlTemplate TargetType="ToggleButton">
-                                    <Border x:Name="Frame" CornerRadius="5" BorderThickness="1" BorderBrush="#33485F" Background="#131E2B">
-                                        <Path Width="8" Height="5" Stroke="#BDD0DA" StrokeThickness="1.4"
+                                    <Border x:Name="Frame" CornerRadius="5" BorderThickness="1" BorderBrush="{StaticResource InputLine}" Background="{StaticResource RailFill}">
+                                        <Path Width="8" Height="5" Stroke="{StaticResource DetailInk}" StrokeThickness="1.4"
                                               StrokeLineJoin="Round" HorizontalAlignment="Right" Margin="0,0,12,0"
                                               Data="M 0,0 L 4,4 L 8,0"/>
                                     </Border>
@@ -137,7 +137,7 @@
                                           ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"/>
                         <Popup x:Name="PART_Popup" AllowsTransparency="True" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" Focusable="False">
                             <Border MinWidth="{TemplateBinding ActualWidth}" MaxHeight="{TemplateBinding MaxDropDownHeight}"
-                                    Margin="0,3" Padding="4" CornerRadius="6" Background="#192638" BorderBrush="#344C67" BorderThickness="1">
+                                    Margin="0,3" Padding="4" CornerRadius="6" Background="{StaticResource PanelFill}" BorderBrush="{StaticResource InputLine}" BorderThickness="1">
                                 <ScrollViewer CanContentScroll="True" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                                     <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/>
                                 </ScrollViewer>
@@ -146,7 +146,7 @@
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".48"/></Trigger>
-                        <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="Foreground" Value="#80E4D4"/></Trigger>
+                        <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="Foreground" Value="{StaticResource Accent}"/></Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
@@ -158,7 +158,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="TabItem">
-                    <Grid Background="Transparent" Margin="5,0" Height="62" Cursor="Hand" TextElement.FontWeight="SemiBold">
+                    <Grid Background="Transparent" Margin="5,0" Cursor="Hand" TextElement.FontWeight="SemiBold">
                         <Border x:Name="TabFill" CornerRadius="8" VerticalAlignment="Center" Padding="12,8">
                             <ContentPresenter VerticalAlignment="Center" ContentSource="Header"/>
                         </Border>
@@ -166,12 +166,12 @@
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="TabFill" Property="Background" Value="#22354B"/>
+                            <Setter TargetName="TabFill" Property="Background" Value="{StaticResource HoverFill}"/>
                             <Setter Property="Foreground" Value="#FFFFFF"/>
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
                             <Setter TargetName="Line" Property="Background" Value="{StaticResource Accent}"/>
-                            <Setter TargetName="TabFill" Property="Background" Value="#17363E"/>
+                            <Setter TargetName="TabFill" Property="Background" Value="{StaticResource SelectedRow}"/>
                             <Setter Property="Foreground" Value="{StaticResource Accent}"/>
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="Foreground" Value="#FFFFFF"/></Trigger>
@@ -194,9 +194,9 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Track" Property="Background" Value="#61DCCA"/>
+                            <Setter TargetName="Track" Property="Background" Value="{StaticResource Accent}"/>
                             <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right"/>
-                            <Setter TargetName="Thumb" Property="Fill" Value="#0C3639"/>
+                            <Setter TargetName="Thumb" Property="Fill" Value="{StaticResource OnAccent}"/>
                         </Trigger>
                         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Track" Property="BorderBrush" Value="#D6FFFB"/></Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Track" Property="BorderBrush" Value="White"/></Trigger>

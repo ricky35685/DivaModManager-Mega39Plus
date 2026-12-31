@@ -18,7 +18,7 @@ DivaModManager 是《初音未来 Project DIVA MEGA39+ / Project DIVA Mega Mix+�
 
 ## 下载与安装
 
-当前源码为 **1.6.0-preview.9**。Windows x64 包内置 **.NET 10 LTS 桌面运行时**，无需另外安装 .NET。升级不会主动修改游戏或曲包。详细用法见[批量管理](#批量管理)、[曲包动态](#曲包动态)和[曲包排查指南](docs/SongLibrary.md)。
+当前源码为 **1.6.0-preview.10**。Windows x64 包内置 **.NET 10 LTS 桌面运行时**，无需另外安装 .NET。升级不会主动修改游戏或曲包。详细用法见[本机主题](#本机主题)、[批量管理](#批量管理)、[曲包动态](#曲包动态)和[曲包排查指南](docs/SongLibrary.md)。
 
 1. 预览版可登录 GitHub，在 [Build and test](https://github.com/ricky35685/DivaModManager-Mega39Plus/actions/workflows/build-singlefile.yml?query=branch%3Afeature%2Fsong-pack-tracker) 打开该分支最近一次成功的构建，下载页面底部 Artifacts 里的 `DivaModManager-win-x64-…`。如需正式发布版，请看 [Releases](../../releases)。旧版 1.5.0 没有这些新功能。
 2. 关闭游戏和旧管理器。将 ZIP **完整解压**到一个可写目录，让 `x64`、`x86` 两个解压库目录与 `DivaModManager.exe` 保持在一起。
@@ -26,6 +26,17 @@ DivaModManager 是《初音未来 Project DIVA MEGA39+ / Project DIVA Mega Mix+�
 4. 运行 `DivaModManager.exe`。首次设置时按提示选择 MEGA39+ 的 `DivaMegaMix.exe`。管理器会安装或检查 DivaModLoader，并读取现有 `Mods` 目录。
 
 内置运行时随管理器一起更新。请使用新构建的完整包获取后续 .NET 补丁。旧管理器的启动更新弹窗保持关闭。
+
+## 本机主题
+
+管理器采用薄荷绿和深青色，粉色标记修复操作。默认界面不需要主题图片。可在 `DivaModManager.exe` 旁的 `Assets\Themes\Miku` 目录中放入自己的 PNG 文件，重新打开管理器即可生效。
+
+| 文件名 | 显示位置 |
+| --- | --- |
+| `Banner.png` | 主窗口、曲包管理和曲包动态的横幅。建议使用横图，人物靠近画面中央。 |
+| `HatsuneMiku.png` | 曲包侧栏、匹配窗口和模组预览占位区。适合透明底的纵向立绘。 |
+
+两张图可单独使用。每个文件最大 12 MiB，宽高各不超过 4096 像素。移走文件并重新打开管理器即可还原。管理器不上传个人主题图片，也不会将它们写进游戏、替换模组封面或用作歌曲预览图。公开构建不包含个人主题图片。
 
 ## 主要功能
 
@@ -137,7 +148,7 @@ DivaModManager 是《初音未来 Project DIVA MEGA39+ / Project DIVA Mega Mix+�
 ```powershell
 dotnet test DivaModManager.sln -c Release
 dotnet run --project scripts/ZhAudit/ZhAudit.csproj -c Release -- --check
-./scripts/pack-release.ps1 -Version 1.6.0-preview.9
+./scripts/pack-release.ps1 -Version 1.6.0-preview.10
 ```
 
 打包脚本会重新生成 `artifacts/publish` 与 `artifacts/release`，执行依赖审计、测试和[中文界面检查](scripts/ZhAudit/README.md)，并启动打包后的 EXE 验证主窗口资源、图片和解压库。可在刚完成测试后加 `-SkipTests` 跳过重复测试。`artifacts/release` 下的 `*-win-x64.zip` 可直接分发，另有调试符号和 `SHA256SUMS.txt`。`BUILD-INFO.txt` 记录提交和实际内置的运行时版本。
@@ -151,7 +162,7 @@ dotnet run --project scripts/ZhAudit/ZhAudit.csproj -c Release -- --check
 社区 fork 可以在打包时指定自己的 GitHub Release 仓库。
 
 ```powershell
-./scripts/pack-release.ps1 -Version 1.6.0-preview.9 `
+./scripts/pack-release.ps1 -Version 1.6.0-preview.10 `
   -UpdateOwner YOUR_GITHUB_OWNER -UpdateRepository YOUR_REPOSITORY
 ```
 
@@ -160,6 +171,7 @@ dotnet run --project scripts/ZhAudit/ZhAudit.csproj -c Release -- --check
 ## 发布与许可
 
 - 版本记录：[CHANGELOG.md](CHANGELOG.md)
+- 1.6.0-preview.10 [初音未来主题与本机图片](docs/RELEASE_NOTES_1.6.0-preview.10.md)
 - 1.6.0-preview.9 [关联后的安装与更新](docs/RELEASE_NOTES_1.6.0-preview.9.md)
 - 1.6.0-preview.8 [自动匹配曲包发布页](docs/RELEASE_NOTES_1.6.0-preview.8.md)
 - 1.6.0-preview.7 [多选、一键更新与一键修复](docs/RELEASE_NOTES_1.6.0-preview.7.md)

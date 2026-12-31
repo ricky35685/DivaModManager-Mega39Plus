@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:fa5="http://schemas.fontawesome.com/icons/"
+        xmlns:ui="clr-namespace:DivaModManager.UI"
         Title="曲包动态 · MEGA39+" Width="1220" Height="792" MinWidth="980" MinHeight="590"
         Background="{DynamicResource WindowSurface}" Foreground="{DynamicResource MainInk}" FontFamily="Microsoft YaHei UI" FontSize="13"
         WindowStartupLocation="CenterOwner" UseLayoutRounding="True"
@@ -16,7 +17,7 @@
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-        <Border Background="{StaticResource PanelFill}" BorderBrush="{StaticResource Rule}" BorderThickness="0,0,0,1" Padding="18,12">
+        <Border Background="{StaticResource StageFill}" BorderBrush="{StaticResource StageLine}" BorderThickness="0,0,0,1" Padding="18,12">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button x:Name="MatchButton" Content="自动匹配" Click="Match_Click" Margin="0,0,8,0"
@@ -27,12 +28,11 @@
                             ToolTip="从 GameBanana 和 Diva 云盘补齐较早的发布页，方便关联已有曲包。首次同步可能需要几分钟。"/>
                     <Button x:Name="RefreshButton" Click="Refresh_Click" Style="{StaticResource Primary}" MinWidth="92" Content="刷新动态"/>
                 </StackPanel>
-                <Border CornerRadius="10" Width="36" Height="36" Background="{StaticResource SelectedRow}" Margin="0,0,12,0">
-                    <fa5:ImageAwesome Icon="Solid_Music" Width="18" Height="18" Foreground="{StaticResource Accent}"/>
-                </Border>
+                <Control Style="{StaticResource TwinTails}" Width="36" Height="36" Margin="0,0,12,0"/>
                 <TextBlock Text="曲包动态" FontSize="21" FontWeight="SemiBold" VerticalAlignment="Center"/>
                 <TextBlock Text="GameBanana  /  Diva 云盘" Foreground="{StaticResource Muted}" Margin="16,0,0,0"
                            VerticalAlignment="Center" FontSize="13" TextTrimming="CharacterEllipsis"/>
+                <Control Style="{StaticResource FamilyBanner}" Height="60" Margin="14,-12,14,-12"/>
             </DockPanel>
         </Border>
         <Grid Grid.Row="1" x:Name="Body">
@@ -42,12 +42,12 @@
                 <ColumnDefinition Width="1"/>
                 <ColumnDefinition Width="1.12*" MinWidth="424"/>
             </Grid.ColumnDefinitions>
-            <Border Background="#111B27" BorderThickness="0,0,1,0" BorderBrush="{StaticResource Rule}">
+            <Border Background="{StaticResource RailFill}" BorderThickness="0,0,1,0" BorderBrush="{StaticResource Rule}">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Bottom" Margin="14,0,14,16">
                         <Button x:Name="AddPageButton" Click="AddPage_Click" Content="＋ 添加发布页" ToolTip="粘贴 GameBanana 或 Diva 云盘链接并关注"/>
                     </StackPanel>
-                    <ListBox x:Name="Navigation" Margin="0,14,0,0" SelectionChanged="Navigation_Changed" AutomationProperties.Name="曲包分类">
+                    <ListBox x:Name="Navigation" DockPanel.Dock="Top" Margin="0,14,0,0" SelectionChanged="Navigation_Changed" AutomationProperties.Name="曲包分类">
                         <ListBox.ItemContainerStyle>
                             <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
                                 <Setter Property="Padding" Value="13,9"/>
@@ -66,6 +66,16 @@
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
+                    <Grid ClipToBounds="True" IsHitTestVisible="False" Margin="4,4,4,9"
+                          Visibility="{x:Static ui:MikuArtwork.PortraitVisibility}">
+                        <Grid.Background>
+                            <RadialGradientBrush RadiusX=".5" RadiusY=".5">
+                                <GradientStop Color="#4520C699"/>
+                                <GradientStop Color="Transparent" Offset="1"/>
+                            </RadialGradientBrush>
+                        </Grid.Background>
+                        <Image x:Name="SidebarArt" Style="{StaticResource MikuPortrait}" MaxHeight="222" Stretch="Uniform"/>
+                    </Grid>
                 </DockPanel>
             </Border>
             <Grid Grid.Column="1">
@@ -132,7 +142,7 @@
                                 </Button>
                                 <Button x:Name="BatchRepairButton" Click="BatchRepair_Click" Padding="10,6" Margin="7,0,0,0"
                                         AutomationProperties.Name="一键修复" ToolTipService.ShowOnDisabled="True"
-                                        Foreground="#CCC6FF" Background="#282A46" BorderBrush="#4B4874">
+                                        Foreground="{StaticResource RepairInk}" Background="{StaticResource RepairFill}" BorderBrush="{StaticResource RepairLine}">
                                     <StackPanel Orientation="Horizontal">
                                         <fa5:ImageAwesome Icon="Solid_Wrench" Width="12" Height="12" Margin="0,0,7,0"
                                                           Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
@@ -140,7 +150,7 @@
                                     </StackPanel>
                                 </Button>
                             </StackPanel>
-                            <TextBlock x:Name="BatchScopeText" Margin="0,0,6,0" Foreground="#C6D5E6" TextWrapping="Wrap"
+                            <TextBlock x:Name="BatchScopeText" Margin="0,0,6,0" Foreground="{StaticResource DetailInk}" TextWrapping="Wrap"
                                        FontSize="12" VerticalAlignment="Center"/>
                         </DockPanel>
                     </StackPanel>
@@ -155,7 +165,7 @@
                     </ListBox.ItemContainerStyle>
                     <ListBox.ItemTemplate>
                         <DataTemplate>
-                            <Border Padding="13,11,15,11" BorderThickness="0,0,0,1" BorderBrush="#223143">
+                            <Border Padding="13,11,15,11" BorderThickness="0,0,0,1" BorderBrush="{StaticResource Rule}">
                                 <Grid>
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition/></Grid.ColumnDefinitions>
                                     <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
@@ -175,7 +185,7 @@
                                     <DockPanel Grid.Row="1" Grid.Column="1" Margin="0,6,0,0">
                                         <TextBlock DockPanel.Dock="Right" Text="{Binding Date}" Foreground="{StaticResource Muted}"
                                                    FontSize="12" Margin="6,0,0,0"/>
-                                        <TextBlock Text="{Binding Line}" ToolTip="{Binding Line}" Foreground="#B4C7DD" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding Line}" ToolTip="{Binding Line}" Foreground="{StaticResource Muted}" FontSize="12" TextTrimming="CharacterEllipsis"/>
                                     </DockPanel>
                                 </Grid>
                             </Border>
@@ -240,10 +250,10 @@
                                 </WrapPanel>
                             </StackPanel>
                         </Border>
-                        <Border x:Name="PendingBox" Background="#262C49" CornerRadius="8" Padding="10,7" Margin="0,0,0,8">
+                        <Border x:Name="PendingBox" Background="{StaticResource RepairFill}" CornerRadius="8" Padding="10,7" Margin="0,0,0,8">
                             <DockPanel>
                                 <Button DockPanel.Dock="Right" VerticalAlignment="Center" Content="移出待导入" Style="{StaticResource Link}" Click="RemovePending_Click"/>
-                                <TextBlock x:Name="PendingText" VerticalAlignment="Center" Foreground="#D0CCFF" TextWrapping="Wrap" FontSize="12"/>
+                                <TextBlock x:Name="PendingText" VerticalAlignment="Center" Foreground="{StaticResource RepairInk}" TextWrapping="Wrap" FontSize="12"/>
                             </DockPanel>
                         </Border>
                         <StackPanel x:Name="SourcesPanel">
@@ -287,7 +297,7 @@
                         </StackPanel>
                         <StackPanel x:Name="News" Margin="0,10,0,0">
                             <TextBlock x:Name="NewsTitle" Style="{StaticResource Heading}" TextWrapping="Wrap"/>
-                            <TextBlock x:Name="NewsText" Foreground="#C1D0E2" TextWrapping="Wrap" LineHeight="21" Margin="0,6,0,0"/>
+                            <TextBlock x:Name="NewsText" Foreground="{StaticResource DetailInk}" TextWrapping="Wrap" LineHeight="21" Margin="0,6,0,0"/>
                         </StackPanel>
                         <StackPanel x:Name="History" Margin="0,14,0,0">
                             <TextBlock Style="{StaticResource Heading}" Text="安装记录"/>
@@ -297,7 +307,7 @@
                         </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
-                <Border Grid.Row="1" x:Name="ImportPanel" Background="#111B27" BorderBrush="{StaticResource Rule}" BorderThickness="0,1,0,0"
+                <Border Grid.Row="1" x:Name="ImportPanel" Background="{StaticResource RailFill}" BorderBrush="{StaticResource Rule}" BorderThickness="0,1,0,0"
                         Padding="20,12">
                     <DockPanel>
                         <Button x:Name="ImportButton" DockPanel.Dock="Right" MinWidth="107"

@@ -29,7 +29,7 @@
                 <Setter Property="Width" Value="12"/>
                 <Setter Property="Height" Value="12"/>
                 <Setter Property="Margin" Value="0,0,6,0"/>
-                <Setter Property="Foreground" Value="#8FA7BF"/>
+                <Setter Property="Foreground" Value="{StaticResource Muted}"/>
             </Style>
             <DataTemplate x:Key="Metrics">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" ToolTip="{Binding Stats}"
@@ -78,7 +78,7 @@
                             <RowDefinition Height="192"/>
                         </Grid.RowDefinitions>
                         <Grid MouseLeftButtonUp="ShowListing" Cursor="Hand" SizeChanged="RoundThumbnail"
-                              Background="#101A27" ClipToBounds="True" ToolTip="{Binding Name}">
+                              Background="{StaticResource RailFill}" ClipToBounds="True" ToolTip="{Binding Name}">
                             <StackPanel x:Name="Fallback" VerticalAlignment="Center" HorizontalAlignment="Center"
                                         Margin="0,0,0,14" Visibility="Collapsed">
                                 <fa:ImageAwesome x:Name="PlaceholderGlyph" Icon="Solid_ExclamationTriangle" Width="25" Height="25" Foreground="{StaticResource WarningInk}"/>
@@ -101,8 +101,8 @@
                             </Border>
                             <StackPanel x:Name="ImageCount" Orientation="Horizontal" HorizontalAlignment="Right"
                                         Margin="0,0,14,13" VerticalAlignment="Bottom" ToolTip="预览图数量">
-                                <fa:ImageAwesome Icon="Regular_Images" Width="13" Height="13" Foreground="#F1F7FF"/>
-                                <TextBlock Text="{Binding Images.Count}" Margin="6,0,0,0" Foreground="#F1F7FF" FontSize="12"/>
+                                <fa:ImageAwesome Icon="Regular_Images" Width="13" Height="13" Foreground="{StaticResource MainInk}"/>
+                                <TextBlock Text="{Binding Images.Count}" Margin="6,0,0,0" Foreground="{StaticResource MainInk}" FontSize="12"/>
                             </StackPanel>
                         </Grid>
                         <Grid Grid.Row="1" Margin="14,9,14,13">
@@ -166,7 +166,7 @@
                         <ControlTemplate TargetType="CheckBox">
                             <StackPanel Orientation="Horizontal" Background="Transparent">
                                 <Border x:Name="Check" CornerRadius="4" BorderBrush="#627D96" BorderThickness="1"
-                                        Background="#111C29" Height="16" Width="16">
+                                        Background="{StaticResource InputFill}" Height="16" Width="16">
                                     <fa:ImageAwesome x:Name="Tick" Icon="Solid_Check" Foreground="#0D2932" Width="10" Visibility="Collapsed"/>
                                 </Border>
                                 <ContentPresenter Margin="7,0,0,0" VerticalAlignment="Center"/>
@@ -188,7 +188,7 @@
                     <TextBox x:Name="Search" Style="{StaticResource SearchField}" Padding="34,4,34,4" Height="34" KeyDown="Search_KeyDown" TextChanged="Search_Changed"
                              AutomationProperties.Name="搜索在线模组" ToolTip="按名称搜索（Ctrl+F）"/>
                     <fa:ImageAwesome Icon="Solid_Search" Width="13" HorizontalAlignment="Left" Margin="11,0,0,0"
-                                     Foreground="#8FA7BF" IsHitTestVisible="False"/>
+                                     Foreground="{StaticResource Muted}" IsHitTestVisible="False"/>
                     <TextBlock x:Name="Hint" Style="{StaticResource Caption}" IsHitTestVisible="False" Margin="34,0,28,0" Text="搜索模组"/>
                     <Button x:Name="Reset" Style="{StaticResource Quiet}" Content="×" FontSize="17" HorizontalAlignment="Right"
                             Click="Clear_Click" Visibility="Collapsed" AutomationProperties.Name="清空搜索" ToolTip="清空搜索"/>

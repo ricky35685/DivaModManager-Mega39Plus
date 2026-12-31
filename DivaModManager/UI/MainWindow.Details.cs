@@ -79,7 +79,7 @@ namespace DivaModManager
             var row = selection[0];
             var root = Path.Combine(CurrentGame.ModsFolder, folder);
             DetailName.Text = folder;
-            ClearPreview("模组预览");
+            ClearPreview("暂无预览图");
             Field(doc, "作者", row.Author);
             Field(doc, "版本", row.Version);
             if (!row.ValidConfig)

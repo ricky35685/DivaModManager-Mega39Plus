@@ -16,7 +16,7 @@
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-        <Border Background="{StaticResource PanelFill}" BorderBrush="{StaticResource Rule}" BorderThickness="0,0,0,1" Padding="20,14">
+        <Border Background="{StaticResource StageFill}" BorderBrush="{StaticResource StageLine}" BorderThickness="0,0,0,1" Padding="20,14">
             <StackPanel>
                 <DockPanel>
                     <TextBlock x:Name="Summary" DockPanel.Dock="Right" Foreground="{StaticResource Accent}" VerticalAlignment="Center"
@@ -26,12 +26,18 @@
                     </Border>
                     <TextBlock Text="自动匹配发布页" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
                 </DockPanel>
-                <TextBlock x:Name="PvNote" Style="{StaticResource Note}" Margin="0,8,0,0"/>
-                <StackPanel x:Name="Groups" Orientation="Horizontal" Margin="0,12,0,0">
-                    <Button x:Name="ReviewTab" Click="Tab_Click" Margin="0,0,8,0" AutomationProperties.Name="待确认的目录"/>
-                    <Button x:Name="MissingTab" Click="Tab_Click" Margin="0,0,8,0" AutomationProperties.Name="未找到候选的目录"/>
-                    <Button x:Name="LinkedTab" Click="Tab_Click" AutomationProperties.Name="已自动关联的目录"/>
-                </StackPanel>
+                <DockPanel>
+                    <Control DockPanel.Dock="Right" Style="{StaticResource MikuHead}" Height="88" Width="134"
+                             Margin="12,0,0,-14" VerticalAlignment="Bottom"/>
+                    <StackPanel>
+                        <TextBlock x:Name="PvNote" Style="{StaticResource Note}" Margin="0,8,0,0"/>
+                        <StackPanel x:Name="Groups" Orientation="Horizontal" Margin="0,12,0,0">
+                            <Button x:Name="ReviewTab" Click="Tab_Click" Margin="0,0,8,0" AutomationProperties.Name="待确认的目录"/>
+                            <Button x:Name="MissingTab" Click="Tab_Click" Margin="0,0,8,0" AutomationProperties.Name="未找到候选的目录"/>
+                            <Button x:Name="LinkedTab" Click="Tab_Click" AutomationProperties.Name="已自动关联的目录"/>
+                        </StackPanel>
+                    </StackPanel>
+                </DockPanel>
             </StackPanel>
         </Border>
         <DockPanel x:Name="Filters" Grid.Row="1" Margin="20,12">
@@ -45,7 +51,7 @@
                         <Border x:Name="Filter" Background="Transparent" CornerRadius="6" Padding="6" BorderThickness="1">
                             <StackPanel Orientation="Horizontal">
                                 <Grid Width="18" Height="18" Margin="0,0,6,0">
-                                    <Border x:Name="Box" Margin="1" Background="#101B28" CornerRadius="4"
+                                    <Border x:Name="Box" Margin="1" Background="{StaticResource InputFill}" CornerRadius="4"
                                             BorderThickness="1" BorderBrush="#647E94"/>
                                     <Path x:Name="Tick" Data="M5,9 L8,12 L13,6" Stroke="{StaticResource OnAccent}" StrokeThickness="2"
                                           StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Visibility="Collapsed"/>
@@ -115,7 +121,7 @@
                             <ColumnDefinition Width="146"/>
                             <ColumnDefinition Width="150"/>
                         </Grid.ColumnDefinitions>
-                        <Border Grid.ColumnSpan="5" BorderBrush="#202F40" BorderThickness="0,0,0,1" IsHitTestVisible="False"/>
+                        <Border Grid.ColumnSpan="5" BorderBrush="{StaticResource Rule}" BorderThickness="0,0,0,1" IsHitTestVisible="False"/>
                         <CheckBox x:Name="LinkCheck" IsChecked="{Binding Chosen, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Visibility="{Binding CheckVisibility}"
                                   Style="{StaticResource BatchCheck}" AutomationProperties.Name="{Binding Label}"/>
                         <fa:ImageAwesome Icon="Solid_CheckCircle" Width="16" Height="16" Foreground="{StaticResource Accent}"
@@ -166,7 +172,7 @@
                     </Grid>
                     <DataTemplate.Triggers>
                         <DataTrigger Binding="{Binding Chosen}" Value="True">
-                            <Setter TargetName="Folder" Property="Foreground" Value="#8AF4DD"/>
+                            <Setter TargetName="Folder" Property="Foreground" Value="{StaticResource Accent}"/>
                         </DataTrigger>
                     </DataTemplate.Triggers>
                 </DataTemplate>
@@ -176,7 +182,7 @@
             <TextBlock x:Name="EmptyHeading" Text="没有符合条件的候选" Style="{StaticResource Heading}" HorizontalAlignment="Center"/>
             <TextBlock x:Name="EmptyHint" Style="{StaticResource Note}" Margin="0,9"/>
         </StackPanel>
-        <Border Grid.Row="4" Background="#111B29" BorderBrush="{StaticResource Rule}" BorderThickness="0,1,0,0" Padding="20,14">
+        <Border Grid.Row="4" Background="{StaticResource InputFill}" BorderBrush="{StaticResource Rule}" BorderThickness="0,1,0,0" Padding="20,14">
             <DockPanel>
                 <Button x:Name="Confirm" MinWidth="128" DockPanel.Dock="Right" Style="{StaticResource Primary}" Click="Confirm_Click"/>
                 <Button x:Name="CancelLookup" DockPanel.Dock="Right" Content="取消查找" Visibility="Collapsed" Click="CancelLookup_Click"/>

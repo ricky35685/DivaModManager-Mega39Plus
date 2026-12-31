@@ -17,7 +17,7 @@
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-        <Border Background="{StaticResource PanelFill}" BorderBrush="{StaticResource Rule}" BorderThickness="0,0,0,1" Padding="20,14,20,12">
+        <Border Background="{StaticResource StageFill}" BorderBrush="{StaticResource StageLine}" BorderThickness="0,0,0,1" Padding="20,14,20,12">
             <StackPanel>
                 <DockPanel>
                     <Button x:Name="Install" Style="{StaticResource Primary}" DockPanel.Dock="Right" Margin="12,0,0,0"
@@ -66,7 +66,7 @@
             </ListBox.ItemContainerStyle>
             <ListBox.ItemTemplate>
                 <DataTemplate>
-                    <Border BorderThickness="0,0,0,1" BorderBrush="#202F40" Padding="15,10,20,10">
+                    <Border BorderThickness="0,0,0,1" BorderBrush="{StaticResource Rule}" Padding="15,10,20,10">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="45"/>
@@ -123,7 +123,7 @@
                                 <Condition Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="Playing"/>
                             </MultiDataTrigger.Conditions>
                             <Setter TargetName="ListenIcon" Property="Text" Value="&#xE769;"/>
-                            <Setter TargetName="TitleText" Property="Foreground" Value="#8AF4DD"/>
+                            <Setter TargetName="TitleText" Property="Foreground" Value="{StaticResource Accent}"/>
                             <Setter TargetName="ListenButton" Property="BorderBrush" Value="{StaticResource Accent}"/>
                         </MultiDataTrigger>
                     </DataTemplate.Triggers>
@@ -132,7 +132,7 @@
         </ListBox>
         <TextBlock x:Name="Empty" Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Center"
                    Foreground="{StaticResource Muted}" Text="没有匹配的曲目" Visibility="Collapsed"/>
-        <Border Grid.Row="3" Padding="20,11" Background="#111B29" BorderBrush="{StaticResource Rule}" BorderThickness="0,1,0,0">
+        <Border Grid.Row="3" Padding="20,11" Background="{StaticResource InputFill}" BorderBrush="{StaticResource Rule}" BorderThickness="0,1,0,0">
             <StackPanel>
                 <Grid x:Name="Current" Margin="0,0,0,8">
                     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>

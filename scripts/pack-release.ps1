@@ -146,6 +146,8 @@ try {
         'THIRD-PARTY-NOTICES.md' = (Join-Path $repositoryRoot 'THIRD-PARTY-NOTICES.md')
         'RELEASE-NOTES.md' = $releaseNotesPath
     }
+    $previousNotes = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot 'docs') -File -Filter 'RELEASE_NOTES_*.md' |
+        Where-Object { $_.Name -ne "RELEASE_NOTES_$Version.md" } | ForEach-Object { "docs/$($_.Name)" })
     foreach ($guideName in $guideFiles.Keys) {
         $guideBody = [IO.File]::ReadAllText($guideFiles[$guideName])
         $guideBody = $guideBody.Replace('](../../releases)', "]($baseUrl/releases)")
@@ -153,8 +155,7 @@ try {
         $guideBody = $guideBody.Replace("](docs/RELEASE_NOTES_$Version.md)", '](RELEASE-NOTES.md)')
         $guideBody = $guideBody.Replace('](DivaModManager/ThirdParty/MikuMikuLibrary)', '](licenses/MikuMikuLibrary/README.md)')
         $guideBody = $guideBody.Replace('](DivaModManager/ThirdParty/MikuMikuLibrary/', '](licenses/MikuMikuLibrary/')
-        foreach ($webOnly in @('scripts/ZhAudit/README.md', 'CHANGELOG.md', 'docs/RELEASE_NOTES_1.5.0.md',
-            'docs/RELEASE_NOTES_1.6.0-preview.6.md', 'docs/RELEASE_NOTES_1.6.0-preview.7.md')) {
+        foreach ($webOnly in @('scripts/ZhAudit/README.md', 'CHANGELOG.md') + $previousNotes) {
             $guideBody = $guideBody.Replace("]($webOnly)", "]($baseUrl/blob/$commit/$webOnly)")
         }
         [IO.File]::WriteAllText((Join-Path $packageRoot $guideName), $guideBody)

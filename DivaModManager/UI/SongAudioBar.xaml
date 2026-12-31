@@ -80,7 +80,7 @@
                 <Setter Property="Height" Value="30"/>
                 <Setter Property="Padding" Value="2"/>
                 <Setter Property="FontSize" Value="15"/>
-                <Setter Property="Foreground" Value="#C4D7EA"/>
+                <Setter Property="Foreground" Value="{StaticResource DetailInk}"/>
             </Style>
         </ResourceDictionary>
     </UserControl.Resources>
