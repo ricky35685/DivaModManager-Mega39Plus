@@ -8,6 +8,7 @@ using MikuMikuLibrary.Sprites;
 using MikuMikuLibrary.Textures;
 using System;
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -116,6 +117,9 @@ namespace DivaModManager
         private readonly Lazy<GlobalLooseArchiveIndex> globalLooseArchiveIndex;
         private int globalDatabaseIndexBuildCount;
         private int archiveSnapshotBuildCount;
+        private bool PlaylistOnly { get; init; }
+
+        internal static SongArtworkService ForPlaylist() => new(String.Empty) { PlaylistOnly = true };
 
         public SongArtworkService(string modsFolder, SongEditService editService = null)
         {
@@ -382,6 +386,145 @@ namespace DivaModManager
             };
         }
 
+        // List covers share the same provider and sprite selection as the
+        // details panel. Downsample before encoding so a virtualized row never
+        // holds a full game texture or a full-resolution PNG.
+        internal SongArtworkPreview LoadListCover(SongEntry song, bool scanned, CancellationToken token,
+            Action<SongArtworkKind> prepare = null)
+        {
+            if (song == null || song.IsMetadataFragment || song.IsOrphanResourceEntry)
+                return null;
+            token.ThrowIfCancellationRequested();
+            if (String.IsNullOrWhiteSpace(song.ModRoot) || String.IsNullOrWhiteSpace(song.ContentRoot))
+                return null;
+            SongEditService.ValidatePathUnderRoot(song.ModRoot, Path.Combine(song.ContentRoot, "rom", "2d", "mod_spr_db.bin"));
+            foreach (var kind in new[] { SongArtworkKind.Jacket, SongArtworkKind.Thumbnail, SongArtworkKind.Background })
+            {
+                token.ThrowIfCancellationRequested();
+                if (scanned && !(kind switch
+                {
+                    SongArtworkKind.Jacket => song.JacketExists,
+                    SongArtworkKind.Thumbnail => song.ThumbnailExists,
+                    _ => song.BackgroundExists
+                }))
+                    continue;
+                try
+                {
+                    prepare?.Invoke(kind);
+                    var location = ResolveLocation(song, kind, PlaylistOnly, token);
+                    if (location == null)
+                        continue;
+                    SongEditService.ValidatePathUnderRoot(location.OwnerContentRoot, location.ArchivePath);
+                    using var archiveSource = OpenCoverArchive(location.ArchivePath);
+                    using var archive = BinaryFile.Load<FarcArchive>(archiveSource, true);
+                    // A merged in-game atlas can be much larger than one
+                    // package. It is never taken from a downloaded preview.
+                    var limit = !PlaylistOnly && IsThumbnailManagerPath(location.ArchivePath)
+                        ? 320 * 1024 * 1024 : CoverLimit;
+                    return ReadSpriteEntry(archive, location.InternalFileName, token,
+                        stream => RenderCover(stream, location, song.PvId, kind, token), limit);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+                {
+                    // A broken jacket must not suppress the thumbnail/background.
+                }
+            }
+            return null;
+        }
+
+        // Read the selected texture rather than allocating every mip of every
+        // atlas in a set. An automatic row preview only supports bounded classic
+        // SPR/TXP records. The explicit full preview and editor use the library.
+        private const int CoverLimit = 64 * 1024 * 1024;
+
+        private static SpriteSetStructureSnapshot CoverStructure(MemoryStream stream)
+        {
+            ReadOnlySpan<byte> bytes = stream.GetBuffer().AsSpan(0, (int)stream.Length);
+            if (bytes.Length < 32 || Integer(bytes, 0) != 0 || Integer(bytes, 12) is < 1 or > 16384)
+                throw new InvalidDataException("无法读取此选歌图集。");
+            var txp = bytes[Integer(bytes, 4)..];
+            if (Integer(txp, 0) != 0x03505854 || Integer(txp, 4) is < 1 or > 4096)
+                throw new InvalidDataException("无法读取此贴图集。");
+            var levels = 0;
+            for (var i = 0; i < Integer(txp, 4); i++)
+            {
+                var texture = txp[Integer(txp, 12 + i * 4)..];
+                var count = Integer(texture, 4);
+                if (count is < 1 or > 32 || (levels += count) > 32768)
+                    throw new InvalidDataException("贴图层数超过预览范围。");
+            }
+            return ClassicStructure(bytes, txp);
+        }
+
+        private static SongArtworkPreview RenderCover(MemoryStream data, ArtworkLocation location, int pvId,
+            SongArtworkKind kind, CancellationToken token)
+        {
+            var set = CoverStructure(data);
+            var sprite = SelectSprite(set, location, pvId, kind);
+            ValidateSprite(set, sprite);
+            token.ThrowIfCancellationRequested();
+
+            ReadOnlySpan<byte> bytes = data.GetBuffer().AsSpan(0, (int)data.Length);
+            var txp = bytes[Integer(bytes, 4)..];
+            var index = (int)sprite.TextureIndex;
+            var texture = txp[Integer(txp, 12 + index * 4)..];
+            if (((Integer(texture, 8) >> 8) & 255) != 1)
+                throw new InvalidDataException("不支持数组纹理。");
+            var first = ReadLevel(texture, 0);
+            var ycbcr = first.Format == TextureFormat.ATI2 && Integer(texture, 4) == 2;
+            var levels = new SubTexture[1, ycbcr ? 2 : 1];
+            levels[0, 0] = first;
+            if (ycbcr)
+            {
+                var chroma = ReadLevel(texture, 1);
+                if (chroma.Format != TextureFormat.ATI2)
+                    throw new InvalidDataException("色度贴图的格式不正确。");
+                levels[0, 1] = chroma;
+            }
+            token.ThrowIfCancellationRequested();
+            using var atlas = DecodeTexture(new Texture(levels));
+            token.ThrowIfCancellationRequested();
+            atlas.RotateFlip(RotateFlipType.Rotate180FlipX);
+            using var cropped = ResizeCover(atlas, GetSpriteRectangle(sprite, atlas.Width, atlas.Height));
+            using var output = new MemoryStream();
+            cropped.Save(output, ImageFormat.Png);
+            var description = String.Equals("2d", location.SourceDescription, StringComparison.OrdinalIgnoreCase)
+                ? Path.GetFileName(location.ArchivePath) : location.SourceDescription;
+            return new SongArtworkPreview(kind, output.ToArray(), cropped.Width, cropped.Height,
+                description, location.ArchivePath, false, description);
+
+            static SubTexture ReadLevel(ReadOnlySpan<byte> texture, int level)
+            {
+                var source = texture[Integer(texture, 12 + level * 4)..];
+                var width = Integer(source, 4);
+                var height = Integer(source, 8);
+                var format = (TextureFormat)Integer(source, 12);
+                if (width is < 1 or > 8192 || height is < 1 or > 8192 || (long)width * height > 8388608)
+                    throw new InvalidDataException("贴图尺寸超出列表预览范围。");
+                var sub = new SubTexture(width, height, format);
+                if (sub.Data.Length > Integer(source, 20))
+                    throw new InvalidDataException("贴图内容不完整。");
+                source.Slice(24, sub.Data.Length).CopyTo(sub.Data);
+                return sub;
+            }
+        }
+
+        private static Bitmap ResizeCover(Bitmap source, Rectangle area)
+        {
+            var scale = Math.Min(1.0, Math.Min(224.0 / area.Width, 126.0 / area.Height));
+            var image = new Bitmap(Math.Max(1, (int)Math.Round(area.Width * scale)),
+                Math.Max(1, (int)Math.Round(area.Height * scale)), DrawingPixelFormat.Format32bppArgb);
+            try
+            {
+                using var graphics = Graphics.FromImage(image);
+                graphics.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                graphics.DrawImage(source, new Rectangle(0, 0, image.Width, image.Height), area, GraphicsUnit.Pixel);
+                return image;
+            }
+            catch { image.Dispose(); throw; }
+        }
+
         private SongArtworkPreview LoadPreview(
             SongEntry song,
             SongArtworkKind kind,
@@ -408,8 +551,10 @@ namespace DivaModManager
                 var sprite = SelectSprite(spriteSet, location, song.PvId, kind);
                 ValidateSprite(spriteSet, sprite);
 
+                cancellationToken.ThrowIfCancellationRequested();
                 var texture = textureSet.Textures[(int)sprite.TextureIndex];
                 using var atlas = DecodeTexture(texture);
+                cancellationToken.ThrowIfCancellationRequested();
                 atlas.RotateFlip(RotateFlipType.Rotate180FlipX);
                 var rectangle = GetSpriteRectangle(sprite, atlas.Width, atlas.Height);
                 using var cropped = atlas.Clone(rectangle, DrawingPixelFormat.Format32bppArgb);
@@ -752,7 +897,10 @@ namespace DivaModManager
                 }
             }
 
-            using var database = BinaryFile.Load<SpriteDatabase>(path);
+            using var input = OpenArchiveSource(path);
+            if (PlaylistOnly)
+                ValidateCoverDatabase(input);
+            using var database = BinaryFile.Load<SpriteDatabase>(input, true);
             var entries = database.SpriteSets
                 .SelectMany(set => set.Sprites.Select(sprite => new SpriteDatabaseEntry(
                     sprite.Name,
@@ -772,6 +920,43 @@ namespace DivaModManager
             return snapshot;
         }
 
+        // Only classic, bounded song databases are consumed automatically
+        // while inspecting a package. A missing/invalid DB still permits a
+        // loose sprite whose internal name uniquely identifies the song.
+        private static void ValidateCoverDatabase(FileStream input)
+        {
+            if (input.Length is < 16 or > 16777216)
+                throw new InvalidDataException("选歌图集索引大小异常。");
+            var bytes = new byte[input.Length];
+            if (input.Read(bytes, 0, bytes.Length) != bytes.Length)
+                throw new InvalidDataException("选歌图集索引不完整。");
+            input.Position = 0;
+            var sets = Integer(bytes, 0);
+            var records = Integer(bytes, 8);
+            if (sets is < 0 or > 4096 || records is < 0 or > 65536)
+                throw new InvalidDataException("选歌图集索引条目过多。");
+            var setTable = bytes.AsSpan(Integer(bytes, 4), sets * 16);
+            var spriteTable = bytes.AsSpan(Integer(bytes, 12), records * 12);
+            var total = 0;
+            for (var i = 0; i < sets; i++)
+            {
+                ValidateName(Integer(setTable, i * 16 + 4));
+                ValidateName(Integer(setTable, i * 16 + 8));
+            }
+            for (var i = 0; i < records; i++)
+                ValidateName(Integer(spriteTable, i * 12 + 4));
+
+            void ValidateName(int offset)
+            {
+                if (offset == 0)
+                    return;
+                var name = bytes.AsSpan(offset);
+                var length = name[..Math.Min(name.Length, 1024)].IndexOf((byte)0);
+                if (length < 0 || (total += length) > 8 * 1024 * 1024)
+                    throw new InvalidDataException("选歌图集索引中的名称无效。");
+            }
+        }
+
         private static SpriteSet ReadSpriteSet(FarcArchive archive, string name, CancellationToken token) =>
             ReadSpriteEntry(archive, name, token, stream => BinaryFile.Load<SpriteSet>(stream));
 
@@ -780,13 +965,13 @@ namespace DivaModManager
         // already knows the uncompressed length, and SpriteSet fully loads
         // its own data, so we can release the scratch space immediately.
         private static T ReadSpriteEntry<T>(FarcArchive archive, string name, CancellationToken token,
-            Func<MemoryStream, T> read)
+            Func<MemoryStream, T> read, int maxSize = 1024 * 1024 * 1024)
         {
             token.ThrowIfCancellationRequested();
             using var entry = archive.Open(name, EntryStreamMode.OriginalStream);
             using var source = entry.Source;
-            if (source.Length <= 0 || source.Length > 1024L * 1024 * 1024)
-                throw new InvalidDataException("图片档内部文件为空或超过 1 GiB。");
+            if (source.Length <= 0 || source.Length > maxSize)
+                throw new InvalidDataException($"图片档内部文件为空或超过 {maxSize / (1024 * 1024)} MiB。");
             var length = (int)source.Length;
             var pooled = length <= 16 * 1024 * 1024;
             var buffer = pooled ? ArrayPool<byte>.Shared.Rent(length) : GC.AllocateUninitializedArray<byte>(length);
@@ -829,7 +1014,7 @@ namespace DivaModManager
             Interlocked.Increment(ref archiveSnapshotBuildCount);
             try
             {
-                using var archiveSource = OpenArchiveSource(path);
+                using var archiveSource = PlaylistOnly ? OpenCoverArchive(path) : OpenArchiveSource(path);
                 using var archive = BinaryFile.Load<FarcArchive>(archiveSource, true);
                 var fileNames = archive.FileNames.ToArray();
                 var spriteSets = new Dictionary<string, SpriteSetStructureSnapshot>(
@@ -838,7 +1023,9 @@ namespace DivaModManager
                 {
                     try
                     {
-                        spriteSets[internalName] = ReadSpriteEntry(archive, internalName, token, ReadSpriteStructure);
+                        spriteSets[internalName] = PlaylistOnly
+                            ? ReadSpriteEntry(archive, internalName, token, CoverStructure, CoverLimit)
+                            : ReadSpriteEntry(archive, internalName, token, ReadSpriteStructure);
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
@@ -873,11 +1060,7 @@ namespace DivaModManager
             ArchiveStructureSnapshot snapshot;
             try
             {
-                using var archiveSource = new FileStream(
-                    path,
-                    FileMode.Open,
-                    FileAccess.Read,
-                    FileShare.ReadWrite | FileShare.Delete);
+                using var archiveSource = PlaylistOnly ? OpenCoverArchive(path) : OpenArchiveSource(path);
                 using var archive = BinaryFile.Load<FarcArchive>(archiveSource, true);
                 snapshot = new ArchiveStructureSnapshot(
                     archive.FileNames.ToArray(),
@@ -1150,6 +1333,8 @@ namespace DivaModManager
                 return null;
 
             var normalizedSetName = Path.GetFileName(setFileName ?? String.Empty);
+            if (normalizedSetName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                return null;
             if (String.IsNullOrWhiteSpace(Path.GetExtension(normalizedSetName)))
                 normalizedSetName += ".bin";
             var setStem = Path.GetFileNameWithoutExtension(normalizedSetName);
@@ -2292,15 +2477,22 @@ namespace DivaModManager
             return (byte)Math.Clamp((r * 299 + g * 587 + b * 114 + 500) / 1000, 0, 255);
         }
 
-        private static IReadOnlyList<string> GetRawIds(SongEntry song)
+        internal static IReadOnlyList<string> GetRawIds(SongEntry song)
         {
             var ids = new List<string>();
-            AddUnique(ids, song.RawPvId);
+            AddId(song.RawPvId);
             foreach (var rawId in song.RawPvIds)
-                AddUnique(ids, rawId);
+                AddId(rawId);
             AddUnique(ids, song.PvId.ToString(CultureInfo.InvariantCulture));
             AddUnique(ids, song.PvId.ToString("D3", CultureInfo.InvariantCulture));
             return ids;
+
+            void AddId(string raw)
+            {
+                if (raw is { Length: > 0 and <= 32 } && raw.All(c => c is >= '0' and <= '9') &&
+                    Int32.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id == song.PvId)
+                    AddUnique(ids, raw);
+            }
         }
 
         private static IEnumerable<string> EnumerateSpriteDatabases(string contentRoot)
@@ -2396,6 +2588,31 @@ namespace DivaModManager
         private static FileStream OpenArchiveSource(string path)
         {
             return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        }
+
+        private static FileStream OpenCoverArchive(string path)
+        {
+            var root = Directory.GetParent(path)?.Parent?.Parent?.FullName;
+            if (root == null)
+                throw new InvalidDataException("选歌图集目录无效。");
+            SongEditService.ValidatePathUnderRoot(root, path);
+            var input = OpenArchiveSource(path);
+            try
+            {
+                Span<byte> header = stackalloc byte[28];
+                if (input.Length is < 28 or > 134217728 || input.Read(header) != header.Length)
+                    throw new InvalidDataException("选歌图集文件大小异常。");
+                var size = BinaryPrimitives.ReadUInt32BigEndian(header[4..]);
+                var signature = BinaryPrimitives.ReadUInt32BigEndian(header);
+                if (size > 1024 * 1024 || size + 8 > input.Length ||
+                    signature == 0x46415243 && ((BinaryPrimitives.ReadUInt32BigEndian(header[8..]) & 4) != 0 ||
+                        BinaryPrimitives.ReadUInt32BigEndian(header[20..]) > size ||
+                        BinaryPrimitives.ReadUInt32BigEndian(header[24..]) > size))
+                    throw new InvalidDataException("选歌图集头不支持列表预览。");
+                input.Position = 0;
+                return input;
+            }
+            catch { input.Dispose(); throw; }
         }
 
         private static void AddUnique(ICollection<string> values, string value)

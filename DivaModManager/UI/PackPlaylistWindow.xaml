@@ -47,6 +47,8 @@
             </DockPanel>
         </Border>
         <ListBox Grid.Row="2" x:Name="Songs" VirtualizingPanel.ScrollUnit="Pixel" SelectionChanged="Songs_Changed"
+                 VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                 VirtualizingPanel.CacheLength="0" ScrollViewer.CanContentScroll="True"
                  MouseDoubleClick="Songs_DoubleClick" AutomationProperties.Name="包内歌曲">
             <ListBox.ItemContainerStyle>
                 <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
@@ -60,6 +62,7 @@
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="45"/>
+                                <ColumnDefinition Width="80"/>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="78"/>
                                 <ColumnDefinition Width="78"/>
@@ -69,7 +72,8 @@
                                     ToolTip="试听或暂停这首歌" AutomationProperties.Name="{Binding Title}">
                                 <TextBlock x:Name="ListenIcon" FontFamily="Segoe MDL2 Assets" FontSize="16" Text="&#xE768;"/>
                             </Button>
-                            <StackPanel Grid.Column="1">
+                            <ui:SongCover Grid.Column="1" DataContext="{Binding Entry}" HorizontalAlignment="Left"/>
+                            <StackPanel Grid.Column="2" VerticalAlignment="Center">
                                 <DockPanel>
                                     <Border x:Name="Added" DockPanel.Dock="Left" CornerRadius="4" Background="#175446"
                                             Margin="0,0,8,0" Padding="6,2" VerticalAlignment="Center" Visibility="Collapsed">
@@ -81,9 +85,9 @@
                                 <TextBlock Text="{Binding Detail}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}"
                                            Foreground="#AFBEC4" FontSize="12" Margin="0,4,0,0"/>
                             </StackPanel>
-                            <TextBlock x:Name="Level" Grid.Column="2" Text="{Binding Difficulty}" HorizontalAlignment="Right"
+                            <TextBlock x:Name="Level" Grid.Column="3" Text="{Binding Difficulty}" HorizontalAlignment="Right"
                                        Foreground="#C6D6D8" FontSize="12" ToolTip="{Binding Difficulties}" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="3" Text="{Binding Pv}" HorizontalAlignment="Right" Foreground="{StaticResource Muted}"
+                            <TextBlock Grid.Column="4" Text="{Binding Pv}" HorizontalAlignment="Right" Foreground="{StaticResource Muted}"
                                        VerticalAlignment="Center" FontSize="12"/>
                         </Grid>
                     </Border>

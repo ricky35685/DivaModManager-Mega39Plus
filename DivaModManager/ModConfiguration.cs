@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using Tomlyn;
 using Tomlyn.Model;
+using Tomlyn.Syntax;
 
 namespace DivaModManager
 {
@@ -35,6 +36,8 @@ namespace DivaModManager
         internal bool Enabled => !values.TryGetValue("enabled", out var raw) ||
             (raw is bool active ? active : throw new InvalidDataException("enabled 必须为 true 或 false。"));
 
+        internal string ContentStamp => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+
         internal void CheckModsFolder(string folder)
         {
             if (!values.TryGetValue("mods", out var value))
@@ -60,6 +63,59 @@ namespace DivaModManager
         internal Change SetEnabled(bool enabled) =>
             Enabled == enabled ? null : Prepare("enabled", enabled ? "true" : "false");
 
+        internal string[] ResourceIncludes
+        {
+            get
+            {
+                if (values.TryGetValue("dll", out var dll) && dll is not TomlArray { Count: 0 })
+                    throw new InvalidDataException("配置声明了插件，请按作者说明安装并核对 dll。");
+                if (!values.TryGetValue("include", out var raw))
+                    return Array.Empty<string>();
+                if (raw is not TomlArray paths || paths.Any(item => item is not string s || String.IsNullOrWhiteSpace(s)))
+                    throw new InvalidDataException("include 必须是有效的目录名数组。");
+                return paths.Cast<string>().ToArray();
+            }
+        }
+
+        // Keep commented-out choices inside the array. Insert the separator
+        // before an inline comment, never at the end of the comment text.
+        internal Change AppendIncludes(string[] additions)
+        {
+            var previous = ResourceIncludes;
+            var text = Toml.FromModel(new TomlTable { ["include"] = additions });
+            var literal = text[(text.IndexOf('=') + 1)..].Trim();
+            if (!values.ContainsKey("include"))
+                return Prepare("include", literal);
+
+            if (RootValue("include") is not ArraySyntax array)
+                throw new InvalidDataException("无法定位 include 数组。");
+            var last = array.Items.LastOrDefault();
+            var pos = array.CloseBracket.Span.Start.Offset;
+            var content = literal[1..^1].Trim();
+            var next = source;
+            var line = source.LastIndexOf('\n', pos) + 1;
+            var indent = source[line..pos];
+            if (String.IsNullOrWhiteSpace(indent))
+                content = "    " + content + (last?.Comma != null ? "," : "") +
+                    (source.Contains("\r\n") ? "\r\n" : "\n") + indent;
+            else if (last != null && !Char.IsWhiteSpace(source[pos - 1]))
+                content = " " + content;
+            next = next.Insert(pos, content);
+            if (last != null && last.Comma == null)
+                next = next.Insert(last.Value.Span.End.Offset + 1, ",");
+            if (!Toml.TryToModel(next, out TomlTable check, out _) ||
+                !check.TryGetValue("include", out var raw) || raw is not TomlArray paths ||
+                !paths.SequenceEqual(previous.Concat(additions)))
+                throw new InvalidDataException("新增 include 未通过核对，原配置保持不变。");
+            return new Change(path, bytes, Utf8.GetBytes(bom ? "\uFEFF" + next : next));
+        }
+
+        private ValueSyntax RootValue(string field) => Toml.Parse(source).KeyValues.FirstOrDefault(pair =>
+        {
+            var span = pair.Key.Span;
+            return source[span.Start.Offset..(span.End.Offset + 1)].Trim().Trim('"', '\'') == field;
+        })?.Value;
+
         internal Change SetPriority(IEnumerable<string> names)
         {
             var desired = names.ToArray();
@@ -74,14 +130,10 @@ namespace DivaModManager
             string next;
             if (values.ContainsKey(field))
             {
-                var entry = Toml.Parse(source).KeyValues.FirstOrDefault(pair =>
-                {
-                    var span = pair.Key.Span;
-                    return source[span.Start.Offset..(span.End.Offset + 1)].Trim().Trim('"', '\'') == field;
-                });
-                if (entry?.Value == null)
+                var value = RootValue(field);
+                if (value == null)
                     throw new InvalidDataException($"无法定位 {field}，未改动原文件。");
-                var span = entry.Value.Span;
+                var span = value.Span;
                 next = source[..span.Start.Offset] + literal + source[(span.End.Offset + 1)..];
             }
             else

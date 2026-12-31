@@ -97,7 +97,7 @@ public sealed class PackPlaylistTests
     [Theory]
     [InlineData("preview-solid.7z")]
     [InlineData("preview-store.rar")]
-    public void SequentialArchivesExtractOnlyMetadataAndAudio(string name)
+    public void SequentialArchivesSkipMoviesAndKeepAudioForPreview(string name)
     {
         using var temp = new PackWorkspace();
         using (var playlist = PackPlaylist.Open(Fixture(name), temp.Mods, null, default))
@@ -110,6 +110,60 @@ public sealed class PackPlaylistTests
             Assert.Empty(Directory.GetFiles(extracted, "*.mp4", SearchOption.AllDirectories));
             using var decoder = new PreviewDecoder(audio, default);
             Assert.Equal(TimeSpan.FromMilliseconds(100), decoder.Duration);
+        }
+        Assert.Empty(Workspaces(temp));
+    }
+
+    [Fact]
+    public void ChangingZipAfterReadingMetadataInvalidatesDeferredMembers()
+    {
+        using var temp = new PackWorkspace();
+        var root = temp.CreatePack("incoming", "1", 9901);
+        Pulse(root, "pv_9901");
+        var file = Path.Combine(temp.Root, "changed.zip");
+        ZipFile.CreateFromDirectory(root, file);
+        using var playlist = PackPlaylist.Open(file, temp.Mods, null, default);
+        var audio = Assert.Single(Assert.Single(playlist.Tracks).Files);
+        File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(-1));
+        Assert.Throws<InvalidDataException>(() => audio.Open(default));
+    }
+
+    [Fact]
+    public void PreviewArchiveIndexesSelectedArtworkOnlyAndDefersZipEntries()
+    {
+        using var temp = new PackWorkspace();
+        var file = Path.Combine(temp.Root, "test.zip");
+        using (ZipFile.Open(file, ZipArchiveMode.Create)) { }
+        using var archive = new PreviewArchive(file, temp.Mods);
+        string Art(string name) => Path.Combine(archive.Workspace, "rom", "2d", name);
+        Assert.True(archive.ShouldExtract(Art("spr_sel_pv9901.farc"), 96));
+        Assert.True(archive.ShouldExtract(Art("spr_sel_pvtmb_pack.farc"), 96));
+        Assert.True(archive.ShouldExtract(Art("mod_spr_db.bin"), 96));
+        Assert.False(archive.ShouldExtract(Art("spr_sel_pv9902.farc"), 0));
+        Assert.False(archive.ShouldExtract(Art("spr_sel_pv9903.farc"), 129L * 1024 * 1024));
+        Assert.False(archive.ShouldExtract(Art("spr_module.farc"), 96));
+        Assert.False(archive.ShouldExtract(Path.Combine(archive.Workspace, "spr_sel_pv9904.farc"), 96));
+        Assert.False(archive.ShouldExtract(Art("spr_sel_pv9905.farc"), 96, "member"));
+        Assert.Throws<InvalidDataException>(() => archive.ShouldExtract(Art("SPR_SEL_PV9905.FARC"), 96, "other"));
+    }
+
+    [Fact]
+    public void CorruptOptionalArtDoesNotPreventZipAudioPlayback()
+    {
+        using var temp = new PackWorkspace();
+        var root = temp.CreatePack("incoming", "1", 9901);
+        Pulse(root, "pv_9901");
+        var art = Directory.CreateDirectory(Path.Combine(root, "rom", "2d")).FullName;
+        File.WriteAllText(Path.Combine(art, "mod_spr_db.bin"), "invalid");
+        File.WriteAllText(Path.Combine(art, "spr_sel_pv9901.farc"), "invalid");
+        var file = Path.Combine(temp.Root, "test.zip");
+        ZipFile.CreateFromDirectory(root, file);
+        using (var playlist = PackPlaylist.Open(file, temp.Mods, null, default))
+        {
+            var track = Assert.Single(playlist.Tracks);
+            Assert.Null(playlist.ReadCover(track.Entry, default));
+            using var decoder = new PreviewDecoder(Assert.Single(track.Files), default);
+            Assert.Equal(TimeSpan.FromSeconds(1), decoder.Duration);
         }
         Assert.Empty(Workspaces(temp));
     }

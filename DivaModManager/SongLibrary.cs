@@ -146,6 +146,7 @@ namespace DivaModManager
         internal IReadOnlyList<LibrarySong> Songs { get; set; } = Array.Empty<LibrarySong>();
         internal string OrderNote { get; set; }
         internal bool VerifiedAudio { get; init; }
+        internal string VerifiedPack { get; set; }
         private DateTimeOffset ScanTime { get; } = DateTimeOffset.Now;
         internal int Problems(SongConcern kind) => Songs.Count(song => song.Has(kind)) +
             Packs.Count(p => p.Songs.Count == 0 && p.Has(kind));
@@ -156,8 +157,14 @@ namespace DivaModManager
         {
             var text = new StringBuilder();
             text.AppendLine("MEGA39+ 曲包检查报告");
-            text.AppendLine($"{ScanTime:yyyy-MM-dd HH:mm:ss zzz}  ·  " +
-                (VerifiedAudio ? "深度检查，含本地选歌片段静音解码" : "常规检查，未解码选歌片段"));
+            var scope = "常规检查，未解码选歌片段";
+            if (VerifiedAudio)
+                scope = "深度检查，含本地选歌片段静音解码";
+            else if (VerifiedPack != null && selected == null)
+                scope = $"仅「{Path.GetRelativePath(Folder, VerifiedPack)}」深度检查，含本地选歌片段静音解码。其余曲包为常规检查";
+            else if (VerifiedPack != null && String.Equals(VerifiedPack, selected?.Root, StringComparison.OrdinalIgnoreCase))
+                scope = "单包深度检查，含本地选歌片段静音解码";
+            text.AppendLine($"{ScanTime:yyyy-MM-dd HH:mm:ss zzz}  ·  {scope}");
             text.AppendLine(OrderNote);
             text.AppendLine("只读静态检查。未运行游戏或插件，选歌风险需要在游戏中复核。报告含本地路径。");
             foreach (var pack in Packs.Where(p => selected == null || p == selected))

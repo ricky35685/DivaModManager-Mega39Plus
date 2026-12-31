@@ -39,6 +39,29 @@ namespace DivaModManager
 
         private void PackSession_Changed() => UpdatePackBadge(packSession);
 
+        // Looking at a local repair should not opt the user into update checks.
+        internal SongPackSession GetRepairSession(string path) =>
+            GetPackSession(path, false) ?? new SongPackSession(path, new SongPackStore(path));
+
+        internal void ShowRepair(PackRepairWindow window)
+        {
+            var watch = RepairWatcher();
+            window.ImportingChanged += watch;
+            try { window.ShowDialog(); }
+            finally { watch(false); }
+        }
+
+        internal Action<bool> RepairWatcher()
+        {
+            var watcher = ModsWatcher;
+            var watching = watcher?.EnableRaisingEvents == true;
+            return writing =>
+            {
+                if (watching)
+                    watcher.EnableRaisingEvents = !writing;
+            };
+        }
+
         private void RefreshPackBadge()
         {
             var path = Global.config.Configs[Global.config.CurrentGame].ModsFolder;

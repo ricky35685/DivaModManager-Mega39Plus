@@ -457,7 +457,7 @@ namespace DivaModManager
                     desiredName = "Imported Song";
                 Directory.CreateDirectory(Path.GetDirectoryName(stagingPath));
                 if (archive)
-                    Directory.Move(packageRoot, stagingPath);
+                    MovePackageDirectory(packageRoot, stagingPath, cancellationToken);
                 else
                     CopyDirectorySafely(packageRoot, stagingPath, cancellationToken);
 
@@ -470,7 +470,7 @@ namespace DivaModManager
                 cancellationToken.ThrowIfCancellationRequested();
                 if (request != null)
                     return InstallTrackedPackage(request, stagingPath, targetPath, oldSongs, importedSongs, existingConflicts, cancellationToken);
-                Directory.Move(stagingPath, targetPath);
+                MovePackageDirectory(stagingPath, targetPath, cancellationToken);
 
                 return SongEditResult.Succeeded(
                     $"歌曲包已作为独立 Mod 导入：{Path.GetFileName(targetPath)}" + ModLoader.RegisterInstall(targetPath),
@@ -487,6 +487,31 @@ namespace DivaModManager
             finally
             {
                 TryDeleteDirectory(importWorkspace);
+            }
+        }
+
+        // On Windows a newly extracted file may briefly be open without
+        // delete sharing. Only retry a rename that has clearly not happened.
+        // Never overwrite, fall back to copying, or retry an ambiguous move.
+        internal static void MovePackageDirectory(string source, string destination, CancellationToken token = default)
+        {
+            for (var attempt = 0; ; attempt++)
+            {
+                token.ThrowIfCancellationRequested();
+                try
+                {
+                    Directory.Move(source, destination);
+                    return;
+                }
+                catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) &&
+                    Directory.Exists(source) && !Directory.Exists(destination) && !File.Exists(destination) &&
+                    Directory.Exists(Path.GetDirectoryName(destination)))
+                {
+                    if (attempt == 5)
+                        throw new IOException($"无法移动曲包目录「{Path.GetFileName(source)}」。请关闭占用文件的程序并核对目录权限。", ex);
+                    if (token.WaitHandle.WaitOne(40 << attempt))
+                        token.ThrowIfCancellationRequested();
+                }
             }
         }
 

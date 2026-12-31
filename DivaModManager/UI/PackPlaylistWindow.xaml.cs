@@ -16,11 +16,13 @@ namespace DivaModManager.UI
         private readonly ICollectionView tracks;
         private readonly int added;
         private bool onlyAdded;
+        internal SongCoverLoader Covers { get; }
 
         internal PackPlaylistWindow(Window owner, PackPlaylist playlist, string origin,
             string installLabel = null, bool temporaryDownload = false)
         {
             InitializeComponent();
+            Covers = new SongCoverLoader(playlist.ReadCover);
             Owner = owner;
             Width = Math.Min(Width, SystemParameters.WorkArea.Width - 24);
             Height = Math.Min(Height, SystemParameters.WorkArea.Height - 24);
@@ -158,12 +160,16 @@ namespace DivaModManager.UI
         }
 
         private void Install_Click(object sender, RoutedEventArgs e) => DialogResult = true;
-        private void Window_Closed(object sender, EventArgs e) => _ = Player.StopAsync();
+        private void Window_Closed(object sender, EventArgs e)
+        {
+            _ = Player.StopAsync();
+            _ = Covers.StopAsync();
+        }
 
         internal async Task<bool> ShowPreviewAsync()
         {
             try { return ShowDialog() == true; }
-            finally { await Player.StopAsync(); }
+            finally { await Task.WhenAll(Player.StopAsync(), Covers.StopAsync()); }
         }
     }
 }

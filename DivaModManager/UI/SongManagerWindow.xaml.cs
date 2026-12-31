@@ -19,11 +19,13 @@ namespace DivaModManager.UI
     public partial class SongManagerWindow : Window
     {
         private SongRow[] songs = Array.Empty<SongRow>();
+        private IReadOnlyList<InterruptedRepair> interrupted = Array.Empty<InterruptedRepair>();
         private readonly SongEditService editService = new SongEditService();
         private readonly SongRunStatusOverrideStore runStatusOverrideStore = new SongRunStatusOverrideStore();
         private SongArtworkService artworkService;
         internal SongArtworkService.ArchiveCache ArchiveCache { get; set; }
         internal string ArtworkCachePath { get; set; }
+        internal SongCoverLoader Covers { get; private set; }
         private readonly string modsFolder;
         private string selectedModRoot;
 
@@ -98,6 +100,7 @@ namespace DivaModManager.UI
                 return;
 
             scanCancellation?.Cancel();
+            _ = Covers?.StopAsync();
             artworkPreviewCancellation?.Cancel();
             artworkPreviewCancellation?.Dispose();
         }
@@ -118,7 +121,8 @@ namespace DivaModManager.UI
             }
         }
 
-        private async Task<bool> ReloadSongsAsync(bool verifyAudio = false, bool forceArtwork = false)
+        private async Task<bool> ReloadSongsAsync(bool verifyAudio = false, bool forceArtwork = false,
+            string verifiedPack = null)
         {
             CancelArtworkPreview();
             scanCancellation?.Cancel();
@@ -139,22 +143,33 @@ namespace DivaModManager.UI
                     if (!cancellationToken.IsCancellationRequested && isBusy)
                         StateMessageText.Text = StatusText.Text = message;
                 });
-                var (scanned, cache) = await Task.Run(() =>
+                var (scanned, cache, pending) = await Task.Run(() =>
                 {
                     var previous = forceArtwork ? null : ArchiveCache ??
                         SongArtworkService.ArchiveCache.Read(modsFolder, ArtworkCachePath);
                     var scan = SongCatalogService.ScanLibrary(modsFolder, cancellationToken, editService,
-                        verifyAudio, progress, previous);
+                        verifyAudio, progress, previous, verifiedPack);
                     cancellationToken.ThrowIfCancellationRequested();
                     var current = new SongArtworkService.ArchiveCache(scan.Artwork);
                     if (previous?.Count != current.Count || scan.Artwork.ArchiveSnapshotBuildCount != 0)
                         current.Save(ArtworkCachePath);
-                    return (scan, current);
+                    IReadOnlyList<InterruptedRepair> incomplete = Array.Empty<InterruptedRepair>();
+                    try { incomplete = RepairJournal.Interrupted(modsFolder, cancellationToken); }
+                    catch (Exception ex) when (ModLoader.IsConfigError(ex))
+                    {
+                        Global.logger?.WriteLine($"无法读取中断恢复记录。{UserErrorMessage.From(ex)}", LoggerType.Warning);
+                    }
+                    return (scan, current, incomplete);
                 }, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 library = scanned;
+                interrupted = pending;
+                RecoveryButton.Visibility = interrupted.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+                RecoveryButton.Content = $"中断恢复  {interrupted.Count}";
                 artworkService = library.Artwork;
                 ArchiveCache = cache;
+                _ = Covers?.StopAsync();
+                Covers = new SongCoverLoader((entry, token) => scanned.Artwork.LoadListCover(entry, true, token));
                 updating = true;
                 songs = library.Songs.Select(track =>
                 {
@@ -1002,6 +1017,7 @@ namespace DivaModManager.UI
             PackSearch.IsEnabled = PackList.IsEnabled = ClearPackSearch.IsEnabled = enabled;
             AllPacksButton.IsEnabled = Concerns.IsEnabled = ClearFilters.IsEnabled = enabled;
             ReportButton.IsEnabled = enabled && library != null;
+            RecoveryButton.IsEnabled = enabled;
             FeedButton.IsEnabled = enabled && Owner is MainWindow;
             VerifyButton.IsEnabled = enabled;
             DetailsPanel.IsEnabled = PackFolder.IsEnabled = enabled;

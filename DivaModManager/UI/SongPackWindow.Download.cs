@@ -66,7 +66,8 @@ namespace DivaModManager.UI
             {
                 using var client = downloadClientFactory();
                 var file = item.Link.Drive?.IsFolder == true
-                    ? new PackDownloadLink(await PickFileAsync(client, row, item.Link.Drive, token, preview)) : item.Link;
+                    ? new PackDownloadLink(await PickFileAsync(this, client, item.Link.Drive, token,
+                        $"{row.Title}  ·  {row.RemoteText}", preview ? "下载试听" : InstallAction(row))) : item.Link;
                 token.ThrowIfCancellationRequested();
                 Status(preview ? $"正在连接 {file.Provider}，仅下载到临时目录供试听…" :
                     $"正在连接 {file.Provider}，完成后将自动核对完整包…");
@@ -108,8 +109,8 @@ namespace DivaModManager.UI
             return dialog.ShowDialog() == true;
         }
 
-        private async Task<DriveLink> PickFileAsync(PackDownloadClient client, SongPackRow row, DriveLink folder,
-            CancellationToken token, bool preview)
+        internal static async Task<DriveLink> PickFileAsync(Window owner, PackDownloadClient client, DriveLink folder,
+            CancellationToken token, string title, string action, Func<string, bool> accepts = null)
         {
             var parents = new Stack<(string Name, IReadOnlyList<DriveEntry> Items)>();
             var name = "Google Drive";
@@ -121,13 +122,17 @@ namespace DivaModManager.UI
                 if (parents.Count > 0)
                     options.Add(new PackOption("↑  上一级", parents.Peek().Name, "back", "返回"));
                 foreach (var entry in entries)
+                {
+                    if (!entry.Link.IsFolder && accepts?.Invoke(entry.Name) == false)
+                        continue;
                     options.Add(new PackOption(entry.Name, (entry.Link.IsFolder ? "文件夹" : "压缩包") +
                         (entry.Modified.Length > 0 ? "  ·  " + entry.Modified : ""), entry,
-                        entry.Link.IsFolder ? "打开文件夹" : preview ? "下载试听" : InstallAction(row)));
+                        entry.Link.IsFolder ? "打开文件夹" : action));
+                }
                 if (options.Count == 0)
                     throw new InvalidDataException("文件夹未列出可安装的完整压缩包。请检查分享权限，或添加具体文件的分享链接。");
-                var dialog = new SongPackDialog(this, "选择完整曲包", $"{name}\n{row.Title}  ·  {row.RemoteText}\n" +
-                    (entries.Count == 0 ? "此目录中没有可用的完整包。" :
+                var dialog = new SongPackDialog(owner, "选择完整曲包", $"{name}\n{title}\n" +
+                    (!options.Any(item => item.Value is DriveEntry) ? "此目录中没有可用的完整包。" :
                     "仅列出公开子目录和 ZIP、7z、RAR，已隐藏明确标为补丁的文件。请按作者说明选择版本。"),
                     "选择文件", "", options, requireSelection: true, noMatches: "没有匹配的压缩包或子文件夹。");
                 if (dialog.ShowDialog() != true)

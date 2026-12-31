@@ -52,6 +52,7 @@ namespace DivaModManager.UI
 
         private void ShowDiagnostics(SongRow row)
         {
+            RepairButton.IsEnabled = !isBusy && (row?.Track.Pack ?? SelectedPack) != null;
             SongDetails.Visibility = row != null ? Visibility.Visible : Visibility.Collapsed;
             PackInfo.Visibility = row == null ? Visibility.Visible : Visibility.Collapsed;
             if (row == null)
@@ -185,7 +186,7 @@ namespace DivaModManager.UI
                 ResetFilter(row.PvId);
         }
 
-        private void ResetFilter(int? pv)
+        private void ResetFilter(int? pv, string packRoot = null)
         {
             updating = true;
             try
@@ -193,7 +194,7 @@ namespace DivaModManager.UI
                 samePv = pv;
                 concern = SongConcern.None;
                 AllButton.IsChecked = ChecksTab.IsChecked = true;
-                selectedModRoot = null;
+                selectedModRoot = packRoot;
                 SearchBox.Clear();
                 PackSearch.Clear();
                 DifficultyFilterBox.SelectedIndex = LevelFilterBox.SelectedIndex = RunStatusFilterBox.SelectedIndex = 0;
@@ -217,6 +218,84 @@ namespace DivaModManager.UI
             OpenPathInExplorer(SelectedPack?.Root ?? modsFolder, "该曲包目录已移动。");
 
         private async void Verify_Click(object sender, RoutedEventArgs e) => await RefreshSongsAsync(true);
+
+        private async void Recovery_Click(object sender, RoutedEventArgs e)
+        {
+            if (isBusy || interrupted.Count == 0)
+                return;
+            var choices = interrupted.SelectMany(item => new[]
+            {
+                new PackOption(item.Label, item.DirectoryPath, item, "检查并恢复…"),
+                new PackOption("查看备份  ·  " + item.Record.Folder, item.DirectoryPath, item.DirectoryPath, "打开目录")
+            }).ToArray();
+            var dialog = new SongPackDialog(this, "中断恢复",
+                "上次操作没有完成。可先检查备份，再恢复到操作前。恢复会核对文件，如果有其他改动将停止。",
+                "选择记录", options: choices, requireSelection: true);
+            if (dialog.ShowDialog() != true)
+                return;
+            if (dialog.Selected is string folder)
+            {
+                OpenPathInExplorer(folder, "备份目录已移动。");
+                return;
+            }
+            if (dialog.Selected is not InterruptedRepair repair)
+                return;
+            var confirm = new SongPackDialog(this, "恢复中断前的曲包", repair.Label + "\n" + repair.DirectoryPath +
+                "\n\n恢复本次操作前的文件，替换下来的内容会留在备份目录。请先退出游戏。", "确认恢复");
+            confirm.Accept.IsDefault = false;
+            if (confirm.ShowDialog() != true)
+                return;
+            var watch = (Owner as MainWindow)?.RepairWatcher();
+            await RunEditAsync(async token =>
+            {
+                try
+                {
+                    watch?.Invoke(true);
+                    return await editService.RecoverRepairAsync(repair, token);
+                }
+                finally { watch?.Invoke(false); }
+            }, "正在核对备份并恢复中断前的文件…", "已恢复曲包。");
+        }
+
+        private async void Repair_Click(object sender, RoutedEventArgs e)
+        {
+            var row = SongGrid.SelectedItem as SongRow;
+            var pack = row?.Track.Pack ?? SelectedPack;
+            if (pack == null || isBusy)
+                return;
+            SetBusyState(true);
+            try
+            {
+                await AudioBar.StopAsync();
+                CancelArtworkPreview();
+                if (!IsLoaded)
+                    return;
+                var main = Owner as MainWindow;
+                var session = main?.GetRepairSession(modsFolder) ??
+                    new SongPackSession(modsFolder, new SongPackStore(modsFolder));
+                var window = new PackRepairWindow(this, library, pack, row?.PvId, session);
+                if (main != null)
+                    main.ShowRepair(window);
+                else
+                    window.ShowDialog();
+                await window.Cleanup;
+                if (window.Result?.Success != true || !IsLoaded)
+                    return;
+
+                // A repaired song may leave the current issue filter. Keep its
+                // pack selected and check the affected voices, not the whole disk.
+                ResetFilter(null, pack.Root);
+                var done = await ReloadSongsAsync(verifiedPack: pack.Root);
+                var updated = done ? library.Packs.FirstOrDefault(p => PathsEqual(p.Root, pack.Root)) : null;
+                StatusText.Text = window.Result.Message + (updated != null
+                    ? (library.VerifiedPack != null ? "  静音复查  ·  " : "  常规复查  ·  ") + PackRepairWindow.Describe(updated)
+                    : done ? "  复查未读到此曲包，请检查目录。" : "  复查未完成。" + StatusText.Text);
+                if (!String.IsNullOrWhiteSpace(window.TrackingWarning))
+                    MessageBox.Show(this, window.TrackingWarning, "曲包版本记录", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            catch (Exception ex) { StatusText.Text = UserErrorMessage.From(ex); }
+            finally { if (IsLoaded) SetBusyState(false); }
+        }
 
         private async void UnmountedPreview_Click(object sender, RoutedEventArgs e)
         {
@@ -337,8 +416,19 @@ namespace DivaModManager.UI
             public string Diagnosis => !Track.Pack.Active ? "未加载" : AudioFailure ? "解码失败" : Track.Shadowed ? "可能被覆盖" :
                 Track.Has(SongConcern.Selection) ? "选歌风险" : Track.Has(SongConcern.Conflict) ? "覆盖冲突" :
                 Track.Has(SongConcern.Visibility) ? "检查显示" : Track.Has(SongConcern.Dependency) ? "核对依赖" :
-                Track.Has(SongConcern.Artwork) ? (Entry.ArtworkComplete ? "图片登记" : "缺图") : Entry.IsOrphanResourceEntry ? "未登记" :
+                Track.Has(SongConcern.Artwork) ? ArtIssue : Entry.IsOrphanResourceEntry ? "未登记" :
                 Entry.HasManualRunStatusOverride ? RunStatusDisplay : Entry.AutomaticRunStatus == SongRunStatus.Ready ? "未见异常" : "需复核";
+            private string ArtIssue => (Entry.ThumbnailExists, Entry.JacketExists, Entry.BackgroundExists) switch
+            {
+                (true, true, true) => "图片登记",
+                (true, true, false) => "缺背景",
+                (true, false, true) => "缺封面",
+                (false, true, true) => "缺图标",
+                (true, false, false) => "缺封面和背景",
+                (false, true, false) => "缺图标和背景",
+                (false, false, true) => "缺图标和封面",
+                _ => "缺图"
+            };
             public string DiagnosisColor => !Track.Pack.Active ? "#A4AFB6" : Track.Has(SongConcern.Selection) ? "#FF9D93" :
                 Track.Has(SongConcern.Conflict) || Track.Has(SongConcern.Visibility) ? "#EEC284" :
                 Track.Has(SongConcern.Artwork) || Track.Has(SongConcern.Dependency) ? "#ACC5DA" : "#71D6C3";

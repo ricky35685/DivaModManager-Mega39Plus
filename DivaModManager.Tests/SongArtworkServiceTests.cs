@@ -8,6 +8,8 @@ using BCnEncoder.Encoder;
 using BCnEncoder.Shared;
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.IO.Compression;
+using DivaModManager.SongPacks;
 using Xunit;
 
 namespace DivaModManager.Tests;
@@ -221,6 +223,159 @@ public sealed class SongArtworkServiceTests
         Assert.False(availability.Background);
         Assert.True(availability.IsAvailable(SongArtworkKind.Jacket));
         Assert.Equal(1, service.ArchiveSnapshotBuildCount);
+    }
+
+    [Fact]
+    public void ListPreviewPrefersJacketAndFallsBackToARealThumbnail()
+    {
+        using var workspace = new ArtworkWorkspace();
+        workspace.CreateSharedThumbnailArchive();
+        workspace.CreateJacketOnlyArchive(42, true, 512);
+        var service = new SongArtworkService(workspace.ModsRoot);
+        var song = workspace.CreateSong(42);
+        var cover = service.LoadListCover(song, false, default);
+        Assert.Equal(SongArtworkKind.Jacket, cover.Kind);
+        Assert.InRange(cover.Width, 1, 224);
+        Assert.InRange(cover.Height, 1, 126);
+        using var png = LoadPng(cover.PngBytes);
+        AssertColor(png.GetPixel(60, 60), Color.Cyan);
+        File.WriteAllBytes(Path.Combine(workspace.ModRoot, "rom", "2d", "spr_sel_pv42.farc"), new byte[4]);
+        var fallback = service.LoadListCover(song, false, default);
+        Assert.Equal(SongArtworkKind.Thumbnail, fallback.Kind);
+        Assert.Null(service.LoadListCover(workspace.CreateSong(999), false, default));
+        Assert.Throws<OperationCanceledException>(() => service.LoadListCover(song, false, new CancellationToken(true)));
+    }
+
+    [Fact]
+    public void ZipPlaylistLoadsOnlyRequestedJacketAndReleasesTheWorkspace()
+    {
+        using var workspace = new ArtworkWorkspace();
+        workspace.CreateJacketOnlyArchive(45, true, 256);
+        workspace.CreateJacketOnlyArchive(46, true, 256);
+        workspace.CreateSharedThumbnailArchive();
+        File.WriteAllText(Path.Combine(workspace.ModRoot, "config.toml"), "name='preview'\ninclude=['.']");
+        File.WriteAllText(Path.Combine(workspace.ModRoot, "rom", "mod_pv_db.txt"),
+            "pv_45.song_name=Sample\npv_45.song_file_name=rom/sound/song/pv_045.ogg\npv_46.song_name=Next\n");
+        var zip = Path.Combine(workspace.Root, "Jackets.zip");
+        ZipFile.CreateFromDirectory(workspace.ModRoot, zip);
+        string folder;
+        using (var playlist = PackPlaylist.Open(zip, workspace.ModsRoot, null, default))
+        {
+            var row = playlist.Tracks.Single(t => t.Id == 45);
+            folder = row.Entry.ContentRoot;
+            Assert.Empty(Directory.GetFiles(folder, "*.farc", SearchOption.AllDirectories));
+            var image = playlist.ReadCover(row.Entry, default);
+            Assert.True(image?.IsAvailable);
+            Assert.Equal("spr_sel_pv45.farc", Path.GetFileName(Assert.Single(
+                Directory.GetFiles(folder, "*.farc", SearchOption.AllDirectories))));
+        }
+        Assert.False(Directory.Exists(folder));
+        using var handle = File.Open(zip, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+    }
+
+    [Fact]
+    public void ListCoverReadsYCbCrAndSharedThumbnailWithCorrectOrientationAndNoNeighbor()
+    {
+        using var workspace = new ArtworkWorkspace();
+        workspace.CreateYCbCrJacketArchive(44, Color.Red);
+        workspace.CreateSharedThumbnailArchive();
+        var service = SongArtworkService.ForPlaylist();
+        var jacket = service.LoadListCover(workspace.CreateSong(44), false, default);
+        using var red = LoadPng(jacket.PngBytes);
+        AssertColor(red.GetPixel(3, 3), Color.Red, 35);
+        var first = service.LoadListCover(workspace.CreateSong(42), false, default);
+        Assert.Equal(SongArtworkKind.Thumbnail, first.Kind);
+        using var cover = LoadPng(first.PngBytes);
+        AssertColor(cover.GetPixel(0, 0), Color.Red);
+        AssertColor(cover.GetPixel(3, 3), Color.Blue);
+        var neighbor = service.LoadListCover(workspace.CreateSong(43), false, default);
+        using var other = LoadPng(neighbor.PngBytes);
+        AssertColor(other.GetPixel(0, 0), Color.Magenta);
+        Assert.Null(service.LoadListCover(workspace.CreateSong(45), false, default));
+    }
+
+    [Fact]
+    public void ListCoverReadsOnlyTheRequestedPaddedIdWithAnIndexedTemplate()
+    {
+        using var workspace = new ArtworkWorkspace();
+        workspace.CreateIndexedJacketProvider("Example", 45, "0045", Color.Blue, false, true, internalLabel: "SONG_JK001");
+        var song = workspace.CreateSong(45);
+        song.RawPvIds = new[] { "0045", "46", "invalid/path", "not-an-id" };
+        var service = SongArtworkService.ForPlaylist();
+        var cover = service.LoadListCover(song, false, default);
+        Assert.Equal(SongArtworkKind.Jacket, cover.Kind);
+        Assert.False(cover.CanReplace);
+        using var picture = LoadPng(cover.PngBytes);
+        AssertColor(picture.GetPixel(2, 2), Color.Blue);
+        Assert.Equal(new[] { "45", "0045", "045" }, SongArtworkService.GetRawIds(song));
+        Assert.Null(service.LoadListCover(workspace.CreateSong(46), false, default));
+    }
+
+    [Fact]
+    public void ListCoverForInstalledPackDoesNotBorrowAnUnrelatedProvidersSamePv()
+    {
+        using var workspace = new ArtworkWorkspace();
+        workspace.CreateIndexedJacketProvider("Different", 45, "45", Color.Green, false);
+        File.WriteAllText(Path.Combine(workspace.ModRoot, "config.toml"), "name='Example'\ninclude=['.']");
+        File.WriteAllText(Path.Combine(workspace.ModRoot, "rom", "mod_pv_db.txt"), "pv_45.song_name=Local\n");
+        using var playlist = PackPlaylist.Open(workspace.ModRoot, workspace.ModsRoot, null, default);
+        var entry = Assert.Single(playlist.Tracks).Entry;
+        Assert.Null(playlist.ReadCover(entry, default));
+        var global = new SongArtworkService(workspace.ModsRoot);
+        Assert.True(global.ProbeAvailability(entry, SongArtworkKind.Jacket));
+        var provider = global.LoadListCover(entry, false, default);
+        Assert.Equal("Different", provider.SourceDescription);
+    }
+
+    [Fact]
+    public void DamagedArtworkHeaderDoesNotStopFallbackOrExposeAnotherFolder()
+    {
+        using var workspace = new ArtworkWorkspace();
+        workspace.CreateSharedThumbnailArchive();
+        workspace.CreateJacketOnlyArchive(42, true);
+        var directory = Path.Combine(workspace.ModRoot, "rom", "2d");
+        var path = Path.Combine(directory, "spr_sel_pv42.farc");
+        var bytes = File.ReadAllBytes(path);
+        // Missing bytes and an invalid table should not prevent the intact
+        // alternative thumbnail from loading.
+        File.WriteAllBytes(path, bytes[..(bytes.Length / 2)]);
+        File.WriteAllBytes(Path.Combine(directory, "mod_spr_db.bin"), new byte[4]);
+        var service = SongArtworkService.ForPlaylist();
+        var song = workspace.CreateSong(42);
+        Assert.Equal(SongArtworkKind.Thumbnail, service.LoadListCover(song, false, default).Kind);
+        song.ContentRoot = Path.Combine(workspace.Root, "some-other-pack");
+        Assert.Throws<InvalidDataException>(() => service.LoadListCover(song, false, default));
+    }
+
+    [Fact]
+    public async Task VirtualizedCoverCancelsUnseenRowsAndDrainsInFlightRequestsOnClose()
+    {
+        using var workspace = new ArtworkWorkspace();
+        var calls = 0;
+        var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var loader = new UI.SongCoverLoader((song, token) =>
+        {
+            Interlocked.Increment(ref calls);
+            ready.TrySetResult(true);
+            if (!token.WaitHandle.WaitOne(TimeSpan.FromSeconds(5)))
+                throw new TimeoutException();
+            token.ThrowIfCancellationRequested();
+            return null!;
+        });
+        var entry = workspace.CreateSong(45);
+        using var hidden = new CancellationTokenSource();
+        var first = loader.LoadAsync(entry, hidden.Token);
+        hidden.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+        Assert.Equal(0, calls);
+
+        var shown = loader.LoadAsync(entry, default);
+        await ready.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await loader.StopAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        await loader.StopAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => shown);
+        Assert.Null(await loader.LoadAsync(entry, default));
+        Assert.Equal(1, calls);
     }
 
     [Fact]

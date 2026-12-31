@@ -46,15 +46,24 @@ namespace DivaModManager
 
         internal static SongLibrary ScanLibrary(string folder, CancellationToken token = default,
             SongEditService edit = null, bool verifyAudio = false, IProgress<string> progress = null,
-            SongArtworkService.ArchiveCache archives = null)
+            SongArtworkService.ArchiveCache archives = null, string verifiedPack = null)
         {
+            token.ThrowIfCancellationRequested();
             var library = new SongLibrary(folder, edit) { VerifiedAudio = verifyAudio };
             archives?.Restore(library.Artwork);
             ScanModsCore(folder, true, token, library, progress);
             if (verifyAudio)
                 SongFileChecks.VerifyAudio(library.Songs, token, progress);
+            else if (FindVerificationTarget(library, verifiedPack) is { } target)
+            {
+                SongFileChecks.VerifyAudio(target.Songs, token, progress);
+                if (target.Songs.Any(s => s.Audio.Count > 0))
+                    library.VerifiedPack = target.Root;
+            }
+            token.ThrowIfCancellationRequested();
             foreach (var song in library.Songs.Where(s => !s.Entry.IsOrphanResourceEntry && s.Has(Selection | Visibility)))
             {
+                token.ThrowIfCancellationRequested();
                 if (song.Entry.AutomaticRunStatus == SongRunStatus.Ready)
                     song.Entry.RunStatus = SongRunStatus.Warning;
                 song.Entry.RunStatusReasons = song.Entry.RunStatusReasons.Concat(song.Findings
@@ -62,8 +71,25 @@ namespace DivaModManager
                     .Select(f => f.Title)).Distinct().ToArray();
             }
             foreach (var pack in library.Packs)
+            {
+                token.ThrowIfCancellationRequested();
                 pack.Summarize();
+            }
             return library;
+        }
+
+        // Match only a pack found by this scan. After a reinstall the old
+        // folder may be gone, and a similarly named sibling is not a match.
+        private static LibraryPack FindVerificationTarget(SongLibrary library, string root)
+        {
+            if (String.IsNullOrWhiteSpace(root) || !Path.IsPathFullyQualified(root))
+                return null;
+            try
+            {
+                root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+                return library.Packs.FirstOrDefault(p => String.Equals(p.Root, root, StringComparison.OrdinalIgnoreCase));
+            }
+            catch (Exception ex) when (ex is ArgumentException || IsFileSystemException(ex)) { return null; }
         }
 
         private static void DiagnoseLibrary(SongLibrary library, List<SongEntry> entries, ModScanContext[] contexts,

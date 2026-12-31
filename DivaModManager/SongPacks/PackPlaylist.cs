@@ -75,6 +75,7 @@ namespace DivaModManager.SongPacks
         {
             var songs = entries.OrderByDescending(s => !String.IsNullOrWhiteSpace(s.SongName)).ToArray();
             var song = songs[0];
+            Entry = song;
             Id = song.PvId;
             Pv = $"PV {(String.IsNullOrWhiteSpace(song.RawPvId) ? Id.ToString() : song.RawPvId)}";
             Title = new[] { song.SongName, song.SongNameEnglish }.FirstOrDefault(s => !String.IsNullOrWhiteSpace(s)) ?? Pv;
@@ -99,6 +100,7 @@ namespace DivaModManager.SongPacks
 
         private readonly string searchText;
         public int Id { get; }
+        public SongEntry Entry { get; }
         public string Pv { get; }
         public string Title { get; }
         public string Detail { get; }
@@ -130,6 +132,13 @@ namespace DivaModManager.SongPacks
     internal sealed class PackPlaylist : IDisposable
     {
         private PreviewArchive archive;
+        // Keep this view scoped to the chosen package. A replacement in the
+        // live mods folder may use the same PV number with different artwork.
+        private readonly SongArtworkService artwork = SongArtworkService.ForPlaylist();
+        internal SongArtworkPreview ReadCover(SongEntry song, CancellationToken token)
+        {
+            return artwork.LoadListCover(song, false, token, kind => archive?.PrepareCover(song, kind, token));
+        }
         internal IReadOnlyList<PreviewTrack> Tracks { get; private set; }
         internal string Title { get; private set; }
         internal string Version { get; private set; }

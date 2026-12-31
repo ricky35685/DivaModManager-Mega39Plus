@@ -186,18 +186,18 @@ namespace DivaModManager
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(backup));
                 token.ThrowIfCancellationRequested();
-                Directory.Move(destination, backup);
+                MovePackageDirectory(destination, backup, token);
             }
             // Once the old folder has moved, complete the swap or restore it, even after cancellation.
             try
             {
-                Directory.Move(staging, destination);
+                MovePackageDirectory(staging, destination, replacing ? CancellationToken.None : token);
             }
             catch (Exception moveFailure) when (replacing)
             {
                 try
                 {
-                    Directory.Move(backup, destination);
+                    MovePackageDirectory(backup, destination);
                 }
                 catch (Exception rollbackFailure)
                 {

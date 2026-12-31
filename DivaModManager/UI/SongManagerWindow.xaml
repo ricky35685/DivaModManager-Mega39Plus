@@ -324,6 +324,9 @@
                 <Button x:Name="VerifyButton" Margin="8,0,0,0" Content="深度检查" Click="Verify_Click"
                         ToolTip="刷新曲库并静音试解码每首本地歌曲的选歌片段，不播放、不写入"/>
                 <Button x:Name="ImportButton" Margin="8,0,0,0" Content="导入曲包" Click="ImportButton_Click"/>
+                <Button x:Name="RepairButton" Margin="8,0,0,0" Content="修复曲包" Click="Repair_Click"
+                        IsEnabled="False" ToolTipService.ShowOnDisabled="True"
+                        ToolTip="选择一个曲包或一首歌曲，重新下载、补文件、修正目录与选歌时间，或撤销上次修复"/>
                 <Button x:Name="FeedButton" Style="{StaticResource Primary}" Margin="8,0,0,0" Content="曲包动态" Click="Feed_Click"
                         ToolTip="检查版本，获取新歌或更新选中的曲包"/>
             </StackPanel>
@@ -427,12 +430,15 @@
                 </Border>
                 <Grid>
                     <ListBox x:Name="SongGrid" SelectionChanged="SongGrid_SelectionChanged" PreviewKeyDown="SongGrid_KeyDown"
+                             VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                             VirtualizingPanel.CacheLength="0" ScrollViewer.CanContentScroll="True"
                              ItemContainerStyle="{StaticResource EntryItem}">
                         <ListBox.ItemTemplate>
                             <DataTemplate>
                                 <Grid ToolTip="{Binding RowHint}">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="33"/>
+                                        <ColumnDefinition Width="76"/>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
@@ -440,11 +446,12 @@
                                             AutomationProperties.Name="试听歌曲" ToolTip="试听这首歌（空格）">
                                         <TextBlock x:Name="RowIcon" FontFamily="Segoe MDL2 Assets" Text="&#xE768;" FontSize="15"/>
                                     </Button>
-                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="6,0,6,0">
+                                    <ui:SongCover Grid.Column="1" DataContext="{Binding Entry}"/>
+                                    <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="6,0,6,0">
                                         <TextBlock x:Name="RowTitle" Text="{Binding SongName}" Style="{StaticResource Label}"/>
                                         <TextBlock Text="{Binding Secondary}" Style="{StaticResource Metadata}" Margin="0,4,0,0"/>
                                     </StackPanel>
-                                    <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right">
+                                    <StackPanel Grid.Column="3" VerticalAlignment="Center" HorizontalAlignment="Right">
                                         <TextBlock Text="{Binding Diagnosis}" Foreground="{Binding DiagnosisColor}" FontSize="12" HorizontalAlignment="Right"/>
                                         <TextBlock Text="{Binding LevelSummary}" Style="{StaticResource Metadata}" HorizontalAlignment="Right" Margin="0,4,0,0"/>
                                     </StackPanel>
@@ -772,6 +779,8 @@
                 <Button DockPanel.Dock="Right" Content="关闭" MinWidth="74" IsCancel="True" Click="CloseButton_Click"/>
                 <Button x:Name="CancelScanButton" DockPanel.Dock="Right" Margin="0,0,9,0" Content="取消检查"
                         Visibility="Collapsed" Click="CancelScan_Click"/>
+                <Button x:Name="RecoveryButton" DockPanel.Dock="Left" Margin="0,0,10,0" Visibility="Collapsed"
+                        Foreground="#FFD29A" Content="中断恢复" Click="Recovery_Click" ToolTip="有尚未完成的修复或撤销，可查看备份并恢复到操作前"/>
                 <TextBlock x:Name="StatusText" Style="{StaticResource Metadata}" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
             </DockPanel>
         </Border>

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace DivaModManager.SongPacks
 {
@@ -17,10 +18,16 @@ namespace DivaModManager.SongPacks
     internal sealed record PendingPack(PackRevision Revision, string Source, DateTimeOffset Opened);
 
     internal sealed record InstalledPack(
-        string Folder, string ConfigVersion, PackRevision Revision, string Source, DateTimeOffset Recorded, string Backup);
+        string Folder, string ConfigVersion, PackRevision Revision, string Source, DateTimeOffset Recorded, string Backup)
+    {
+        // Optional for existing tracking.json files and ordinary installations.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public RepairRestore BeforeRepair { get; init; }
+    }
 
     internal sealed record PackPreference
     {
+        internal const int HistoryLimit = 20;
         public bool Seen { get; init; }
         public bool Ignored { get; init; }
         public PackRevision FollowedAt { get; init; }
@@ -46,7 +53,7 @@ namespace DivaModManager.SongPacks
         internal PackPreference Record(InstalledPack installation) => this with
         {
             Seen = true, Ignored = false, Skipped = null, LinkedFolder = installation.Folder,
-            Pending = null, ObservedAt = null, History = History.Prepend(installation).Take(20).ToArray()
+            Pending = null, ObservedAt = null, History = History.Prepend(installation).Take(HistoryLimit).ToArray()
         };
     }
 
@@ -62,7 +69,14 @@ namespace DivaModManager.SongPacks
         {
             var next = new Dictionary<int, PackPreference>(Items);
             foreach (var id in ids.Where(PackPage.IsRemote).Distinct())
-                next[id] = update(Get(id));
+            {
+                var previous = Get(id);
+                var changed = update(previous);
+                if (changed == null)
+                    next.Remove(id); // Undo can restore the absence of a preference, including for mirror selection.
+                else
+                    next[id] = RepairTracking.PreserveUserChanges(previous, changed);
+            }
             return this with { Items = next };
         }
     }
@@ -143,7 +157,9 @@ namespace DivaModManager.SongPacks
                 var state = JsonSerializer.Deserialize<PackPreferences>(File.ReadAllBytes(PreferencesPath));
                 if (state?.Schema != 1 || state.DiscoverFrom <= 0 || state.Items == null ||
                     state.Items.Any(pair => !PackPage.IsRemote(pair.Key) || pair.Value?.History == null ||
-                        pair.Value.History.Any(record => record?.Revision == null) ||
+                        pair.Value.History.Any(record => record?.Revision == null ||
+                            record.BeforeRepair?.Pending is { Revision: null } ||
+                            record.BeforeRepair?.Displaced is { Revision: null } or { BeforeRepair: not null }) ||
                         pair.Value.Pending is { Revision: null }))
                     throw new JsonException();
                 return state;
