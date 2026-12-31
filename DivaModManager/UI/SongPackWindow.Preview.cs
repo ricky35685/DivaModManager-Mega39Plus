@@ -3,12 +3,38 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
+using DivaModManager.Audio;
 using DivaModManager.SongPacks;
 
 namespace DivaModManager.UI
 {
     public partial class SongPackWindow
     {
+        internal CloudSongPlayer OnlinePlayer { get; init; } = new();
+
+        private async void Online_Click(object sender, RoutedEventArgs e)
+        {
+            if (Selected is not { Release: not null } row || operation != null || loading || session.Refreshing)
+                return;
+            StartOperation("正在读取公开曲名，无需下载曲包…");
+            try
+            {
+                var token = operation.Token;
+                using var playlist = await session.PublicPlaylistAsync(row, token);
+                token.ThrowIfCancellationRequested();
+                if (playlist.Tracks.Count == 0)
+                {
+                    Status("发布页和登记表中没有可识别的曲名，暂时无法在线试听。未下载曲包。", true);
+                    return;
+                }
+                var window = new PackPlaylistWindow(this, playlist, "在线试听  ·  公开曲目", onlinePlayer: OnlinePlayer);
+                await window.ShowPreviewAsync();
+                Status("已关闭曲目列表。未下载曲包，安装记录未改变。");
+            }
+            catch (Exception ex) { Report(ex); }
+            finally { EndOperation(); }
+        }
+
         private async void Playlist_Click(object sender, RoutedEventArgs e)
         {
             if (Selected is not SongPackRow { Installed: true } row || operation != null)
@@ -51,7 +77,7 @@ namespace DivaModManager.UI
             StartOperation("正在读取曲目…");
             try
             {
-                if (await PreviewAsync(path, label, target, false) && target != null)
+                if (await PreviewAsync(path, label, target) && target != null)
                 {
                     operation.Token.ThrowIfCancellationRequested();
                     Status("正在核对歌曲文件和 PV 编号…");
@@ -62,7 +88,7 @@ namespace DivaModManager.UI
             finally { EndOperation(); }
         }
 
-        private async Task<bool> PreviewAsync(string path, string label, SongPackRow target, bool temporary)
+        private async Task<bool> PreviewAsync(string path, string label, SongPackRow target)
         {
             var token = operation.Token;
             var previous = target?.Local == null ? null : Path.Combine(session.ModsFolder, target.Local.Folder);
@@ -70,11 +96,11 @@ namespace DivaModManager.UI
             using var playlist = await Task.Run(() => PackPlaylist.Open(path, session.ModsFolder, previous, token), token);
             token.ThrowIfCancellationRequested();
             var action = target == null ? null : target.Installed ? "用此包更新" : "安装此包";
-            var window = new PackPlaylistWindow(this, playlist, label, action, temporary);
+            var window = new PackPlaylistWindow(this, playlist, label, action);
             var install = await window.ShowPreviewAsync();
             token.ThrowIfCancellationRequested();
             if (!install)
-                Status(temporary ? "试听结束，已关闭临时曲包。安装记录未改变。" : "已关闭试听，未改变曲包或安装记录。");
+                Status("已关闭试听，未改变曲包或安装记录。");
             return install;
         }
     }

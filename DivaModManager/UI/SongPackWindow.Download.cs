@@ -50,10 +50,7 @@ namespace DivaModManager.UI
         private static string InstallAction(SongPackRow row) => !row.Installed ? "下载并安装" :
             row.Release.MatchesStamp(row.Receipt?.Revision.Stamp) ? "重新安装" : "下载并更新";
 
-        private async void Download_Click(object sender, RoutedEventArgs e) => await DownloadAsync(sender, preview: false);
-        private async void DownloadPreview_Click(object sender, RoutedEventArgs e) => await DownloadAsync(sender, preview: true);
-
-        private async Task DownloadAsync(object sender, bool preview)
+        private async void Download_Click(object sender, RoutedEventArgs e)
         {
             if (!CanImport() || sender is not Button { DataContext: SourceItem { CanDownload: true } item })
                 return;
@@ -67,10 +64,9 @@ namespace DivaModManager.UI
                 using var client = downloadClientFactory();
                 var file = item.Link.Drive?.IsFolder == true
                     ? new PackDownloadLink(await PickFileAsync(this, client, item.Link.Drive, token,
-                        $"{row.Title}  ·  {row.RemoteText}", preview ? "下载试听" : InstallAction(row))) : item.Link;
+                        $"{row.Title}  ·  {row.RemoteText}", InstallAction(row))) : item.Link;
                 token.ThrowIfCancellationRequested();
-                Status(preview ? $"正在连接 {file.Provider}，仅下载到临时目录供试听…" :
-                    $"正在连接 {file.Provider}，完成后将自动核对完整包…");
+                Status($"正在连接 {file.Provider}，完成后将自动核对完整包…");
                 RefreshButton.Content = "取消下载";
                 TransferName.Text = file.FileName ?? row.Title;
                 TransferStats.Text = "正在等待服务器响应…";
@@ -80,15 +76,12 @@ namespace DivaModManager.UI
                 var progress = new Progress<PackTransferProgress>(value =>
                 {
                     if (transferring && current == operation && !token.IsCancellationRequested)
-                        ShowTransfer(value, preview);
+                        ShowTransfer(value);
                 });
                 using var archive = await client.DownloadAsync(file, session.ModsFolder,
-                    description => Dispatcher.InvokeAsync(() => ConfirmDriveWarning(row, description, token, preview)).Task, progress, token);
+                    description => Dispatcher.InvokeAsync(() => ConfirmDriveWarning(row, description, token)).Task, progress, token);
                 transferring = false;
                 EndTransfer();
-                token.ThrowIfCancellationRequested();
-                if (preview && !await PreviewAsync(archive.FilePath, $"{file.Provider}  ·  {archive.Name}", row, true))
-                    return;
                 token.ThrowIfCancellationRequested();
                 Status("正在解包、检查歌曲文件和 PV 编号…");
                 await InstallAsync(row, archive.FilePath, item.Source, archive.Name);
@@ -102,13 +95,12 @@ namespace DivaModManager.UI
             }
         }
 
-        private bool ConfirmDriveWarning(SongPackRow row, string description, CancellationToken token, bool preview)
+        private bool ConfirmDriveWarning(SongPackRow row, string description, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             var message = row.Title + (String.IsNullOrWhiteSpace(description) ? "" : "\n" + description) +
                 "\n\nGoogle Drive 无法扫描此文件。请只继续下载你信任的完整包。" +
-                (preview ? "\n仅下载到临时目录供试听。确认安装后才会改动模组目录。" :
-                    row.Installed ? $"\n校验通过后将备份并更新「{row.Local.Folder}」。" : "\n校验通过后将自动安装。");
+                (row.Installed ? $"\n校验通过后将备份并更新「{row.Local.Folder}」。" : "\n校验通过后将自动安装。");
             var dialog = new SongPackDialog(this, "Google Drive 下载确认", message, "继续下载");
             dialog.Accept.IsDefault = false;
             return dialog.ShowDialog() == true;
@@ -155,7 +147,7 @@ namespace DivaModManager.UI
             }
         }
 
-        private void ShowTransfer(PackTransferProgress value, bool preview)
+        private void ShowTransfer(PackTransferProgress value)
         {
             TransferName.Text = value.Name;
             TransferStats.Text = value.Summary;
@@ -163,7 +155,7 @@ namespace DivaModManager.UI
             if (value.Percent is double percent)
                 Activity.Value = percent;
             Status(value.Retry > 0 ? $"连接中断，正在从上次进度继续下载（第 {value.Retry} 次）…" :
-                preview ? "正在下载完整包供试听，尚未安装。" : "正在下载完整包，下载后自动检查并安装。");
+                "正在下载完整包，下载后自动检查并安装。");
         }
 
         private void EndTransfer()

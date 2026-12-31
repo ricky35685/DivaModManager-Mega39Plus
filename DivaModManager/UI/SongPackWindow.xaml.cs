@@ -356,6 +356,8 @@ namespace DivaModManager.UI
             RecordButton.Visibility = Show(usable && row.Local is { ManifestOnly: false });
             LocalButton.Visibility = Show(row.Local != null);
             PlaylistButton.Visibility = Show(row.Locals.Any(l => !l.ManifestOnly));
+            PlaylistButton.Content = remote == null ? "▶  曲目与试听" : "▶  本地试听";
+            OnlineButton.Visibility = Show(remote != null);
             VersionHint.Text = DescribeLocal(row);
             PendingBox.Visibility = Show(preference.Pending != null && !preference.Ignored);
             if (preference.Pending is PendingPack pending)
@@ -369,7 +371,7 @@ namespace DivaModManager.UI
             Sources.ItemsSource = sources;
             SourcesHint.Text = sources.Length == 0 ? "未找到下载链接，请查看作者发布页，也可在这里保存网盘链接。" :
                 sources.Any(item => item.CanDownload)
-                    ? "先下载完整包试听，再决定是否安装。↗ 在浏览器打开。"
+                    ? "在线试听无需下载曲包。↗ 在浏览器打开并加入待导入。"
                     : "↗ 在浏览器打开并加入待导入。请勿将增量补丁作为完整包替换。";
             News.Visibility = Show(!String.IsNullOrWhiteSpace(remote?.Description) ||
                 !String.IsNullOrWhiteSpace(remote?.Changes) || !String.IsNullOrWhiteSpace(remote?.UpdateTitle));
@@ -505,7 +507,7 @@ namespace DivaModManager.UI
             Activity.Visibility = Show(busy);
             FullButton.IsEnabled = MatchButton.IsEnabled = AddPageButton.IsEnabled = !busy && !loading;
             PlaylistButton.IsEnabled = PreviewArchiveButton.IsEnabled = operation == null && (!loading || initialId == 0);
-            PreviewImportButton.IsEnabled = !busy && !loading;
+            OnlineButton.IsEnabled = PreviewImportButton.IsEnabled = !busy && !loading;
             RefreshButton.Content = batchOpen ? "批量处理中" : cancelling ? "正在取消…" : busy ? "取消" : "刷新动态";
             RefreshButton.IsEnabled = !batchOpen && !cancelling && (busy || !loading);
             BatchBar.IsEnabled = ReadAllButton.IsEnabled = !busy && !loading;

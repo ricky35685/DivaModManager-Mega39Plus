@@ -810,7 +810,7 @@ namespace DivaModManager.UI
                 using var playlist = await Task.Run(() => PackPlaylist.Open(dialog.FileName, modsFolder, null, token), token);
                 token.ThrowIfCancellationRequested();
                 CancelScanButton.Visibility = Visibility.Collapsed;
-                var window = new PackPlaylistWindow(this, playlist, "本地曲包  ·  " + Path.GetFileName(dialog.FileName), "安装此包", false);
+                var window = new PackPlaylistWindow(this, playlist, "本地曲包  ·  " + Path.GetFileName(dialog.FileName), "安装此包");
                 if (!await window.ShowPreviewAsync())
                 {
                     StatusText.Text = "已退出试听，未安装曲包。";

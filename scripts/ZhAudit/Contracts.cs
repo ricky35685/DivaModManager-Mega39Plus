@@ -74,6 +74,29 @@ internal static class Contracts
         string v = Site.Clean(s.Text), f = s.Path, c = s.Context, m = s.Owner;
         if (s.Origin != "cs") return null;
         if (IsSiteMetadata(f, c, m, v)) return "站点接口字段、分类键和协议名";
+        if (f == "Audio/CloudSongCatalog.cs")
+        {
+            if (c == "Call:Items" && (m == "SearchAsync" && v == "songs" ||
+                m == "Read" && v is "artists" or "ar" or "alias" or "transNames")) return "网易云音乐曲目字段";
+            if (m == "VoiceNames" && c == "Call:.Select" && v is "Hatsune Miku" or "KAITO" or "MEIKO" or "GUMI"
+                or "IA" or "重音Teto" or "flower" or "V flower") return "歌手署名匹配词";
+        }
+        if (f == "Audio/VocalSongNames.cs" && (m == "ResolveAsync" && c == "Call:Items" && v == "items" ||
+            m == "Resolve" && (c == "Call:Items" && v is "names" or "artists" ||
+                c == "Call:Field" && v is "songType" or "value" or "defaultName" or "name" or "categories")))
+            return "曲目别名和作者原始字段";
+        if (f == "Audio/CloudSongPlayer.cs" && (m == "Installed" && c == "Call:.GetValue" && v == "URL Protocol" ||
+            m == "Command" && (c == "Call:JsonSerializer.SerializeToUtf8Bytes" && v is "song" or "play" ||
+                c == "Return" && v == "orpheus://"))) return "网易云音乐桌面客户端协议";
+        if (f == "SongPacks/PublishedSong.cs")
+        {
+            if (c == "Call:Pattern" && m is "Heading" or "PvLine" or "Named" or "Numbered" or "PlainRow" or "TableRow"
+                or "TableCells" or "Bullet" or "Translation" or "Renamed" or "Annotation" or "SongCredit" or "Port"
+                or "Rating" or "Bundle" or "Credit" or "NonSong" or "Spaces" or "Featuring") return "发布页曲目提取正则";
+            if (m == "TrackListText" && c == "Call:Replace" && v == "PV_$1 - $2" ||
+                m == "From" && (c == "Set:stem" && v == "Remix" || c == "Call:title.Split" && v == "by"))
+                return "曲目行格式和署名分隔符";
+        }
         if (f == "Batch/BatchLocalRepair.cs" && m == "CheckLayout")
         {
             if (c == "Var:hints" && v is "optional" or "disabled" or "dlc" or "restore" or "cut song" or

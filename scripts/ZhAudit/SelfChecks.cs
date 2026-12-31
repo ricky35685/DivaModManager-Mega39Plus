@@ -159,6 +159,20 @@ internal static class SelfChecks
         var rows = Inspector.Sites.Select(s => (s, Rules.Classify(s))).ToArray();
         var errors = rows.Where(x => x.s.Origin == "parse").Select(x => x.s.Text).ToList();
         int checks = 0;
+        void CheckMetadata(string path, string owner, string call, string text)
+        {
+            var field = new Site(path, 1, owner, "cs", call, text, "");
+            checks += 2;
+            if (Contracts.Reason(field) == null) errors.Add($"未识别技术字段 {path} {owner} {text}");
+            if (Contracts.Reason(field with { Context = "Set:Text" }) != null)
+                errors.Add($"控件显示 {path} {owner} {text} 不应跳过复核");
+        }
+        CheckMetadata("Audio/CloudSongCatalog.cs", "Read", "Call:Items", "artists");
+        CheckMetadata("Audio/CloudSongCatalog.cs", "VoiceNames", "Call:.Select", "KAITO");
+        CheckMetadata("Audio/VocalSongNames.cs", "Resolve", "Call:Field", "songType");
+        CheckMetadata("Audio/CloudSongPlayer.cs", "Command", "Call:JsonSerializer.SerializeToUtf8Bytes", "play");
+        CheckMetadata("SongPacks/PublishedSong.cs", "Heading", "Call:Pattern", @"^\s*Song List");
+        CheckMetadata("SongPacks/PublishedSong.cs", "From", "Set:stem", "Remix");
         void Expect(string level, params string[] samples)
         {
             foreach (string sample in samples)

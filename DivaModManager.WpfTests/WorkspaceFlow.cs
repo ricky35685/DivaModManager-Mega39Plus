@@ -149,6 +149,7 @@ public sealed partial class WorkspaceFlow
             Assert.False(Global.ModList[2].enabled);
             Assert.True(grid.Columns.Sum(c => c.ActualWidth) <= grid.ActualWidth + 1);
             await ExerciseBatchAsync(window, root, prompts);
+            await ExerciseOnlinePreviewAsync(app, root);
             Assert.Equal(priority, File.ReadAllText(loader));
             Assert.Equal(0, catalog.Requests);
             window.ModSearch.Text = "风 1.20 甲";

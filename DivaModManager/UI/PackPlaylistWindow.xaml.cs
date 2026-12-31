@@ -7,6 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
+using DivaModManager.Audio;
 using DivaModManager.SongPacks;
 
 namespace DivaModManager.UI
@@ -21,11 +22,12 @@ namespace DivaModManager.UI
         internal SongCoverLoader Covers { get; }
 
         internal PackPlaylistWindow(Window owner, PackPlaylist playlist, string origin,
-            string installLabel = null, bool temporaryDownload = false)
+            string installLabel = null, CloudSongPlayer onlinePlayer = null)
         {
             InitializeComponent();
             PackSearchInput.Attach(this, Query, Songs);
             Covers = new SongCoverLoader(playlist.ReadCover);
+            this.onlinePlayer = onlinePlayer ?? (playlist.Published ? new CloudSongPlayer() : null);
             Owner = owner;
             Width = Math.Min(Width, SystemParameters.WorkArea.Width - 24);
             Height = Math.Min(Height, SystemParameters.WorkArea.Height - 24);
@@ -36,7 +38,27 @@ namespace DivaModManager.UI
             Summary.Text = $"共 {playlist.Tracks.Count} 首   ·   可试听 {playlist.Tracks.Count(t => t.CanPlay)} 首" +
                 (playlist.Compared ? $"   ·   比已装版新增 {added} 首" +
                     (playlist.Incomplete ? "" : $"   ·   移除 {playlist.Removed} 首") : "");
-            if (!String.IsNullOrWhiteSpace(installLabel) && !playlist.MultiplePacks)
+            var online = playlist.Tracks.Count(t => t.Online);
+            if (playlist.Published)
+            {
+                var local = playlist.Tracks.Count - online;
+                Summary.Text = $"已识别 {playlist.Tracks.Count} 首" +
+                    (local > 0 ? $"   ·   本地音轨 {local} 首" : "") +
+                    (online > 0 ? $"   ·   在线匹配 {online} 首" : "") +
+                    (added > 0 ? $"   ·   新增 PV {added} 个" : "");
+                Notice.Text = online == 0 ? "已找到全部列出歌曲的本地音轨。公开曲目可能不完整。" :
+                    "公开曲目可能不完整。网易云音乐上的版本可能与游戏内剪辑不同。";
+                Notice.Visibility = Visibility.Visible;
+                if (playlist.Tracks.Count == 1)
+                {
+                    MinHeight = 326;
+                    Height = playlist.Tracks[0].Online ? 345 : 424;
+                    Width = Math.Min(Width, 716);
+                    FilterPanel.Visibility = CloudPrevious.Visibility = CloudNext.Visibility = Visibility.Collapsed;
+                    ContentRendered += PlaySingle;
+                }
+            }
+            if (!playlist.Published && !String.IsNullOrWhiteSpace(installLabel) && !playlist.MultiplePacks)
             {
                 Install.Content = installLabel;
                 Install.Visibility = Visibility.Visible;
@@ -47,7 +69,7 @@ namespace DivaModManager.UI
                     "部分配置或数据库未能读取，仅显示已识别的曲目。";
                 Notice.Visibility = Visibility.Visible;
             }
-            Hint.Text = temporaryDownload ? "当前为临时试听。直接关闭会清理下载，不改动已安装的曲包。" :
+            Hint.Text = online > 0 ? "点 ▶ 或按空格直接播放，无需下载曲包。在线歌曲可在网易云音乐中暂停。" :
                 "选中歌曲后按空格播放或暂停，双击曲名也可试听。";
             AddedFilter.Visibility = added > 0 ? Visibility.Visible : Visibility.Collapsed;
             AddedFilter.Content = $"只看新增  {added}";
@@ -83,6 +105,7 @@ namespace DivaModManager.UI
             Count.Text = $"{Songs.Items.Count} 首";
             Empty.Visibility = Songs.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             Player.EnableSteps(Songs.Items.OfType<PreviewTrack>().Where(t => t.CanPlay).Skip(1).Any());
+            CloudPrevious.IsEnabled = CloudNext.IsEnabled = Songs.Items.Count > 1;
             Clear.Visibility = Query.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             Placeholder.Visibility = Query.Text.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
         }
@@ -106,9 +129,14 @@ namespace DivaModManager.UI
 
         private void UpdatePlayer()
         {
+            CancelMatch();
             var song = Songs.SelectedItem as PreviewTrack;
             Player.SetSongs(song?.Files, song?.Unavailable, song?.PreviewStart);
-            Current.Visibility = Player.Visibility = song == null ? Visibility.Collapsed : Visibility.Visible;
+            Current.Visibility = song == null ? Visibility.Collapsed : Visibility.Visible;
+            Player.Visibility = song == null || song.Online ? Visibility.Collapsed : Visibility.Visible;
+            CloudPanel.Visibility = song?.Online == true ? Visibility.Visible : Visibility.Collapsed;
+            if (song?.Online == true)
+                SetCloudStatus("播放时自动匹配曲名和歌手");
             TrackName.Text = song?.Title;
             Levels.Text = song?.Difficulties;
         }
@@ -123,7 +151,7 @@ namespace DivaModManager.UI
                     continue;
                 Songs.SelectedItem = next;
                 Songs.ScrollIntoView(next);
-                await Player.ToggleAsync();
+                await ToggleTrackAsync();
                 break;
             }
         }
@@ -133,7 +161,7 @@ namespace DivaModManager.UI
             if (sender is Button { DataContext: PreviewTrack track })
             {
                 Songs.SelectedItem = track;
-                await Player.ToggleAsync();
+                await ToggleTrackAsync();
             }
         }
 
@@ -149,7 +177,7 @@ namespace DivaModManager.UI
                 {
                     e.Handled = true;
                     Songs.SelectedItem = track;
-                    await Player.ToggleAsync();
+                    await ToggleTrackAsync();
                     break;
                 }
             }
@@ -172,13 +200,15 @@ namespace DivaModManager.UI
                 && Keyboard.FocusedElement is not Button)
             {
                 e.Handled = true;
-                await Player.ToggleAsync();
+                await ToggleTrackAsync();
             }
         }
 
         private void Install_Click(object sender, RoutedEventArgs e) => DialogResult = true;
         private void Window_Closed(object sender, EventArgs e)
         {
+            ContentRendered -= PlaySingle;
+            CancelMatch();
             _ = Player.StopAsync();
             _ = Covers.StopAsync();
         }

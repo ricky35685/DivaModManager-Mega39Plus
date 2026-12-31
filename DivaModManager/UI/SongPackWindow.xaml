@@ -244,6 +244,9 @@
                                 <WrapPanel Margin="-6,5,0,-5">
                                     <Button x:Name="PlaylistButton" Style="{StaticResource Link}" Click="Playlist_Click"
                                             FontWeight="SemiBold" Content="▶  曲目与试听" ToolTip="读取已安装曲包的歌曲，试听包内音轨"/>
+                                    <Button x:Name="OnlineButton" Style="{StaticResource Link}" Click="Online_Click"
+                                            FontWeight="SemiBold" Content="▶  在线试听"
+                                            ToolTip="读取公开曲名，不下载曲包。单曲直接播放，多曲包可逐首点播。在线版本由网易云音乐客户端播放。"/>
                                     <Button x:Name="LinkButton" Style="{StaticResource Link}" Click="Link_Click"/>
                                     <Button x:Name="RecordButton" Style="{StaticResource Link}" Click="Record_Click" Content="记录已装版本"/>
                                     <Button x:Name="LocalButton" Style="{StaticResource Link}" Click="Local_Click" Content="打开目录"/>
@@ -266,7 +269,7 @@
                                     <DataTemplate>
                                         <Grid Margin="0,0,0,6">
                                             <Grid.ColumnDefinitions>
-                                                <ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition/><ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
                                             <Button HorizontalContentAlignment="Stretch" Padding="10,7"
                                                     Background="{StaticResource Surface}" BorderBrush="{StaticResource Rule}" Click="Source_Click"
@@ -282,11 +285,7 @@
                                                     </StackPanel>
                                                 </DockPanel>
                                             </Button>
-                                            <Button Grid.Column="1" Margin="6,0,0,0" Padding="9,7" Click="DownloadPreview_Click"
-                                                    Content="下载试听" Foreground="{StaticResource Accent}"
-                                                    Visibility="{Binding DownloadVisibility}"
-                                                    ToolTip="下载完整包到临时目录，查看曲目并试听。确认安装后才会改动模组目录。"/>
-                                            <Button Grid.Column="2" Margin="6,0,0,0" MinWidth="94" Style="{StaticResource Primary}"
+                                            <Button Grid.Column="1" Margin="6,0,0,0" MinWidth="94" Style="{StaticResource Primary}"
                                                     Content="{Binding Action}" Visibility="{Binding DownloadVisibility}"
                                                     ToolTip="{Binding DownloadTip}" Click="Download_Click"/>
                                         </Grid>
@@ -313,7 +312,7 @@
                         <Button x:Name="ImportButton" DockPanel.Dock="Right" MinWidth="107"
                                 Click="Import_Click" Margin="12,0,0,0" VerticalAlignment="Center" Padding="12,9"/>
                         <Button x:Name="PreviewImportButton" DockPanel.Dock="Right" Style="{StaticResource Link}"
-                                Click="PreviewImport_Click" Content="先试听" ToolTip="先试听本地压缩包，再决定是否导入此曲包"
+                                Click="PreviewImport_Click" Content="试听压缩包" ToolTip="先试听本地压缩包，再决定是否导入此曲包"
                                 VerticalAlignment="Center" Margin="6,0,0,0"/>
                         <StackPanel VerticalAlignment="Center">
                             <TextBlock x:Name="ImportHint" FontWeight="SemiBold" TextWrapping="Wrap"/>

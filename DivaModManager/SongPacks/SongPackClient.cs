@@ -267,6 +267,7 @@ namespace DivaModManager.SongPacks
                 Previous = previous.ValueKind == JsonValueKind.Object
                     ? new PackRevision(null, Text(previous, "_sVersion"), Time(previous, "_tsDateAdded")) : null,
                 Description = PackSource.PlainText(String.IsNullOrWhiteSpace(description) ? body : description),
+                TrackNotes = PublishedSong.TrackListText(body, description),
                 UpdateTitle = PackSource.PlainText(Text(update, "_sTitle"), 260),
                 Changes = PackSource.PlainText(changeText),
                 Sources = sources.DistinctBy(source => source.Url).OrderByDescending(source => source.IsDrive)

@@ -71,6 +71,24 @@ namespace DivaModManager.SongPacks
 
     internal sealed class PreviewTrack
     {
+        internal PreviewTrack(PublishedSong song, PreviewTrack local, bool compared)
+        {
+            Published = song;
+            Id = song.Pv;
+            Pv = Id > 0 ? $"PV {Id}" : "—";
+            Title = song.Name;
+            Entry = local?.Entry;
+            Files = local?.Files ?? Array.Empty<PreviewAudioFile>();
+            PreviewStart = local?.PreviewStart;
+            Detail = String.Join("  ·  ", new[] { song.Artist, song.Names.Skip(1).FirstOrDefault(), song.Source }
+                .Where(s => !String.IsNullOrWhiteSpace(s)));
+            Difficulty = Online ? "网易云" : "本地音轨";
+            Difficulties = Online ? "网易云音乐" : local.Difficulties;
+            Added = compared && local == null && Id > 0;
+            searchText = String.Join("\n", song.Names.Append(song.Artist).Append(Pv).Append(Difficulty)
+                .Append(local?.searchText));
+        }
+
         internal PreviewTrack(IEnumerable<SongEntry> entries, PreviewArchive archive, bool added, bool multiplePacks)
         {
             var songs = entries.OrderByDescending(s => !String.IsNullOrWhiteSpace(s.SongName)).ToArray();
@@ -107,7 +125,9 @@ namespace DivaModManager.SongPacks
         public string Difficulties { get; }
         internal string PreviewStart { get; }
         public bool Added { get; }
-        public bool CanPlay => Files.Count > 0;
+        internal PublishedSong Published { get; }
+        public bool Online => Published != null && Files.Count == 0;
+        public bool CanPlay => Files.Count > 0 || Online;
         public string Unavailable { get; }
         internal IReadOnlyList<PreviewAudioFile> Files { get; }
         internal bool Matches(string query) => String.IsNullOrWhiteSpace(query) ||
@@ -144,7 +164,48 @@ namespace DivaModManager.SongPacks
         internal bool MultiplePacks { get; private set; }
         internal bool Compared { get; private set; }
         internal bool Incomplete { get; private set; }
+        internal bool Published { get; private set; }
         internal int Removed { get; private set; }
+
+        internal static PackPlaylist FromPublication(SongPackRelease release, IReadOnlyList<PublishedSong> songs,
+            string installed, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            var tracks = new List<PreviewTrack>();
+            var local = new Dictionary<int, PreviewTrack>();
+            var compared = false;
+            if (songs.Count > 0 && !String.IsNullOrEmpty(installed) && Directory.Exists(installed))
+            {
+                try
+                {
+                    var scan = Scan(Path.GetFullPath(installed), token);
+                    foreach (var group in scan.Entries.Where(e => !e.IsMetadataFragment && !e.IsOrphanResourceEntry)
+                        .GroupBy(e => e.PvId))
+                    {
+                        token.ThrowIfCancellationRequested();
+                        local.Add(group.Key, new PreviewTrack(group, null, false, false));
+                    }
+                    compared = scan.IsComplete && local.Count > 0;
+                }
+                catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException)
+                {
+                    local.Clear(); // A broken install must not prevent an online preview.
+                }
+            }
+            foreach (var song in songs)
+            {
+                token.ThrowIfCancellationRequested();
+                // A reused PV number alone is not enough to play a local file.
+                local.TryGetValue(song.Pv, out var prior);
+                var match = prior != null && song.Names.Select(PublishedSong.Key).Intersect(
+                    new[] { prior.Entry.SongName, prior.Entry.SongNameEnglish }.Select(PublishedSong.Key)).Any();
+                tracks.Add(new PreviewTrack(song, match ? prior : null, compared && prior == null));
+            }
+            return new PackPlaylist
+            {
+                Published = true, Tracks = tracks, Title = release.Title, Version = release.Version, Compared = compared
+            };
+        }
 
         // A diagnostic view of explicitly identified, unmounted databases.
         // Do not activate these roots or combine their files with loaded mods.

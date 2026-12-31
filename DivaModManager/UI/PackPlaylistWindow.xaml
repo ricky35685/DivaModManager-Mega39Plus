@@ -36,7 +36,7 @@
                 <TextBlock x:Name="Notice" TextWrapping="Wrap" Foreground="{StaticResource WarningInk}" FontSize="12" Margin="54,5,0,0" Visibility="Collapsed"/>
             </StackPanel>
         </Border>
-        <Border Grid.Row="1" BorderBrush="{StaticResource Rule}" BorderThickness="0,0,0,1" Padding="20,11">
+        <Border x:Name="FilterPanel" Grid.Row="1" BorderBrush="{StaticResource Rule}" BorderThickness="0,0,0,1" Padding="20,11">
             <DockPanel>
                 <TextBlock x:Name="Count" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="14,0,0,0" Foreground="{StaticResource Muted}"/>
                 <Button x:Name="AddedFilter" DockPanel.Dock="Right" Margin="10,0,0,0" Click="Added_Click" Visibility="Collapsed"/>
@@ -57,7 +57,7 @@
         <ListBox Grid.Row="2" x:Name="Songs" Background="{StaticResource PanelFill}" VirtualizingPanel.ScrollUnit="Pixel" SelectionChanged="Songs_Changed"
                  VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                  VirtualizingPanel.CacheLength="0" ScrollViewer.CanContentScroll="True"
-                 MouseDoubleClick="Songs_DoubleClick" AutomationProperties.Name="包内歌曲">
+                 MouseDoubleClick="Songs_DoubleClick" AutomationProperties.Name="曲包歌曲">
             <ListBox.ItemContainerStyle>
                 <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
                     <Setter Property="Padding" Value="0"/>
@@ -82,7 +82,11 @@
                                     AutomationProperties.Name="{Binding Title, StringFormat='试听或暂停 {0}'}">
                                 <TextBlock x:Name="ListenIcon" FontFamily="Segoe MDL2 Assets" FontSize="16" Text="&#xE768;"/>
                             </Button>
-                            <ui:SongCover Grid.Column="1" DataContext="{Binding Entry}" HorizontalAlignment="Left"/>
+                            <ui:SongCover x:Name="Cover" Grid.Column="1" DataContext="{Binding Entry}" HorizontalAlignment="Left"/>
+                            <Border x:Name="CloudArt" Grid.Column="1" HorizontalAlignment="Left" Visibility="Collapsed"
+                                    Background="{StaticResource SelectedRow}" Width="68" Height="38" CornerRadius="5">
+                                <fa:ImageAwesome Icon="Solid_Music" Width="16" Height="16" Foreground="{StaticResource Accent}"/>
+                            </Border>
                             <StackPanel Grid.Column="2" VerticalAlignment="Center">
                                 <DockPanel>
                                     <Border x:Name="Added" DockPanel.Dock="Left" CornerRadius="4" Background="#14514F"
@@ -105,6 +109,16 @@
                         </Grid>
                     </Border>
                     <DataTemplate.Triggers>
+                        <DataTrigger Binding="{Binding Entry}" Value="{x:Null}">
+                            <Setter TargetName="Cover" Property="Visibility" Value="Collapsed"/>
+                            <Setter TargetName="CloudArt" Property="Visibility" Value="Visible"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding Online}" Value="True">
+                            <Setter TargetName="ListenButton" Property="ToolTip" Value="自动匹配歌曲并交给网易云音乐播放"/>
+                            <Setter TargetName="ListenButton" Property="AutomationProperties.Name" Value="{Binding Title, StringFormat='在线播放 {0}'}"/>
+                            <Setter TargetName="LevelTag" Property="Background" Value="{StaticResource SelectedRow}"/>
+                            <Setter TargetName="Level" Property="Foreground" Value="{StaticResource Accent}"/>
+                        </DataTrigger>
                         <DataTrigger Binding="{Binding Added}" Value="True">
                             <Setter TargetName="Added" Property="Visibility" Value="Visible"/>
                         </DataTrigger>
@@ -143,6 +157,21 @@
                                ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                 </Grid>
                 <ui:SongAudioBar x:Name="Player"/>
+                <DockPanel x:Name="CloudPanel" Visibility="Collapsed">
+                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                        <Button x:Name="CloudPrevious" Style="{StaticResource Link}" FontFamily="Segoe MDL2 Assets"
+                                Content="&#xE892;" Click="CloudPrevious_Click" ToolTip="上一首" AutomationProperties.Name="上一首"/>
+                        <Button x:Name="CloudPlay" Style="{StaticResource Primary}" MinWidth="88" Content="▶  播放"
+                                Click="CloudPlay_Click" Padding="12,7" ToolTip="按曲名自动匹配并由网易云音乐客户端播放"/>
+                        <Button x:Name="CloudNext" Style="{StaticResource Link}" FontFamily="Segoe MDL2 Assets"
+                                Content="&#xE893;" Click="CloudNext_Click" ToolTip="下一首" AutomationProperties.Name="下一首"/>
+                    </StackPanel>
+                    <Button x:Name="CloudAnother" DockPanel.Dock="Right" Style="{StaticResource Link}" Visibility="Collapsed"
+                            Click="CloudAnother_Click" Content="换个版本" ToolTip="播放另一个符合曲名和歌手的版本"/>
+                    <TextBlock x:Name="CloudStatus" Margin="9,0,0,0" VerticalAlignment="Center" FontSize="12"
+                               TextWrapping="Wrap" MaxHeight="48" TextTrimming="CharacterEllipsis"
+                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" AutomationProperties.LiveSetting="Polite"/>
+                </DockPanel>
                 <TextBlock x:Name="Hint" Style="{StaticResource Note}" Margin="0,6,0,0"/>
             </StackPanel>
         </Border>

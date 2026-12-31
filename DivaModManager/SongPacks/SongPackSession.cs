@@ -18,6 +18,7 @@ namespace DivaModManager.SongPacks
         private bool fullScan;
         private CancellationTokenSource refreshCancellation;
         private PackPvIndex pvIndex;
+        private readonly Dictionary<int, SongPackRelease> previewPosts = new();
         internal string PvNote { get; private set; }
 
         internal SongPackSession(string modsFolder, SongPackStore store, SongPackClient client = null, DivaPackClient diva = null)
@@ -149,6 +150,51 @@ namespace DivaModManager.SongPacks
             token.ThrowIfCancellationRequested();
             progress?.Report("正在读取本地曲包并刷新 GameBanana 和 Diva 云盘…");
             await StartRefresh(full: true, scan: true, trackLocal: false, progress, token);
+        }
+
+        internal async Task<PackPlaylist> PublicPlaylistAsync(SongPackRow row, CancellationToken token)
+        {
+            var release = row.Release ?? throw new InvalidOperationException("当前曲包没有可用的发布页。");
+            var installed = row.Local is { ManifestOnly: false } local ? Path.Combine(ModsFolder, local.Folder) : null;
+            var mirror = Catalog.Releases.GetValueOrDefault(release.MirrorId);
+            await UpdatePvIndexAsync(null, token, needTitles: true);
+            var index = pvIndex;
+            var songs = await Task.Run(() => PublishedSong.From(release, index, mirror), token);
+            // Older GB caches stored only the short description. Try the public
+            // post body once for incomplete listings. Never follow its links.
+            var banana = release.Id > 0 ? Catalog.Releases.GetValueOrDefault(release.Id) ?? release : mirror;
+            if (banana is { Id: > 0, TrackNotes: null } && !row.Unavailable &&
+                (songs.Count == 0 || songs.Count == 1 && PublishedSong.IsCollection(banana.Title) ||
+                 banana.Description?.EndsWith('…') == true))
+            {
+                try
+                {
+                    if (!previewPosts.TryGetValue(banana.Id, out var updated) || updated.Updated < banana.Updated)
+                    {
+                        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+                        deadline.CancelAfter(TimeSpan.FromSeconds(8));
+                        updated = await client.LookupAsync(banana.Id, deadline.Token);
+                        token.ThrowIfCancellationRequested();
+                        if (updated?.Id == banana.Id)
+                            previewPosts[banana.Id] = updated;
+                    }
+                    if (updated?.Id == banana.Id)
+                    {
+                        var other = release.Id == banana.Id ? mirror : release;
+                        var page = updated with { MirrorId = other?.Id ?? release.MirrorId };
+                        var expanded = await Task.Run(() => PublishedSong.From(page, index, other), token);
+                        if (expanded.Count > songs.Count || expanded.Count == songs.Count &&
+                            expanded.Count(s => s.Pv > 0) > songs.Count(s => s.Pv > 0))
+                            songs = expanded;
+                    }
+                }
+                catch (Exception ex) when (SongPackClient.IsRemoteError(ex, token))
+                {
+                    if (songs.Count == 0)
+                        throw new InvalidDataException("未能读取发布页曲名，请稍后重试。未下载曲包。");
+                }
+            }
+            return await Task.Run(() => PackPlaylist.FromPublication(release, songs, installed, token), token);
         }
 
         private async Task<string> UpdatePvIndexAsync(IProgress<string> progress, CancellationToken token, bool needTitles = false)
