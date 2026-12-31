@@ -8,7 +8,9 @@ DivaModManager 社区版使用或随二进制发布以下第三方组件。下�
 | --- | --- | --- | --- |
 | [FontAwesome5](https://github.com/MartinTopfstedt/FontAwesome5) | 2.1.11 | MIT | WPF 图标控件 |
 | [GongSolutions.WPF.DragDrop](https://github.com/punker76/gong-wpf-dragdrop) | 3.1.1 | BSD-3-Clause | 模组列表拖放 |
-| [Html Agility Pack](https://github.com/zzzprojects/html-agility-pack) | 1.13.2 | MIT | 解析 Google Drive 公开文件夹和下载确认页 |
+| [Html Agility Pack](https://github.com/zzzprojects/html-agility-pack) | 1.13.2 | MIT | 解析 Google Drive 公开文件夹、下载确认页和 Diva 云盘 PV 登记表 |
+| [NAudio.Core、NAudio.WinMM](https://github.com/naudio/NAudio) | 2.4.0 | MIT | WAV 读取、采样处理和 Windows 试听输出 |
+| [NVorbis](https://github.com/NVorbis/NVorbis) | 1.0.0-rc.3 | MIT | Ogg Vorbis 试听和片段解码 |
 | [Octokit.net](https://github.com/octokit/octokit.net) | 0.51.0 | MIT | GitHub Release API |
 | [Onova](https://github.com/Tyrrrz/Onova) | 2.6.2 | LGPL-3.0-only | 应用更新 |
 | [SevenZipExtractor](https://github.com/adoconnection/SevenZipExtractor) | 1.0.17 | MIT | 7-Zip 托管封装 |
@@ -46,11 +48,19 @@ Font Awesome 名称和图标可能还受其自身商标或图标许可约束；�
 
 二进制分发者应把本文件、根目录 `LICENSE` 和 MikuMikuLibrary 的 `LICENSE.md` 与发布包一同提供，并保留所有原有版权和许可证声明。
 
-## Html Agility Pack
+## Html Agility Pack、NAudio 与 NVorbis 的 MIT 许可证
 
 The MIT License (MIT)
 
 Copyright © ZZZ Projects Inc.
+
+Copyright 2020 Mark Heath
+
+Copyright © Mark Heath 2023
+
+Copyright (c) 2020 Andrew Ward
+
+Copyright © Andrew Ward 2026
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

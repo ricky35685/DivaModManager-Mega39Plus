@@ -54,6 +54,34 @@ public sealed class PackAutoInstallTests
     }
 
     [Fact]
+    public async Task StagingAudioChecksSuspendAnOtherwiseAutomaticUpdateAndLeaveOldPackUntouched()
+    {
+        using var temp = new PackWorkspace();
+        var old = temp.CreatePack("Mods/original", "1", 9305);
+        var source = temp.CreatePack("new", "2", 9305);
+        var audio = Path.Combine(source, "rom", "sound", "song", "pv_9305.ogg");
+        var invalid = File.ReadAllBytes(audio);
+        invalid[^2] ^= 1;
+        File.WriteAllBytes(audio, invalid);
+        var local = LocalSongPack.Read(old);
+        var row = Row(Release, null, local);
+        Assert.Null(Preview.ReviewReason(row));
+        PackInspection? preview = null;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            new SongEditService().ImportTrackedPackAsync(source, temp.Mods, new(Release, local, p =>
+            {
+                preview = p;
+                return p.ReviewReason(row) == null ? PackRevision.From(Release) : null;
+            })));
+        Assert.NotNull(preview);
+        Assert.Contains("无法解码", preview.ReviewNotes);
+        Assert.Contains("pv_9305.ogg", preview.ReviewNotes);
+        Assert.Equal("1", LocalSongPack.Read(old).Version);
+        Assert.False(Directory.Exists(preview.BackupPath));
+        Assert.Empty(Directory.GetDirectories(temp.Root, ".dmm-song-import-*"));
+    }
+
+    [Fact]
     public async Task DriveTransferThroughInstallerAndBackupRetainsOnlyOneFolderAndNoTemporaryFiles()
     {
         using var temp = new PackWorkspace();

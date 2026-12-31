@@ -16,6 +16,8 @@ namespace DivaModManager.SongPacks
         private IReadOnlyList<LocalSongPack> locals = Array.Empty<LocalSongPack>();
         private Task refresh;
         private CancellationTokenSource refreshCancellation;
+        private PackPvIndex pvIndex;
+        internal string PvNote { get; private set; }
 
         internal SongPackSession(string modsFolder, SongPackStore store, SongPackClient client = null, DivaPackClient diva = null)
         {
@@ -72,6 +74,96 @@ namespace DivaModManager.SongPacks
                 LinkedFolder = local?.Folder, Seen = true,
                 ObservedAt = local == null ? null : PackRevision.From(Rows.First(row => row.Id == id).Release)
             });
+        }
+
+        internal async Task<IReadOnlyList<PackLinkSuggestion>> SuggestLinksAsync(CancellationToken token)
+        {
+            var rows = Rows;
+            if (rows.Any(r => r.Release?.HasDiva == true && !r.Installed))
+            {
+                pvIndex ??= store.ReadPvIndex();
+                if (pvIndex == null || pvIndex.Fetched > DateTimeOffset.UtcNow ||
+                    DateTimeOffset.UtcNow - pvIndex.Fetched >= TimeSpan.FromHours(24))
+                {
+                    try
+                    {
+                        pvIndex = await diva.ReadPvIndexAsync(token);
+                        store.Save(pvIndex);
+                    }
+                    catch (Exception ex) when (!token.IsCancellationRequested && ex is not OutOfMemoryException)
+                    {
+                        // The public table is optional. Retain an older cache
+                        // and never suppress ordinary title-based matches.
+                    }
+                }
+            }
+            token.ThrowIfCancellationRequested();
+            PvNote = pvIndex == null ? "没有可用的 PV 登记表，按名称和目录匹配。" :
+                $"Diva 云盘 PV 登记表  {pvIndex.Fetched.ToLocalTime():yyyy-MM-dd}。重合数按本地非官曲统计，同编号可能对应不同歌曲。";
+            return await Task.Run(() => MatchLocal(rows, token), token);
+        }
+
+        private IReadOnlyList<PackLinkSuggestion> MatchLocal(IReadOnlyList<SongPackRow> rows, CancellationToken token)
+        {
+            var ids = new Dictionary<string, int[]>(StringComparer.OrdinalIgnoreCase);
+            if (pvIndex != null)
+            {
+                foreach (var local in rows.Where(r => r.Id == 0 && r.Local != null).Select(r => r.Local))
+                {
+                    token.ThrowIfCancellationRequested();
+                    try
+                    {
+                        ids[local.Folder] = SongCatalogService.ReadPackPvIds(Path.Combine(ModsFolder, local.Folder), token);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
+                    {
+                        // An unreadable database still permits name matching.
+                    }
+                }
+            }
+            return PackLinkMatcher.Find(rows, pvIndex, ids);
+        }
+
+        internal async Task LinkManyAsync(IReadOnlyList<PackLinkSuggestion> chosen, CancellationToken token)
+        {
+            if (chosen == null || chosen.Count == 0)
+                return;
+            var selected = chosen.ToArray();
+            if (selected.DistinctBy(m => m.Release.Id).Count() != selected.Length ||
+                selected.DistinctBy(m => m.Local.Folder, StringComparer.OrdinalIgnoreCase).Count() != selected.Length)
+                throw new InvalidOperationException("同一目录或发布页只能选择一次，请重新核对。");
+
+            // Re-scan immediately before saving. Another install, ignore or
+            // metadata refresh while the review window was open invalidates
+            // the whole selection. No mod.json or config.toml is rewritten.
+            var scanned = await Task.Run(() => LocalSongPack.Scan(ModsFolder, token), token);
+            token.ThrowIfCancellationRequested();
+            var snapshot = Preferences;
+            var catalog = Catalog;
+            var available = await Task.Run(() => MatchLocal(SongPackLibrary.Build(catalog, snapshot, scanned), token)
+                .ToDictionary(m => (m.Local, m.Release.Id)), token);
+            if (snapshot != Preferences || catalog != Catalog)
+                throw new InvalidOperationException("关联记录已经变化，请重新核对。");
+            var next = Preferences with { Items = new Dictionary<int, PackPreference>(Preferences.Items) };
+            foreach (var m in selected)
+            {
+                var id = m.Release.Id;
+                if (!available.TryGetValue((m.Local, id), out var current) ||
+                    current.Release.MirrorId != m.Release.MirrorId || current.Release.Stamp != m.Release.Stamp ||
+                    current.Release.Title != m.Release.Title || current.Release.Author != m.Release.Author ||
+                    current.Recommended != m.Recommended || current.ByPvOnly != m.ByPvOnly ||
+                    current.LocalCount != m.LocalCount || current.Overlap != m.Overlap)
+                    throw new InvalidOperationException("目录或发布页已变化。本次未保存任何关联，请刷新后重新核对。");
+                next.Items[id] = Preferences.Get(id) with
+                {
+                    LinkedFolder = m.Local.Folder, Seen = true, ObservedAt = PackRevision.From(current.Release)
+                };
+            }
+            token.ThrowIfCancellationRequested();
+            store.Save(next);
+            locals = scanned;
+            Preferences = next;
+            Rebuild();
         }
 
         internal void RenameFolder(string before, string after)

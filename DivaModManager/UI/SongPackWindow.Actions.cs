@@ -214,6 +214,38 @@ namespace DivaModManager.UI
                 "仅保存跟踪关系，不会写入曲包或标记为已更新。", "核对曲包关联",
                 MessageBoxButton.OKCancel, MessageBoxImage.Question) == MessageBoxResult.OK;
 
+        private async void Match_Click(object sender, RoutedEventArgs e)
+        {
+            if (operation != null || session.Refreshing || loading)
+                return;
+            StartOperation("正在核对未关联目录和已缓存的发布页…");
+            try
+            {
+                var token = operation.Token;
+                await session.ScanAsync(token);
+                token.ThrowIfCancellationRequested();
+                var rows = session.Rows;
+                Status("正在读取 Diva 云盘 PV 登记表并在本机匹配曲目…");
+                var matches = await session.SuggestLinksAsync(token);
+                token.ThrowIfCancellationRequested();
+                var dialog = new PackLinkWindow(this, matches, rows.Count(r => r.Id == 0), OpenWeb, session.PvNote);
+                if (dialog.ShowDialog() != true)
+                {
+                    Status("未保存新的关联。同步完整目录后可再次匹配。");
+                    return;
+                }
+                var selected = dialog.Selected;
+                if (selected.Length == 0)
+                    return;
+                await session.LinkManyAsync(selected, token);
+                Navigate(PackView.Installed, selected[0].Release.Id.ToString());
+                var updated = session.Rows.Count(row => row.UpdateAvailable && selected.Any(m => m.Release.Id == row.Id));
+                Status($"已关联 {selected.Length} 个目录，其中 {updated} 个有更新。可在“已安装”逐项核对或解除关联。");
+            }
+            catch (Exception ex) { Report(ex); }
+            finally { EndOperation(); }
+        }
+
         private async void Link_Click(object sender, RoutedEventArgs e)
         {
             var row = Selected;
@@ -285,6 +317,7 @@ namespace DivaModManager.UI
                 ? $"{row.Title}\n本地目录  {row.Local.Folder}\n请确认已手动装好的版本。此操作只修改记录。"
                 : $"选中的发布页  {row.Title}\n包内名称  {preview.Name}  ·  {preview.Author ?? "未填写作者"}\n" +
                     $"目标目录  {preview.Folder}\n共 {preview.Total} 首  ·  新增 {preview.Added} 首  ·  移除 {preview.Removed} 首" +
+                    (String.IsNullOrEmpty(preview.ReviewNotes) ? "" : "\n\n" + preview.ReviewNotes) +
                     (preview.BackupPath == null ? "" : $"\n\n将完整替换原目录并保留启用状态。本地改动保存在备份中。\n{preview.BackupPath}") +
                     (preview.Removed > 0 ? "\n注意：有旧歌曲将被移除，请确认拖入的是完整包。" : "") +
                     (preview.HasPlugin ? "\n注意：此包包含插件配置、可执行文件或脚本，请核对来源。" : "");
@@ -295,7 +328,7 @@ namespace DivaModManager.UI
             var dialog = new SongPackDialog(this, preview == null ? "记录已装版本" : "核对完整曲包",
                 prompt, preview == null ? "确认记录" : preview.BackupPath == null ? "安装并记录" : "备份并更新",
                 options: choices, requireSelection: reviewReason != null || !matches || pendingChanged ||
-                    preview?.Removed > 0 || preview?.HasPlugin == true);
+                    preview?.Removed > 0 || preview?.HasPlugin == true || !String.IsNullOrEmpty(preview?.ReviewNotes));
             if (dialog.ShowDialog() != true)
                 return null;
             if (dialog.Selected is PackRevision revision)
@@ -348,9 +381,16 @@ namespace DivaModManager.UI
         {
             if (!CanImport())
                 return;
+            var file = PickArchive("选择完整曲包 · " + Selected.Title);
+            if (file != null)
+                await ImportAsync(file);
+        }
+
+        private string PickArchive(string title)
+        {
             var dialog = new OpenFileDialog
             {
-                Title = "选择完整曲包 · " + Selected.Title,
+                Title = title,
                 Filter = "完整曲包 (*.zip;*.7z;*.rar)|*.zip;*.7z;*.rar",
                 CheckFileExists = true,
                 Multiselect = false
@@ -358,8 +398,7 @@ namespace DivaModManager.UI
             var downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
             if (Directory.Exists(downloads))
                 dialog.InitialDirectory = downloads;
-            if (dialog.ShowDialog(this) == true)
-                await ImportAsync(dialog.FileName);
+            return dialog.ShowDialog(this) == true ? dialog.FileName : null;
         }
 
         private async Task ImportAsync(string path)
@@ -378,6 +417,7 @@ namespace DivaModManager.UI
             try
             {
                 ImportingChanged?.Invoke(true);
+                Status("正在解压并核对曲目、谱面和选歌音频…");
                 var request = new PackImportRequest(row.Release, row.Local, preview => Dispatcher.Invoke(() =>
                 {
                     operation.Token.ThrowIfCancellationRequested();

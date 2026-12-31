@@ -20,6 +20,7 @@ namespace DivaModManager.UI
     {
         public Mod _mod;
         private string configPath;
+        private byte[] original;
         public ConfigureModWindow(Mod mod)
         {
             InitializeComponent();
@@ -27,8 +28,9 @@ namespace DivaModManager.UI
             {
                 _mod = mod;
                 configPath = $"{Global.config.Configs[Global.config.CurrentGame].ModsFolder}{Global.s}{mod.name}{Global.s}config.toml";
-                var configString = File.ReadAllText(configPath);
-                ConfigBox.Text = configString;
+                original = File.ReadAllBytes(configPath);
+                using var input = new StreamReader(new MemoryStream(original), Encoding.UTF8, true);
+                ConfigBox.Text = input.ReadToEnd();
                 Title = $"Configure {_mod.name}";
             }
         }
@@ -41,14 +43,17 @@ namespace DivaModManager.UI
         {
             try
             {
-                var config = Toml.ToModel(ConfigBox.Text);
+                if (String.IsNullOrWhiteSpace(ConfigBox.Text))
+                    throw new InvalidDataException("配置不能为空。");
+                Toml.ToModel(ConfigBox.Text);
+                var text = original.AsSpan().StartsWith(Encoding.UTF8.Preamble) ? "\uFEFF" + ConfigBox.Text : ConfigBox.Text;
+                ModConfiguration.WriteAtomic(configPath, Encoding.UTF8.GetBytes(text), original);
             }
             catch (Exception ex)
             {
                 Global.logger.WriteLine($"Invalid config: {ex.Message}", LoggerType.Error);
                 return;
             }
-            File.WriteAllText(configPath, ConfigBox.Text);
             Global.logger.WriteLine($"Successfully saved config!", LoggerType.Info);
             Close();
         }

@@ -50,7 +50,10 @@ namespace DivaModManager.UI
         private static string InstallAction(SongPackRow row) => !row.Installed ? "下载并安装" :
             row.Release.MatchesStamp(row.Receipt?.Revision.Stamp) ? "重新安装" : "下载并更新";
 
-        private async void Download_Click(object sender, RoutedEventArgs e)
+        private async void Download_Click(object sender, RoutedEventArgs e) => await DownloadAsync(sender, preview: false);
+        private async void DownloadPreview_Click(object sender, RoutedEventArgs e) => await DownloadAsync(sender, preview: true);
+
+        private async Task DownloadAsync(object sender, bool preview)
         {
             if (!CanImport() || sender is not Button { DataContext: SourceItem { CanDownload: true } item })
                 return;
@@ -63,21 +66,25 @@ namespace DivaModManager.UI
             {
                 using var client = downloadClientFactory();
                 var file = item.Link.Drive?.IsFolder == true
-                    ? new PackDownloadLink(await PickFileAsync(client, row, item.Link.Drive, token)) : item.Link;
+                    ? new PackDownloadLink(await PickFileAsync(client, row, item.Link.Drive, token, preview)) : item.Link;
                 token.ThrowIfCancellationRequested();
-                Status($"正在连接 {file.Provider}，完成后将自动核对完整包…");
+                Status(preview ? $"正在连接 {file.Provider}，仅下载到临时目录供试听…" :
+                    $"正在连接 {file.Provider}，完成后将自动核对完整包…");
                 RefreshButton.Content = "取消下载";
                 var progress = new Progress<PackTransferProgress>(value =>
                 {
                     if (transferring && current == operation && !token.IsCancellationRequested)
-                        ShowTransfer(value);
+                        ShowTransfer(value, preview);
                 });
                 using var archive = await client.DownloadAsync(file, session.ModsFolder,
-                    description => Dispatcher.InvokeAsync(() => ConfirmDriveWarning(row, description, token)).Task, progress, token);
+                    description => Dispatcher.InvokeAsync(() => ConfirmDriveWarning(row, description, token, preview)).Task, progress, token);
                 transferring = false;
                 EndTransfer();
                 token.ThrowIfCancellationRequested();
-                Status("下载完成。正在解包、检查歌曲文件和 PV ID…");
+                if (preview && !await PreviewAsync(archive.FilePath, $"{file.Provider}  ·  {archive.Name}", row, true))
+                    return;
+                token.ThrowIfCancellationRequested();
+                Status("正在解包、检查歌曲文件和 PV ID…");
                 await InstallAsync(row, archive.FilePath, item.Source, archive.Name);
             }
             catch (Exception ex) { Report(ex); }
@@ -89,19 +96,20 @@ namespace DivaModManager.UI
             }
         }
 
-        private bool ConfirmDriveWarning(SongPackRow row, string description, CancellationToken token)
+        private bool ConfirmDriveWarning(SongPackRow row, string description, CancellationToken token, bool preview)
         {
             token.ThrowIfCancellationRequested();
             var message = row.Title + (String.IsNullOrWhiteSpace(description) ? "" : "\n" + description) +
                 "\n\nGoogle Drive 无法扫描此文件。请只继续下载你信任的完整包。" +
-                (row.Installed ? $"\n校验通过后将备份并更新「{row.Local.Folder}」。" : "\n校验通过后将自动安装。");
+                (preview ? "\n仅下载到临时目录供试听。确认安装后才会改动 Mods。" :
+                    row.Installed ? $"\n校验通过后将备份并更新「{row.Local.Folder}」。" : "\n校验通过后将自动安装。");
             var dialog = new SongPackDialog(this, "Google Drive 下载确认", message, "继续下载");
             dialog.Accept.IsDefault = false;
             return dialog.ShowDialog() == true;
         }
 
         private async Task<DriveLink> PickFileAsync(PackDownloadClient client, SongPackRow row, DriveLink folder,
-            CancellationToken token)
+            CancellationToken token, bool preview)
         {
             var parents = new Stack<(string Name, IReadOnlyList<DriveEntry> Items)>();
             var name = "Google Drive";
@@ -115,7 +123,7 @@ namespace DivaModManager.UI
                 foreach (var entry in entries)
                     options.Add(new PackOption(entry.Name, (entry.Link.IsFolder ? "文件夹" : "压缩包") +
                         (entry.Modified.Length > 0 ? "  ·  " + entry.Modified : ""), entry,
-                        entry.Link.IsFolder ? "打开文件夹" : InstallAction(row)));
+                        entry.Link.IsFolder ? "打开文件夹" : preview ? "下载试听" : InstallAction(row)));
                 if (options.Count == 0)
                     throw new InvalidDataException("文件夹未列出可安装的完整压缩包。请检查分享权限，或添加具体文件的分享链接。");
                 var dialog = new SongPackDialog(this, "选择完整曲包", $"{name}\n{row.Title}  ·  {row.RemoteText}\n" +
@@ -137,7 +145,7 @@ namespace DivaModManager.UI
             }
         }
 
-        private void ShowTransfer(PackTransferProgress value)
+        private void ShowTransfer(PackTransferProgress value, bool preview)
         {
             TransferPanel.Visibility = Visibility.Visible;
             TransferName.Text = value.Name;
@@ -154,7 +162,7 @@ namespace DivaModManager.UI
             else
                 TransferStats.Text = $"{received}    ·    {speed}";
             Status(value.Retry > 0 ? $"连接中断，正在从上次进度继续下载（第 {value.Retry} 次）…" :
-                "正在下载完整包，下载后自动检查并安装。");
+                preview ? "正在下载完整包供试听，尚未安装。" : "正在下载完整包，下载后自动检查并安装。");
         }
 
         private void EndTransfer()

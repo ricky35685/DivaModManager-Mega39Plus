@@ -21,6 +21,15 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- One second of 8 kHz mono silence with a 12-sample calibration pulse. -->
+    <None Update="Fixtures\calibration.ogg" CopyToOutputDirectory="PreserveNewest" />
+    <!-- 116 s of generated stereo silence with a trimmed final Vorbis page. -->
+    <None Update="Fixtures\trimmed-end.ogg" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Identical test packages with a 100 ms silent PCM file and a dummy movie. -->
+    <None Update="Fixtures\preview-solid.7z;Fixtures\preview-store.rar" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\DivaModManager\DivaModManager.csproj" />
     <Reference Include="MikuMikuLibrary">
       <HintPath>..\DivaModManager\ThirdParty\MikuMikuLibrary\MikuMikuLibrary.dll</HintPath>

@@ -407,6 +407,9 @@ namespace DivaModManager
                 Directory.CreateDirectory(Path.GetDirectoryName(newPath));
                 File.Copy(path, newPath, true);
             }
+            var note = ModLoader.RegisterInstall(targetPath);
+            if (note.Length > 0)
+                Global.logger?.WriteLine(Path.GetFileName(targetPath) + note, LoggerType.Warning);
         }
         private void ExtractFile(string fileName, string game, GameBananaAPIV4 record)
         {

@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -431,6 +432,13 @@ namespace DivaModManager
             }
         }
 
+        // Multiple FT exporters use date-like headers. A plausible stamp is a
+        // useful format hint, not proof that the following commands are valid.
+        internal static bool IsFutureToneSignature(uint value) =>
+            value >= 0x10101514 && value is not (0x12020220 or 0x43535650 or 0x25061313) &&
+            DateTime.TryParseExact(value.ToString("X8", CultureInfo.InvariantCulture), "yyMMddHH",
+                CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
+
         private static HashSet<ChartFormat> InspectChartFormats(
             IReadOnlyCollection<FileEntry> chartFiles,
             List<string> evidence,
@@ -456,7 +464,7 @@ namespace DivaModManager
                         0x12020220 => ChartFormat.F,
                         0x43535650 => ChartFormat.F2X,
                         0x25061313 => ChartFormat.NewClassics,
-                        0x14050921 => ChartFormat.FutureTone,
+                        _ when IsFutureToneSignature(signature) => ChartFormat.FutureTone,
                         _ => ChartFormat.Other
                     });
                     if (formats.Count >= 5)

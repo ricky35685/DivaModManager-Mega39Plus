@@ -103,6 +103,28 @@ public sealed class SongPackLibraryTests
     }
 
     [Fact]
+    public void SameVersionNoticesDistinguishOldDatesFromNewAnnouncementsAndUpgrades()
+    {
+        var local = Local with { LegacyDate = 100 };
+        var hint = Make(Pack, null, local);
+        Assert.True(hint.DateOnlyReminder);
+        Assert.Equal("日期待核对", hint.Status);
+        Assert.Contains("元数据", hint.UpdateReason);
+        Assert.True(hint.Matches("日期待核对"));
+        var inspection = new PackInspection("Example", "Author", "1.0", "old folder", 1, 0, 0, null, false);
+        Assert.Contains("重装", inspection.ReviewReason(hint));
+        var changed = Make(Pack with { Updated = 300 }, Recorded(), local);
+        Assert.Equal("公告有变动", changed.Status);
+        Assert.Contains("版本号相同", changed.UpdateReason);
+        Assert.False(changed.DateOnlyReminder);
+        var upgrade = Make(Pack with { Version = "2" }, null, local);
+        Assert.True(upgrade.NewerVersion);
+        Assert.Equal("有新版", upgrade.Status);
+        Assert.False(upgrade.DateOnlyReminder);
+        Assert.Equal("", Make(Pack, Recorded(), local).UpdateReason);
+    }
+
+    [Fact]
     public void LegacyTimestampsAreOnlyHintsAndVersionComparisonIsNumeric()
     {
         var update = Pack with { Updated = 450, Version = "v1.10" };
@@ -191,8 +213,9 @@ internal sealed class PackWorkspace : IDisposable
             File.AppendAllText(db, $"pv_{id}.song_name=Test {id}\n" +
                 $"pv_{id}.song_file_name=rom/sound/song/pv_{id}.ogg\n" +
                 $"pv_{id}.difficulty.hard.0.script_file_name=rom/script/pv_{id}_hard.dsc\n");
-            File.WriteAllBytes(Path.Combine(path, "rom", "script", $"pv_{id}_hard.dsc"), Array.Empty<byte>());
-            File.WriteAllBytes(Path.Combine(path, "rom", "sound", "song", $"pv_{id}.ogg"), Array.Empty<byte>());
+            File.WriteAllBytes(Path.Combine(path, "rom", "script", $"pv_{id}_hard.dsc"), new byte[] { 0x21, 0x09, 0x05, 0x14, 0, 0, 0, 0 });
+            File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "calibration.ogg"),
+                Path.Combine(path, "rom", "sound", "song", $"pv_{id}.ogg"), true);
         }
         return path;
     }

@@ -570,7 +570,7 @@ public sealed class SongCatalogServiceTests
     }
 
     [Fact]
-    public void SameSourceSameSongWithDistinctDifficultiesIsReadyAndKeepsSourcePaths()
+    public void SameSourceSameSongWithDistinctDifficultiesWarnsAboutPriorityAndKeepsSourcePaths()
     {
         using var mods = new TemporaryMods();
         var songs = CreateSameSourceDefinitions(
@@ -579,7 +579,8 @@ public sealed class SongCatalogServiceTests
             "extreme", 0, "PV_LV_08_0", false);
 
         Assert.Equal(2, songs.Select(song => song.ModRoot).Distinct().Count());
-        Assert.All(songs, song => Assert.Equal(SongRunStatus.Ready, song.RunStatus));
+        Assert.All(songs, song => Assert.Equal(SongRunStatus.Warning, song.RunStatus));
+        Assert.All(songs, song => Assert.Contains("高优先级", song.RunStatusReasonsDisplay));
         Assert.All(songs, song => Assert.False(song.HasIdConflict));
         Assert.All(songs, song => Assert.Equal(2, song.IdConflictSources.Count));
         Assert.All(songs, song => Assert.All(song.IdConflictSources, source =>
@@ -627,7 +628,8 @@ public sealed class SongCatalogServiceTests
             "extreme", 0, "PV_LV_09_0", false,
             "extreme", 0, "PV_LV_09_0", true);
 
-        Assert.All(songs, song => Assert.Equal(SongRunStatus.Ready, song.RunStatus));
+        Assert.All(songs, song => Assert.Equal(SongRunStatus.Warning, song.RunStatus));
+        Assert.All(songs, song => Assert.Contains("高优先级", song.RunStatusReasonsDisplay));
         Assert.All(songs, song => Assert.False(song.HasIdConflict));
     }
 
@@ -2050,7 +2052,7 @@ public sealed class SongCatalogServiceTests
         Assert.True(song.RequiresEdenProjectCore);
         Assert.Contains("v5.6", song.WarningsDisplay, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("1.0.4", song.WarningsDisplay, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(SongRunStatus.Broken, song.RunStatus);
+        Assert.Equal(SongRunStatus.Warning, song.RunStatus);
         Assert.Contains("Eden Core", song.RunStatusReasonsDisplay, StringComparison.OrdinalIgnoreCase);
     }
 

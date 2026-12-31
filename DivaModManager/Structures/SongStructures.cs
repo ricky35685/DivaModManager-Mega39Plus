@@ -57,6 +57,7 @@ namespace DivaModManager
         public bool UsesInheritedScript { get; internal set; }
         public SongDifficultySource Source { get; internal set; }
         public bool IsDeclaredByNewClassicsDatabase { get; internal set; }
+        internal bool UsesNestedNewClassicsKey { get; set; }
         public bool HasDeclaredLegacyLength { get; internal set; }
         public int DeclaredLegacyLength { get; internal set; }
         public bool IsOfficialLegacyExtension { get; internal set; }
@@ -145,6 +146,7 @@ namespace DivaModManager
 
         public string ModName { get; internal set; } = String.Empty;
         public string ModAuthor { get; internal set; } = String.Empty;
+        internal string LibraryRoot { get; set; }
         public string ModVersion { get; internal set; } = String.Empty;
         public string ModRoot { get; internal set; } = String.Empty;
         public string ModPath => ModRoot;
@@ -178,7 +180,7 @@ namespace DivaModManager
             get
             {
                 if (Difficulties.Any(difficulty => difficulty.IsOfficialLegacyExtension))
-                    return "Eden Extra Extreme Extension";
+                    return IsEdenProjectCore ? "Eden Extra Extreme Extension" : "官曲 Extra Extreme 扩展";
                 if (Format == SongFormat.AdditionalDifficulty &&
                     IsMega39PlusOfficialPvId &&
                     !String.IsNullOrWhiteSpace(NewClassicsDatabasePath))
@@ -211,8 +213,14 @@ namespace DivaModManager
             : String.Join(", ", Difficulties.Select(difficulty => difficulty.DisplayName));
 
         public string AudioReference { get; internal set; } = String.Empty;
+        internal bool HasStockExtension => IsMega39PlusOfficialPvId &&
+            Difficulties.Any(difficulty => difficulty.IsOfficialLegacyExtension);
+        internal string PreviewStart { get; set; } = String.Empty;
+        internal string PreviewLength { get; set; } = String.Empty;
         public string AudioPath { get; internal set; } = String.Empty;
         public bool AudioExists { get; internal set; }
+        internal string MainVocalName { get; set; } = String.Empty;
+        internal string[] AlternateVocalNames { get; set; } = Array.Empty<string>();
         public IReadOnlyList<string> AlternateAudioReferences
         {
             get => alternateAudioReferences;
@@ -291,6 +299,10 @@ namespace DivaModManager
         public string AssetStatus { get; internal set; } = String.Empty;
 
         public bool IsSongPatch { get; internal set; }
+        internal bool IsMetadataFragment => !IsSongPatch && !IsOrphanResourceEntry &&
+            Format == SongFormat.Legacy && String.IsNullOrWhiteSpace(SongName) &&
+            String.IsNullOrWhiteSpace(AudioReference) && AlternateAudioReferences.Count == 0 &&
+            VideoReferences.Count == 0 && Difficulties.Count == 0;
         public bool IsOrphanResourceEntry { get; internal set; }
         public IReadOnlyList<SongOrphanResource> OrphanResources
         {

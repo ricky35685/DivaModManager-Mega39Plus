@@ -2,11 +2,7 @@
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
-using System.Linq;
-using System.Reflection;
-using System.Text;
 using System.Text.Json;
-using System.Threading.Tasks;
 
 namespace DivaModManager
 {
@@ -19,27 +15,34 @@ namespace DivaModManager
         public static List<string> games;
         public static ObservableCollection<Mod> ModList;
         public static ObservableCollection<String> LoadoutItems;
+        internal static ManagerConfigFile Settings { get; private set; }
+
+        internal static void ReadConfig()
+        {
+            Settings = new ManagerConfigFile(Path.Combine(assemblyLocation, "Config.json"));
+            try { config = Settings.Read(); }
+            catch (Exception ex) when (ModLoader.IsConfigError(ex) || ex is JsonException)
+            {
+                config = new Config();
+                logger?.WriteLine($"无法读取 Config.json，本次不会覆盖原配置。请修复或移走该文件并重启管理器。{ex.Message}", LoggerType.Error);
+            }
+        }
+
         public static void UpdateConfig()
         {
-            config.Configs[config.CurrentGame].Loadouts[config.Configs[config.CurrentGame].CurrentLoadout] = ModList;
-            string configString = JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true });
-            var isReady = false;
-            while (!isReady)
+            if (config == null || Settings?.Loaded != true)
+                return;
+            try
             {
-                try
-                {
-                    File.WriteAllText($@"{assemblyLocation}{s}Config.json", configString);
-                    isReady = true;
-                }
-                catch (Exception e)
-                {
-                    // Check if the exception is related to an IO error.
-                    if (e.GetType() != typeof(IOException))
-                    {
-                        Global.logger.WriteLine($"Couldn't write to Config.json ({e.Message})", LoggerType.Error);
-                        break;
-                    }
-                }
+                if (ModList != null && config.CurrentGame != null && config.Configs != null &&
+                    config.Configs.TryGetValue(config.CurrentGame, out var game) && game.Loadouts != null &&
+                    !String.IsNullOrEmpty(game.CurrentLoadout))
+                    game.Loadouts[game.CurrentLoadout] = ModList;
+                Settings.Save(config);
+            }
+            catch (Exception ex) when (ModLoader.IsConfigError(ex) || ex is JsonException)
+            {
+                logger?.WriteLine($"无法保存管理器 Config.json。{ex.Message}", LoggerType.Error);
             }
         }
     }

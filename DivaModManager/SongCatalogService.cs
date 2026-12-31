@@ -18,7 +18,7 @@ using Tomlyn.Model;
 
 namespace DivaModManager
 {
-    public static class SongCatalogService
+    public static partial class SongCatalogService
     {
         private const string LegacyDatabaseName = "mod_pv_db.txt";
         private const string NewClassicsMetadataDatabaseName = "mod_nc_pv_db.txt";
@@ -34,7 +34,8 @@ namespace DivaModManager
         };
 
         // Diva Mod Archive PV spreadsheet rows whose Source / Reservation Date is exactly
-        // "MM+". Snapshot checked 2026-07-11. Keep this exact: low IDs such as 19 and 27
+        // "MM+". Rechecked 2026-12-31. The disputed 2119 is advisory only (see SongLibrary.md).
+        // Low IDs such as 19 and 27
         // are custom-song reservations rather than MEGA39+ stock songs.
         // https://divamodarchive.com/pv_spreadsheet
         private static readonly HashSet<int> Mega39PlusStockPvIds = new HashSet<int>
@@ -102,7 +103,9 @@ namespace DivaModManager
         private static IReadOnlyList<SongEntry> ScanModsCore(
             string modsFolder,
             bool evaluateArtwork,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            SongLibrary library = null,
+            IProgress<string> progress = null)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (String.IsNullOrWhiteSpace(modsFolder) || !Directory.Exists(modsFolder))
@@ -110,56 +113,52 @@ namespace DivaModManager
 
             var entries = new List<SongEntry>();
             var loaderActivation = ReadLoaderActivation(modsFolder);
-            IEnumerable<string> modDirectories;
+            ModScanContext[] scanContexts;
             try
             {
-                modDirectories = Directory
-                    .EnumerateDirectories(modsFolder, "*", SearchOption.TopDirectoryOnly)
-                    .Concat(loaderActivation.GetPriorityModRoots())
-                    .Select(path => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)))
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .OrderBy(path => Path.GetFileName(path), StringComparer.OrdinalIgnoreCase)
-                    .ToArray();
+                scanContexts = GetModContexts(modsFolder, loaderActivation, cancellationToken);
             }
             catch (Exception exception) when (IsFileSystemException(exception))
             {
+                if (library != null)
+                    throw;
                 return Array.Empty<SongEntry>();
             }
 
-            var scanContexts = modDirectories
-                .Select(modRoot => new ModScanContext
-                {
-                    ModRoot = modRoot,
-                    Config = ReadModConfig(modRoot),
-                    IsActiveByLoader = loaderActivation.IsActive(modRoot)
-                })
-                .ToArray();
+            progress?.Report("正在按加载顺序索引音频和视频…");
             var assetResolver = new VirtualAssetResolver(
                 modsFolder,
-                scanContexts
-                    .Where(context =>
-                        context.IsActiveByLoader &&
-                        context.Config.IsEnabled &&
-                        context.Config.CanScan)
-                    .SelectMany(context => context.Config.ContentRoots));
+                scanContexts.Where(context => context.Active).SelectMany(context => context.Config.ContentRoots),
+                token: cancellationToken);
 
+            var scanned = 0;
             foreach (var context in scanContexts)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                ScanMod(
+                if (scanned++ % 5 == 0 || scanned == scanContexts.Length)
+                    progress?.Report($"正在读取模组  {scanned} / {scanContexts.Length}  ·  {Path.GetFileName(context.ModRoot)}");
+                var complete = ScanMod(
                     context.ModRoot,
                     entries,
                     cancellationToken,
                     context.IsActiveByLoader,
                     context.Config,
-                    assetResolver);
+                    context.Active ? assetResolver : new VirtualAssetResolver(null, context.Config.ContentRoots, token: cancellationToken));
+                context.Complete = complete;
             }
 
+            foreach (var entry in entries)
+                entry.LibraryRoot = modsFolder;
             ReconcileCrossModOrphanResources(entries);
             MarkCrossModIdConflicts(entries);
             ValidateKnownModDependencies(entries, scanContexts);
             if (evaluateArtwork)
-                EvaluateArtworkAvailability(entries, modsFolder, cancellationToken);
+                EvaluateArtworkAvailability(entries, modsFolder, cancellationToken, library?.Artwork, progress);
+            if (library != null)
+            {
+                progress?.Report("正在核对音频、谱面、图片索引和加载冲突…");
+                DiagnoseLibrary(library, entries, scanContexts, loaderActivation, cancellationToken);
+            }
             return entries
                 .OrderBy(entry => entry.PvId)
                 .ThenBy(entry => entry.RawPvId, StringComparer.Ordinal)
@@ -192,12 +191,10 @@ namespace DivaModManager
             {
                 try
                 {
-                    resolver = new VirtualAssetResolver(
-                        parent,
-                        Directory.EnumerateDirectories(parent)
-                            .Select(ReadModConfig)
-                            .Where(candidate => candidate.IsEnabled && candidate.CanScan)
-                            .SelectMany(candidate => candidate.ContentRoots));
+                    resolver = new VirtualAssetResolver(parent,
+                        GetModContexts(parent, ReadLoaderActivation(parent), cancellationToken)
+                            .Where(context => context.Active)
+                            .SelectMany(context => context.Config.ContentRoots), token: cancellationToken);
                 }
                 catch (Exception exception) when (IsFileSystemException(exception))
                 {
@@ -221,13 +218,38 @@ namespace DivaModManager
                 isComplete);
         }
 
+        // A package-only view must never borrow another mod's audio, including
+        // when inspecting a new version of an installed pack before importing it.
+        internal static SongModScanResult ScanPackForPreview(
+            string modRoot, CancellationToken token, Func<string, bool> indexedAudio = null, bool directOnly = false)
+        {
+            token.ThrowIfCancellationRequested();
+            var config = directOnly ?
+                new ModConfig { ModName = Path.GetFileName(modRoot), ContentRoots = { modRoot } } : ReadModConfig(modRoot);
+            if (config.ContentRoots.Any(root => ContainsReparsePoint(modRoot, root) ||
+                ContainsReparsePoint(modRoot, Path.Combine(root, "rom"))))
+                throw new InvalidDataException("曲包的内容目录超出包内范围或包含链接，无法试听。");
+            foreach (var root in config.ContentRoots)
+                foreach (var name in new[] { LegacyDatabaseName, NewClassicsMetadataDatabaseName, NewClassicsDatabaseName })
+                {
+                    var path = Path.Combine(root, "rom", name);
+                    if (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                        throw new InvalidDataException("曲包数据库是文件链接，无法读取。");
+                }
+            var entries = new List<SongEntry>();
+            var resolver = new VirtualAssetResolver(null, config.ContentRoots, indexedAudio, token);
+            var complete = ScanMod(modRoot, entries, token, true, config, resolver, preview: true);
+            return new SongModScanResult(entries, complete);
+        }
+
         private static bool ScanMod(
             string modRoot,
             ICollection<SongEntry> result,
             CancellationToken cancellationToken,
             bool isActiveByLoader = true,
             ModConfig preloadedConfig = null,
-            VirtualAssetResolver assetResolver = null)
+            VirtualAssetResolver assetResolver = null,
+            bool preview = false)
         {
             var config = preloadedConfig ?? ReadModConfig(modRoot);
             if (!config.CanScan)
@@ -312,6 +334,15 @@ namespace DivaModManager
                         newClassicsSong.Value,
                         config.Warnings,
                         assetResolver));
+                }
+
+                if (preview)
+                {
+                    // Only database declarations belong in the playlist. Don't
+                    // parse unrelated sprites or turn abandoned files into songs.
+                    foreach (var entry in contentEntries)
+                        result.Add(entry);
+                    continue;
                 }
 
                 isComplete &= AddOfficialChartOverlayEntries(
@@ -874,18 +905,30 @@ namespace DivaModManager
                 if (newClassicsSong != null)
                     difficulties.AddRange(CloneDifficulties(newClassicsSong.Difficulties));
 
-                MarkEdenProjectOfficialExtensions(
-                    song.PvId,
-                    difficulties,
-                    config,
-                    contentRoot);
-
                 var format = isNewClassicsMetadata
                     ? SongFormat.NewClassics
                     : newClassicsSong == null
                         ? SongFormat.Legacy
                         : SongFormat.LegacyWithNewClassics;
 
+                var vocals = song.Fields
+                    .Where(field => field.Key.StartsWith("another_song.", StringComparison.Ordinal) &&
+                        field.Key.EndsWith(".song_file_name", StringComparison.Ordinal) &&
+                        !String.IsNullOrWhiteSpace(field.Value) &&
+                        Mega39PvDatabaseSyntax.IsIndexedFieldActive(song.Fields, field.Key, out _))
+                    .OrderBy(field => field.Key, StringComparer.Ordinal)
+                    .DistinctBy(field => field.Value, StringComparer.OrdinalIgnoreCase)
+                    .Select(field =>
+                    {
+                        var prefix = field.Key[..^"song_file_name".Length];
+                        return (Path: field.Value, Name: GetFirstValue(song.Fields, prefix + "name", prefix + "name_en"));
+                    }).ToArray();
+                var primary = GetFirstValue(song.Fields, "song_file_name");
+                MarkOfficialExtensions(song.PvId, difficulties, config, contentRoot, primary);
+                var primaryName = vocals.FirstOrDefault(vocal => vocal.Path.Equals(primary, StringComparison.OrdinalIgnoreCase)).Name;
+                if (String.IsNullOrWhiteSpace(primaryName) && !song.Fields.ContainsKey("another_song.0.song_file_name") &&
+                    Mega39PvDatabaseSyntax.IsIndexedFieldActive(song.Fields, "another_song.0.name", out _))
+                    primaryName = GetFirstValue(song.Fields, "another_song.0.name", "another_song.0.name_en");
                 var entry = new SongEntry
                 {
                     ModName = config.ModName,
@@ -911,19 +954,12 @@ namespace DivaModManager
                     AuthorSummary = BuildAuthorSummary(song.Fields),
                     Format = format,
                     Difficulties = OrderDifficulties(difficulties),
-                    AudioReference = GetFirstValue(song.Fields, "song_file_name"),
-                    AlternateAudioReferences = song.Fields
-                        .Where(field => field.Key.StartsWith("another_song.", StringComparison.Ordinal) &&
-                            field.Key.EndsWith(".song_file_name", StringComparison.Ordinal) &&
-                            Mega39PvDatabaseSyntax.IsIndexedFieldActive(
-                                song.Fields,
-                                field.Key,
-                                out _))
-                        .OrderBy(field => field.Key, StringComparer.Ordinal)
-                        .Select(field => field.Value)
-                        .Where(value => !String.IsNullOrWhiteSpace(value))
-                        .Distinct(StringComparer.OrdinalIgnoreCase)
-                        .ToArray(),
+                    AudioReference = primary,
+                    PreviewStart = GetFirstValue(song.Fields, "sabi.start_time"),
+                    PreviewLength = GetFirstValue(song.Fields, "sabi.play_time"),
+                    MainVocalName = primaryName ?? String.Empty,
+                    AlternateAudioReferences = vocals.Select(vocal => vocal.Path).ToArray(),
+                    AlternateVocalNames = vocals.Select(vocal => vocal.Name).ToArray(),
                     VideoReference = GetFirstValue(song.Fields, "movie_file_name")
                 };
 
@@ -1031,12 +1067,7 @@ namespace DivaModManager
                 : String.Empty;
             entry.VideoExists = primaryVideoIndex >= 0 && resolvedVideos[primaryVideoIndex].Exists;
 
-            var hasVerifiedEdenOfficialExtension =
-                entry.IsEdenProjectCore &&
-                entry.HasValidEdenCoreSignature &&
-                entry.IsMega39PlusOfficialPvId &&
-                entry.Difficulties.Any(difficulty => difficulty.IsOfficialLegacyExtension);
-            if (hasVerifiedEdenOfficialExtension)
+            if (entry.HasStockExtension)
             {
                 if (!entry.AudioExists && IsStockPvReference(entry.AudioReference, entry.PvId, "sound/song"))
                     entry.AudioExists = true;
@@ -1100,7 +1131,13 @@ namespace DivaModManager
             var missingAssets = new List<string>();
             var blockingIssues = new List<string>();
             var degradedIssues = new List<string>();
-            if (entry.Format != SongFormat.AdditionalDifficulty && !entry.IsSongPatch)
+            if (entry.IsMetadataFragment)
+            {
+                const string note = "仅有数据库片段，无法作为独立歌曲加载。核对同一 PV 的完整定义及补丁。";
+                AddUnique(blockingIssues, note);
+                AddUnique(warnings, note);
+            }
+            else if (entry.Format != SongFormat.AdditionalDifficulty && !entry.IsSongPatch)
             {
                 if (String.IsNullOrWhiteSpace(entry.AudioReference))
                 {
@@ -1184,13 +1221,13 @@ namespace DivaModManager
                     AddUnique(blockingIssues, missingMessage);
             }
 
-            if (requiresSelfContainedCharts && entry.Difficulties.Count == 0)
+            if (requiresSelfContainedCharts && !entry.IsMetadataFragment && entry.Difficulties.Count == 0)
             {
                 AddUnique(warnings, "此歌曲条目未声明任何难度谱面。");
                 missingAssets.Add("谱面引用");
                 AddUnique(blockingIssues, "未声明任何难度谱面。");
             }
-            else if (requiresSelfContainedCharts && !entry.Difficulties.Any(difficulty => difficulty.ScriptExists))
+            else if (requiresSelfContainedCharts && !entry.IsMetadataFragment && !entry.Difficulties.Any(difficulty => difficulty.ScriptExists))
             {
                 AddUnique(warnings, "此歌曲条目没有可用的谱面文件。");
                 missingAssets.Add("可用谱面");
@@ -1223,7 +1260,7 @@ namespace DivaModManager
             }
 
             entry.ReferencedAssetPaths = referencedPaths.OrderBy(path => path, StringComparer.OrdinalIgnoreCase).ToArray();
-            entry.AssetStatus = missingAssets.Count == 0
+            entry.AssetStatus = entry.IsMetadataFragment ? "仅数据库片段" : missingAssets.Count == 0
                 ? "完整"
                 : $"缺失：{String.Join("、", missingAssets.Distinct(StringComparer.OrdinalIgnoreCase))}";
             SetRunStatus(entry, blockingIssues, degradedIssues);
@@ -1254,13 +1291,17 @@ namespace DivaModManager
         private static void EvaluateArtworkAvailability(
             IEnumerable<SongEntry> entries,
             string modsFolder,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            SongArtworkService existing = null,
+            IProgress<string> progress = null)
         {
-            var artworkService = new SongArtworkService(modsFolder);
+            var artworkService = existing ?? new SongArtworkService(modsFolder);
             var candidates = entries.Where(entry =>
                 !entry.IsSongPatch &&
+                !entry.IsMetadataFragment &&
+                !entry.HasStockExtension &&
                 !entry.IsOrphanResourceEntry).ToArray();
-            var availabilityByEntry = artworkService.ProbeAvailability(candidates, cancellationToken);
+            var availabilityByEntry = artworkService.ProbeAvailability(candidates, cancellationToken, progress);
             foreach (var entry in candidates)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -1465,6 +1506,14 @@ namespace DivaModManager
                     if (records.ContainsKey(key))
                         continue;
 
+                    // A common Extra-only layout reserves index 0, with no
+                    // fields at all in that slot. Do not invent a missing
+                    // chart. A partially populated slot is still checked.
+                    if (index == 0 && pair.Value == 2 &&
+                        records.TryGetValue($"{pair.Key}\0{1}", out var extra) && extra.IsExtra &&
+                        !String.IsNullOrWhiteSpace(extra.ScriptReference))
+                        continue;
+
                     records.Add(key, new SongDifficulty
                     {
                         Name = pair.Key,
@@ -1572,8 +1621,8 @@ namespace DivaModManager
                     warnings);
             }
 
-            // New Classics represents extra charts as nested arrays, for example
-            // [[songs.extra.extreme]], rather than as a direct ex_extreme key.
+            // Keep older nested entries visible so users can diagnose them.
+            // The current loader reads the direct ex_extreme key.
             if (songTable.TryGetValue("extra", out var extraValue) && extraValue is TomlTable extraTable)
             {
                 foreach (var difficultyName in NewClassicsDifficultyNames.Where(name => !name.StartsWith("ex_", StringComparison.Ordinal)))
@@ -1630,6 +1679,7 @@ namespace DivaModManager
                     Charter = charter,
                     ScriptReference = scriptReference,
                     Source = SongDifficultySource.NewClassicsDatabase,
+                    UsesNestedNewClassicsKey = tableKey != displayName,
                     IsDeclaredByNewClassicsDatabase = true
                 };
                 CompleteDifficultyMetadata(difficulty);
@@ -1751,9 +1801,27 @@ namespace DivaModManager
                         $"此 Eden Project 曲包版本为 {result.ModVersion}；已核实的 v5.6 发布版曲包版本为 {CurrentEdenProjectSongPackVersion}。混装或较旧的 Eden 版本可能缺少已知资源。");
                 }
 
-                if (config.TryGetValue("enabled", out var enabledValue) &&
-                    enabledValue is bool enabled)
+                if (config.TryGetValue("enabled", out var enabledValue))
+                {
+                    if (enabledValue is not bool enabled)
+                    {
+                        AddUnique(result.Warnings, "config.toml 中 enabled 必须为 true 或 false。");
+                        result.IsEnabled = result.CanScan = result.IsComplete = false;
+                        return result;
+                    }
                     result.IsEnabled = enabled;
+                }
+
+                result.PluginsEnabled = result.IsEnabled;
+                if (config.TryGetValue("dll", out var dlls) && dlls is TomlArray plugins)
+                {
+                    foreach (var item in plugins.OfType<string>().Where(s => !String.IsNullOrWhiteSpace(s)))
+                    {
+                        var fullPath = ResolveIncludeRoot(modRoot, item);
+                        if (fullPath != null && IsUnderRoot(modRoot, fullPath) && File.Exists(fullPath))
+                            result.Plugins.Add(Path.GetFileName(fullPath));
+                    }
+                }
 
                 if (!config.TryGetValue("include", out var includeValue))
                 {
@@ -1823,6 +1891,46 @@ namespace DivaModManager
             return result;
         }
 
+        private static ModScanContext[] GetModContexts(
+            string modsFolder, LoaderActivation loader, CancellationToken token)
+        {
+            var roots = Directory.EnumerateDirectories(modsFolder, "*", SearchOption.TopDirectoryOnly)
+                .Concat(loader.GetPriorityModRoots())
+                .Select(path => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(path => loader.PriorityPaths.GetValueOrDefault(path, Int32.MaxValue))
+                .ThenBy(path => Path.GetFileName(path), StringComparer.OrdinalIgnoreCase);
+            return roots.Select((root, index) =>
+            {
+                token.ThrowIfCancellationRequested();
+                return new ModScanContext
+                {
+                    ModRoot = root,
+                    Config = ReadModConfig(root),
+                    IsActiveByLoader = loader.IsActive(root),
+                    Priority = loader.RestrictsMods ? loader.PriorityPaths.GetValueOrDefault(root) : index + 1
+                };
+            }).ToArray();
+        }
+
+        internal static string[] GetMountedContentRoots(string folder)
+        {
+            if (!Directory.Exists(folder))
+                return Array.Empty<string>();
+            try
+            {
+                return GetModContexts(folder, ReadLoaderActivation(folder), default)
+                    .Where(context => context.Active)
+                    .SelectMany(context => context.Config.ContentRoots)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+            }
+            catch (Exception ex) when (IsFileSystemException(ex))
+            {
+                return Array.Empty<string>();
+            }
+        }
+
         private static LoaderActivation ReadLoaderActivation(string modsFolder)
         {
             var activation = new LoaderActivation();
@@ -1834,23 +1942,36 @@ namespace DivaModManager
                     return activation;
 
                 var configPath = Path.Combine(parent, "config.toml");
-                if (!File.Exists(configPath) ||
-                    !Toml.TryToModel(File.ReadAllText(configPath), out TomlTable config, out _))
+                if (!File.Exists(configPath))
+                    return activation;
+                if (!Toml.TryToModel(File.ReadAllText(configPath), out TomlTable config, out _))
                 {
+                    activation.ConfigIssue = "加载器 config.toml 无法解析，按默认顺序估算。";
                     return activation;
                 }
-
-                if (config.TryGetValue("enabled", out var enabledValue) &&
-                    enabledValue is bool enabled &&
-                    !enabled)
+                if (config.TryGetValue("mods", out var directory) && directory is string configured &&
+                    !String.IsNullOrWhiteSpace(configured))
                 {
-                    activation.LoaderEnabled = false;
+                    var target = ResolveIncludeRoot(parent, configured);
+                    if (!fullModsFolder.Equals(target, StringComparison.OrdinalIgnoreCase))
+                        activation.ConfigIssue = $"加载器的 mods 指向 {configured}，请核对当前曲库路径。";
                 }
 
-                if (config.TryGetValue("priority", out var priorityValue) &&
-                    priorityValue is not string &&
-                    priorityValue is IEnumerable priorityItems)
+                if (config.TryGetValue("enabled", out var enabledValue))
                 {
+                    if (enabledValue is bool enabled)
+                        activation.LoaderEnabled = enabled;
+                    else
+                        activation.ConfigIssue = "加载器 config.toml 中 enabled 应为 true 或 false，请核对实际启用状态。";
+                }
+
+                if (config.TryGetValue("priority", out var priorityValue))
+                {
+                    if (priorityValue is not TomlArray priorityItems || priorityItems.Any(item => item is not string))
+                    {
+                        activation.ConfigIssue = "加载器 config.toml 中 priority 应为目录名数组，按默认顺序估算。";
+                        return activation;
+                    }
                     foreach (var item in priorityItems)
                     {
                         if (item is string name && !String.IsNullOrWhiteSpace(name))
@@ -1862,7 +1983,7 @@ namespace DivaModManager
                             {
                                 var priorityPath = Path.TrimEndingDirectorySeparator(
                                     Path.GetFullPath(Path.Combine(fullModsFolder, normalized)));
-                                activation.PriorityPaths.Add(priorityPath);
+                                activation.PriorityPaths.TryAdd(priorityPath, activation.PriorityPaths.Count + 1);
                             }
                             catch (Exception exception) when (
                                 IsFileSystemException(exception) ||
@@ -1943,23 +2064,39 @@ namespace DivaModManager
                 !entry.IsOrphanResourceEntry &&
                 entry.RequiresEdenProjectCore))
             {
-                AddBlockingRunStatusReason(
+                AddWarningRunStatusReason(
                     entry,
-                    "此 Eden Project 曲包需要已启用且完整的 Eden Core。当前安装缺少 Eden Core 或其必需的 Core 文件。");
+                    "未检测到启用且完整的 Eden Core。部分 Eden 曲包会使用它的资源，请按该曲包作者列出的依赖核对。");
             }
         }
 
-        private static void MarkEdenProjectOfficialExtensions(
+        private static void MarkOfficialExtensions(
             int pvId,
-            IEnumerable<SongDifficulty> difficulties,
+            IReadOnlyList<SongDifficulty> difficulties,
             ModConfig config,
-            string contentRoot)
+            string contentRoot,
+            string audio)
         {
-            if (!config.IsEdenProjectCore ||
-                !config.HasValidEdenCoreSignature ||
-                !EdenProjectOfficialExtraExtremePvIds.Contains(pvId))
-            {
+            if (!Mega39PlusStockPvIds.Contains(pvId))
                 return;
+            if (config.IsEdenProjectCore)
+            {
+                if (!config.HasValidEdenCoreSignature || !EdenProjectOfficialExtraExtremePvIds.Contains(pvId))
+                    return;
+            }
+            else
+            {
+                // A narrowly identifiable Extra Extreme add-on. It must keep
+                // the original base chart and audio, not replace either one.
+                var stem = $"pv_{pvId:D3}";
+                var original = difficulties.FirstOrDefault(d => d.Source == SongDifficultySource.LegacyDatabase &&
+                    d.Name.Equals("extreme", StringComparison.OrdinalIgnoreCase) && d.Index == 0);
+                if (original == null || original.ScriptExists || original.IsExtra ||
+                    !NormalizeVirtualReference(original.ScriptReference).Equals($"rom/script/{stem}_extreme.dsc", StringComparison.OrdinalIgnoreCase) ||
+                    !NormalizeVirtualReference(audio).Equals($"rom/sound/song/{stem}.ogg", StringComparison.OrdinalIgnoreCase) ||
+                    config.ContentRoots.Any(root => File.Exists(Path.Combine(root, "rom", "sound", "song", stem + ".ogg")) ||
+                        File.Exists(Path.Combine(root, "rom", "script", stem + "_extreme.dsc"))))
+                    return;
             }
 
             foreach (var difficulty in difficulties.Where(difficulty =>
@@ -1972,10 +2109,9 @@ namespace DivaModManager
                 difficulty.DeclaredLegacyLength >= 2))
             {
                 var expectedName = $"pv_{pvId:D3}_extreme_1.dsc";
-                if (Path.GetFileName(difficulty.ScriptPath).Equals(
-                    expectedName,
-                    StringComparison.OrdinalIgnoreCase) &&
-                    IsUnderRoot(contentRoot, difficulty.ScriptPath))
+                if (Path.GetFullPath(difficulty.ScriptPath).Equals(
+                    Path.GetFullPath(Path.Combine(contentRoot, "rom", "script", expectedName)),
+                    StringComparison.OrdinalIgnoreCase))
                 {
                     difficulty.IsOfficialLegacyExtension = true;
                 }
@@ -2100,15 +2236,8 @@ namespace DivaModManager
             var localPath = allowVideoExtensionFallback
                 ? ResolveVideoReference(contentRoot, reference, warnings)
                 : ResolveAssetReference(contentRoot, reference, warnings, assetKind);
-            if (!String.IsNullOrWhiteSpace(localPath) && File.Exists(localPath))
-            {
-                return new ResolvedVirtualAsset
-                {
-                    Path = localPath,
-                    Exists = true
-                };
-            }
-
+            // DML resolves one shared virtual path. An earlier cover or video
+            // takes precedence even if the declaring pack has its own copy.
             if (assetResolver?.TryResolve(
                     reference,
                     allowVideoExtensionFallback,
@@ -2123,7 +2252,7 @@ namespace DivaModManager
                 };
             }
 
-            return new ResolvedVirtualAsset { Path = localPath };
+            return new ResolvedVirtualAsset { Path = localPath, Exists = File.Exists(localPath) };
         }
 
         private static bool IsUnderRoot(string root, string path)
@@ -2299,6 +2428,7 @@ namespace DivaModManager
                 UsesInheritedScript = difficulty.UsesInheritedScript,
                 Source = difficulty.Source,
                 IsDeclaredByNewClassicsDatabase = difficulty.IsDeclaredByNewClassicsDatabase,
+                UsesNestedNewClassicsKey = difficulty.UsesNestedNewClassicsKey,
                 HasDeclaredLegacyLength = difficulty.HasDeclaredLegacyLength,
                 DeclaredLegacyLength = difficulty.DeclaredLegacyLength,
                 IsOfficialLegacyExtension = difficulty.IsOfficialLegacyExtension
@@ -2443,9 +2573,8 @@ namespace DivaModManager
             IReadOnlyList<SongEntry> entries,
             IReadOnlyList<SongSourcePath> sources)
         {
-            // Separate content roots in one loader mod can intentionally contribute
-            // independent difficulty slots. Keep every source path available to the UI
-            // even when those slots are compatible and are not an ID conflict.
+            // Difficulty/level overlap describes the cost of a collision. It
+            // never proves that DML merges two complete records for one PV.
             foreach (var entry in entries)
                 entry.IdConflictSources = sources;
 
@@ -2457,7 +2586,15 @@ namespace DivaModManager
                     var right = entries[rightIndex];
                     var overlap = CompareSameSourceDifficultySlots(left, right, out var detail);
                     if (overlap == SameSourceDifficultyOverlap.None)
+                    {
+                        if (left.Difficulties.Any(d => d.ScriptExists) && right.Difficulties.Any(d => d.ScriptExists))
+                        {
+                            var risk = $"PVID {pvId} 有多个完整定义。即使难度不同，DivaModLoader 也可能只采用高优先级的定义。";
+                            AddWarningRunStatusReason(left, risk);
+                            AddWarningRunStatusReason(right, risk);
+                        }
                         continue;
+                    }
 
                     var pairPaths = new[] { CreateSourcePath(left), CreateSourcePath(right) }
                         .Select(source => source.SourcePath)
@@ -2732,7 +2869,7 @@ namespace DivaModManager
                 var installedCharts = String.Join("; ", chartPaths);
                 AddBlockingRunStatusReason(
                     entry,
-                    $"PVID {entry.PvId} 属于 MEGA39+ 官曲，但此模组安装了指向该 PVID 的 Legacy 或未注册谱面：{installedCharts}。只有无谱面的歌曲补丁，以及在 nc_db.toml 中声明的 New Classics 扩展可以使用官曲 PVID。");
+                    $"PVID {entry.PvId} 属于 MEGA39+ 官曲。检测到可能替换原谱的 Legacy 或未注册谱面 {installedCharts}。请向作者核对是否为有意替换。");
             }
         }
 
@@ -2846,7 +2983,7 @@ namespace DivaModManager
             return references.Count == availability.Count && availability.All(exists => exists);
         }
 
-        private static bool HasLocalChartForDifficulty(SongEntry entry, SongDifficulty difficulty)
+        internal static bool HasLocalChartForDifficulty(SongEntry entry, SongDifficulty difficulty)
         {
             return entry.Difficulties.Any(candidate =>
                 !ReferenceEquals(candidate, difficulty) &&
@@ -3190,6 +3327,8 @@ namespace DivaModManager
 
         private sealed class ModConfig
         {
+            public bool PluginsEnabled { get; set; }
+            public HashSet<string> Plugins { get; } = new(StringComparer.OrdinalIgnoreCase);
             public string ModName { get; set; } = String.Empty;
             public string ModAuthor { get; set; } = String.Empty;
             public string ModVersion { get; set; } = String.Empty;
@@ -3205,6 +3344,9 @@ namespace DivaModManager
 
         private sealed class ModScanContext
         {
+            public int Priority { get; set; }
+            public bool Complete { get; set; }
+            public bool Active => IsActiveByLoader && Config.CanScan && Config.IsEnabled;
             public string ModRoot { get; set; } = String.Empty;
             public ModConfig Config { get; set; }
             public bool IsActiveByLoader { get; set; }
@@ -3228,15 +3370,62 @@ namespace DivaModManager
         {
             private readonly string[] contentRoots;
             private readonly HashSet<string> gameAssets;
+            private readonly Func<string, bool> indexedAudio;
+            private readonly CancellationToken token;
+            private readonly Dictionary<string, Dictionary<string, (int Rank, string Path)>> media =
+                new(StringComparer.OrdinalIgnoreCase);
 
-            public VirtualAssetResolver(string modsFolder, IEnumerable<string> contentRoots)
+            public VirtualAssetResolver(string modsFolder, IEnumerable<string> contentRoots, Func<string, bool> indexedAudio = null,
+                CancellationToken token = default)
             {
+                this.token = token;
+                this.indexedAudio = indexedAudio;
                 this.contentRoots = (contentRoots ?? Enumerable.Empty<string>())
-                    .Where(Directory.Exists)
+                    .Where(root => Directory.Exists(root) || indexedAudio != null)
                     .Select(Path.GetFullPath)
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToArray();
-                gameAssets = ReadGameAssetIndex(modsFolder);
+                gameAssets = modsFolder == null ? new HashSet<string>() : ReadGameAssetIndex(modsFolder);
+            }
+
+            // Build per-scan indexes only for the two common flat media
+            // directories. Access to a single virtual file in every root for
+            // every song otherwise becomes quadratic on large collections.
+            private Dictionary<string, (int Rank, string Path)> MediaIndex(string reference)
+            {
+                if (contentRoots.Length < 2 || indexedAudio != null || reference.IndexOf('/') < 0)
+                    return null;
+                var folder = reference[..reference.LastIndexOf('/')];
+                if (!folder.Equals("rom/sound/song", StringComparison.OrdinalIgnoreCase) &&
+                    !folder.Equals("rom/movie", StringComparison.OrdinalIgnoreCase))
+                    return null;
+                if (media.TryGetValue(folder, out var index))
+                    return index;
+
+                index = new(StringComparer.OrdinalIgnoreCase);
+                try
+                {
+                    for (var rank = 0; rank < contentRoots.Length; rank++)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        var directory = Path.Combine(contentRoots[rank], folder.Replace('/', Path.DirectorySeparatorChar));
+                        if (!Directory.Exists(directory))
+                            continue;
+                        foreach (var file in Directory.EnumerateFiles(directory))
+                        {
+                            token.ThrowIfCancellationRequested();
+                            index.TryAdd(Path.GetFileName(file), (rank, file));
+                        }
+                    }
+                }
+                catch (Exception error) when (IsFileSystemException(error))
+                {
+                    // A folder may permit file reads but deny directory listing.
+                    // Never let a partial index hide a higher-priority file.
+                    index = null;
+                }
+                media[folder] = index;
+                return index;
             }
 
             public bool TryResolve(
@@ -3249,34 +3438,56 @@ namespace DivaModManager
                 fromGame = false;
                 var normalized = NormalizeVirtualReference(reference);
                 if (String.IsNullOrWhiteSpace(normalized) ||
+                    normalized.IndexOf('\0') >= 0 ||
                     Path.IsPathRooted(normalized) ||
                     normalized.Split('/').Any(part => part.Equals("..", StringComparison.Ordinal)))
                 {
                     return false;
                 }
 
-                foreach (var contentRoot in contentRoots)
+                var index = MediaIndex(normalized);
+                if (index != null)
                 {
-                    var candidate = Path.GetFullPath(Path.Combine(
-                        contentRoot,
-                        normalized.Replace('/', Path.DirectorySeparatorChar)));
-                    if (!IsUnderRoot(contentRoot, candidate))
-                        continue;
-                    if (File.Exists(candidate))
+                    var file = Path.GetFileName(normalized);
+                    index.TryGetValue(file, out var best);
+                    // A fallback movie in an earlier mod beats an exact name
+                    // in a later one. At equal priority keep the declared name.
+                    if (allowVideoExtensionFallback)
                     {
-                        path = candidate;
+                        foreach (var extension in new[] { ".usm", ".mp4" })
+                            if (index.TryGetValue(Path.ChangeExtension(file, extension), out var other) &&
+                                (best.Path == null || other.Rank < best.Rank))
+                                best = other;
+                    }
+                    if (best.Path != null)
+                    {
+                        path = best.Path;
                         return true;
                     }
-
-                    if (!allowVideoExtensionFallback)
-                        continue;
-                    foreach (var extension in new[] { ".usm", ".mp4" })
+                }
+                else
+                {
+                    foreach (var contentRoot in contentRoots)
                     {
-                        var converted = Path.ChangeExtension(candidate, extension);
-                        if (IsUnderRoot(contentRoot, converted) && File.Exists(converted))
+                        var candidate = Path.GetFullPath(Path.Combine(
+                            contentRoot, normalized.Replace('/', Path.DirectorySeparatorChar)));
+                        if (!IsUnderRoot(contentRoot, candidate))
+                            continue;
+                        if (File.Exists(candidate) || indexedAudio?.Invoke(candidate) == true)
                         {
-                            path = converted;
+                            path = candidate;
                             return true;
+                        }
+                        if (!allowVideoExtensionFallback)
+                            continue;
+                        foreach (var extension in new[] { ".usm", ".mp4" })
+                        {
+                            var converted = Path.ChangeExtension(candidate, extension);
+                            if (IsUnderRoot(contentRoot, converted) && File.Exists(converted))
+                            {
+                                path = converted;
+                                return true;
+                            }
                         }
                     }
                 }
@@ -3348,14 +3559,15 @@ namespace DivaModManager
 
         private sealed class LoaderActivation
         {
+            public string ConfigIssue { get; set; } = String.Empty;
             public bool LoaderEnabled { get; set; } = true;
             public bool RestrictsMods { get; set; }
-            public HashSet<string> PriorityPaths { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            public Dictionary<string, int> PriorityPaths { get; } = new(StringComparer.OrdinalIgnoreCase);
 
             public IEnumerable<string> GetPriorityModRoots()
             {
                 return RestrictsMods
-                    ? PriorityPaths.Where(Directory.Exists)
+                    ? PriorityPaths.Keys.Where(Directory.Exists)
                     : Enumerable.Empty<string>();
             }
 
@@ -3369,7 +3581,7 @@ namespace DivaModManager
                 try
                 {
                     var fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(modRoot));
-                    return PriorityPaths.Contains(fullRoot);
+                    return PriorityPaths.ContainsKey(fullRoot);
                 }
                 catch (Exception exception) when (
                     IsFileSystemException(exception) ||

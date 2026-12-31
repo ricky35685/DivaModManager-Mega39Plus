@@ -122,6 +122,8 @@ namespace DivaModManager.SongPacks
         private readonly string folder;
         internal string PreferencesPath => Path.Combine(folder, "tracking.json");
         internal string CatalogPath => Path.Combine(folder, "catalog.json");
+        internal string ArtworkPath => Path.Combine(folder, "artwork-v1.json");
+        private string PvPath => Path.Combine(folder, "pv-links.json");
         internal bool IsEnabled => File.Exists(PreferencesPath);
 
         internal SongPackStore(string modsFolder, string basePath = null)
@@ -173,6 +175,22 @@ namespace DivaModManager.SongPacks
             return new PackCatalog();
         }
 
+        internal PackPvIndex ReadPvIndex()
+        {
+            try
+            {
+                if (File.Exists(PvPath))
+                {
+                    var index = JsonSerializer.Deserialize<PackPvIndex>(File.ReadAllBytes(PvPath));
+                    if (index?.ByPost?.Count > 0 && index.ByPost.All(p => p.Key < 0 && p.Value != null))
+                        return index;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { }
+            return null;
+        }
+
+        internal void Save(PackPvIndex index) => Write(PvPath, index, false);
         internal void Save(PackPreferences state) => Write(PreferencesPath, state, true);
         internal void Save(PackCatalog catalog) => Write(CatalogPath, catalog, false);
 

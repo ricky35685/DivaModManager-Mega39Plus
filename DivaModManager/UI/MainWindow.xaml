@@ -645,7 +645,7 @@
                             <Button Name="SongsButton" Width="35" Height="35" Margin="0,0,6,0"
                                     HorizontalAlignment="Right" VerticalAlignment="Center"
                                     Background="#181818" BorderBrush="#252525" Click="ManageSongsItem_Click"
-                                    ToolTip="管理 MEGA39+ 自定义歌曲">
+                                    ToolTip="曲包管理 · 查看歌曲、试听、排查缺图与选歌异常">
                                 <fa5:ImageAwesome Icon="Solid_Music" Width="17" Height="17" Foreground="#f2f2f2"/>
                             </Button>
                             <Button Name="SongPacksButton" Click="SongPacks_Click" Margin="0,0,10,0" Padding="10,0" Height="35"
@@ -678,7 +678,7 @@
                           CanUserResizeColumns="False" CanUserResizeRows="False" CanUserSortColumns="False" AlternatingRowBackground="#2A2A2A"
                           dd:DragDrop.IsDragSource="True" dd:DragDrop.IsDropTarget="True" HeadersVisibility="Column" 
                           IsTextSearchEnabled="True" TextSearch.TextPath="name"
-                          SelectionMode="Extended" RowBackground="#202020" Foreground="#f2f2f2" LoadingRow="ModGrid_LoadingRow" HorizontalScrollBarVisibility="Hidden"
+                          SelectionMode="Extended" RowBackground="#202020" Foreground="#f2f2f2" HorizontalScrollBarVisibility="Hidden"
                           HorizontalAlignment="Center" Background="#202020" Grid.Column="0" FontSize="15" PreviewKeyDown="ModGrid_PreviewKeyDown"
                           ContextMenuOpening="ModGrid_ContextMenuOpening" SelectionChanged="ModGrid_SelectionChanged"  FontFamily="{StaticResource AnekLatin}">
                                 <DataGrid.Resources>
@@ -705,7 +705,7 @@
                                 </DataGrid.ColumnHeaderStyle>
                                 <DataGrid.ContextMenu>
                                     <ContextMenu>
-                                        <MenuItem Header="管理自定义歌曲" IsCheckable="False" Click="ManageSongsItem_Click"/>
+                                        <MenuItem Header="曲包管理与歌曲检查" IsCheckable="False" Click="ManageSongsItem_Click"/>
                                         <MenuItem Header="曲包动态与版本关联" Click="SongPacksForMod_Click"/>
                                         <Separator/>
                                         <MenuItem Header="Configure Mod" IsCheckable="False" Click="ConfigureModItem_Click"/>
@@ -716,19 +716,15 @@
                                     </ContextMenu>
                                 </DataGrid.ContextMenu>
                                 <DataGrid.Columns>
-                                    <DataGridCheckBoxColumn Header="Enabled" Binding="{Binding enabled, Mode=TwoWay}" IsReadOnly="False" Width="58">
-                                        <DataGridCheckBoxColumn.CellStyle>
-                                            <Style TargetType="DataGridCell">
-                                                <EventSetter Event="CheckBox.Checked" Handler="OnChecked"/>
-                                                <EventSetter Event="CheckBox.Unchecked" Handler="OnUnchecked"/>
-                                                <Style.Triggers>
-                                                    <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter Property="IsEditing" Value="True" />
-                                                    </Trigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </DataGridCheckBoxColumn.CellStyle>
-                                    </DataGridCheckBoxColumn>
+                                    <DataGridTemplateColumn Header="Enabled" Width="58">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <CheckBox IsChecked="{Binding enabled, Mode=OneWay}" Click="Enabled_Click"
+                                                          HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                          AutomationProperties.Name="{Binding name}" />
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
                                     <DataGridTextColumn Header="Name" Binding="{Binding name, Mode=TwoWay}" IsReadOnly="True" Width="1.5*"/>
                                 </DataGrid.Columns>
 

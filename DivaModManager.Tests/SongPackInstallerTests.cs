@@ -64,6 +64,80 @@ public sealed class SongPackInstallerTests
     }
 
     [Fact]
+    public async Task OnlyAVerifiedManifestOnlyDirectoryCanBeRecoveredWithoutPvOverlapAndRequiresReview()
+    {
+        using var temp = new PackWorkspace();
+        var dest = Directory.CreateDirectory(Path.Combine(temp.Mods, "Missing")).FullName;
+        File.WriteAllText(Path.Combine(dest, "config.toml"), "enabled=false\ninclude=['.']\nversion='1'");
+        File.WriteAllText(Path.Combine(dest, "mod.json"), "{\"homepage\":\"https://gamebanana.com/mods/1234\",\"cat\":\"Custom Song\"}");
+        var local = LocalSongPack.Read(dest);
+        Assert.True(local.ManifestOnly);
+        var pack = Assert.Single(SongCatalogService.ScanLibrary(temp.Mods).Packs);
+        Assert.False(pack.Active);
+        Assert.Contains(pack.Notices, n => n.Title.Contains("仅剩"));
+        var row = new SongPackRow(Page.Id, Page, new(), new[] { local }, 0, false);
+        Assert.Equal("仅剩记录", row.Status);
+        Assert.True(row.NeedsReview);
+        var source = temp.CreatePack("new", "2", 9959);
+        var unexpected = await Service.ImportTrackedPackAsync(source, temp.Mods,
+            new(Page with { Id = 2345 }, local, _ => throw new Exception("wrong page")));
+        Assert.False(unexpected.Success);
+
+        File.WriteAllText(Path.Combine(dest, "custom.txt"), "keep");
+        var changed = LocalSongPack.Read(dest);
+        Assert.False(changed.ManifestOnly);
+        var unrelated = await Service.ImportTrackedPackAsync(source, temp.Mods,
+            new(Page, changed, _ => throw new Exception("unexpected replacement")));
+        Assert.False(unrelated.Success);
+        Assert.Contains("没有共同", unrelated.Message);
+        File.Delete(Path.Combine(dest, "custom.txt"));
+        var result = await Service.ImportTrackedPackAsync(source, temp.Mods, new(Page, local, p =>
+        {
+            Assert.NotNull(p.ReviewReason(row));
+            Assert.Contains("重新安装", p.ReviewNotes);
+            return PackRevision.From(Page);
+        }));
+        Assert.True(result.Success, result.Message);
+        Assert.False(LocalSongPack.Read(dest).ManifestOnly);
+        Assert.True(LocalSongPack.Read(result.BackupPath).ManifestOnly);
+        Assert.False(new ModConfiguration(Path.Combine(dest, "config.toml")).Enabled);
+    }
+
+    [Fact]
+    public async Task OverlappingAnExistingTemplateFragmentDoesNotCountAsAnUpdate()
+    {
+        using var temp = new PackWorkspace();
+        var dest = InstallOld(temp);
+        File.AppendAllText(Path.Combine(dest, "rom", "mod_pv_db.txt"), "pv_9850.sudden_timing=1\n");
+        var source = temp.CreatePack("new", "2", 9850);
+        var result = await Service.ImportTrackedPackAsync(source, temp.Mods,
+            new(Page, LocalSongPack.Read(dest), _ => throw new Exception("unexpected review")));
+        Assert.False(result.Success);
+        Assert.Contains("没有共同", result.Message);
+        Assert.Equal("1", LocalSongPack.Read(dest).Version);
+    }
+
+    [Fact]
+    public async Task FragmentsAreNotCountedAndPreservedCollisionsRequireReview()
+    {
+        using var temp = new PackWorkspace();
+        var dest = InstallOld(temp);
+        var sibling = temp.CreatePack("Mods/other", "1", 9950);
+        var source = temp.CreatePack("new", "2", 9950);
+        File.AppendAllText(Path.Combine(source, "rom", "mod_pv_db.txt"), "pv_9992.sudden_timing=1\n");
+        var result = await Service.ImportTrackedPackAsync(source, temp.Mods, new(Page, LocalSongPack.Read(dest), p =>
+        {
+            Assert.Equal(1, p.Total);
+            Assert.Equal(0, p.Added);
+            Assert.Contains("9950", p.ReviewNotes);
+            return PackRevision.From(Page);
+        }));
+        Assert.True(result.Success, result.Message);
+        Assert.Equal("1", LocalSongPack.Read(sibling).Version);
+        Assert.Equal("2", LocalSongPack.Read(dest).Version);
+    }
+
+    [Fact]
     public void IfStagingDisappearsDuringCommitThePreviousFolderIsRestored()
     {
         using var temp = new PackWorkspace();

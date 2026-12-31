@@ -48,7 +48,7 @@ namespace DivaModManager.UI
             {
                 get
                 {
-                    var version = Row.Installed ? (Row.UpdateAvailable ? $"{Row.VersionText} → {Row.RemoteText}" : Row.VersionText) : null;
+                    var version = Row.Installed ? (Row.NewerVersion ? $"{Row.VersionText} → {Row.RemoteText}" : Row.VersionText) : null;
                     var provider = Row.HasDrive ? "Google Drive" : null;
                     var site = Row.Release?.HasDiva == true ? Row.Release.MirrorId == 0 ? "DMA" : "双站" : null;
                     return String.Join("   ·   ", new[] { version, Row.Author, site, provider }.Where(s => !String.IsNullOrWhiteSpace(s)));
@@ -192,6 +192,9 @@ namespace DivaModManager.UI
             var selected = (Section)Navigation.SelectedItem;
             ViewTitle.Text = selected.Title;
             ViewHint.Text = selected.Hint;
+            var unlinked = session.Rows.Count(r => r.Id == 0 && r.Local != null);
+            MatchButton.Visibility = Show(unlinked > 0);
+            MatchButton.Content = $"批量关联  {unlinked}";
             var visible = SongPackLibrary.Filter(session.Rows, view, Search.Text)
                 .Select(row => new ListItem(row, view)).ToArray();
             var oldIndex = Packs.SelectedIndex;
@@ -282,8 +285,9 @@ namespace DivaModManager.UI
             SkipButton.Content = row.Skipped ? "撤销跳过" : "跳过本次";
             LinkButton.Visibility = Show(!preference.Ignored && (row.Id == 0 || usable && (!row.Installed || row.Local?.PageId == 0)));
             LinkButton.Content = row.Id == 0 ? "关联发布页" : row.Installed ? "解除关联" : "关联已有目录";
-            RecordButton.Visibility = Show(usable && row.Local != null);
+            RecordButton.Visibility = Show(usable && row.Local is { ManifestOnly: false });
             LocalButton.Visibility = Show(row.Local != null);
+            PlaylistButton.Visibility = Show(row.Locals.Any(l => !l.ManifestOnly));
             VersionHint.Text = DescribeLocal(row);
             PendingBox.Visibility = Show(preference.Pending != null && !preference.Ignored);
             if (preference.Pending is PendingPack pending)
@@ -297,7 +301,7 @@ namespace DivaModManager.UI
             Sources.ItemsSource = sources;
             SourcesHint.Text = sources.Length == 0 ? "未找到下载链接，请查看作者发布页，也可在这里保存网盘链接。" :
                 sources.Any(item => item.CanDownload)
-                    ? "请选择完整包。下载后自动核对并安装，更新前会备份原目录。↗ 可在浏览器打开。"
+                    ? "下载试听会先保存完整包，听完再决定是否安装。↗ 可在浏览器打开。"
                     : "↗ 在浏览器打开并加入待导入。请勿将增量补丁作为完整包替换。";
             News.Visibility = Show(!String.IsNullOrWhiteSpace(remote?.Description) ||
                 !String.IsNullOrWhiteSpace(remote?.Changes) || !String.IsNullOrWhiteSpace(remote?.UpdateTitle));
@@ -310,7 +314,7 @@ namespace DivaModManager.UI
             ImportPanel.Visibility = Show(usable && row.Locals.Length <= 1);
             ImportButton.Content = "从本地导入";
             ImportHint.Text = sources.Any(item => item.CanDownload)
-                ? row.Installed ? "更新前会完整备份旧包" : "选好来源后，在上方直接安装"
+                ? row.Installed ? "更新前会完整备份旧包" : "已有本地完整包？"
                 : "已下载？可将完整包拖到此窗口";
         }
 
@@ -319,6 +323,10 @@ namespace DivaModManager.UI
             var lines = new List<string>();
             if (row.Installed)
                 lines.Add(row.LocalDetails);
+            if (row.Local?.ManifestOnly == true)
+                lines.Add("仅剩 config.toml 与 mod.json，未找到实际歌曲文件。请核对来源并重新安装完整包。");
+            if (row.UpdateAvailable)
+                lines.Add(row.UpdateReason);
             if (row.Unavailable)
                 lines.Add("发布页已不可用，仅保留上次获取的信息。");
             else if (row.Locals.Length > 1)
@@ -407,7 +415,9 @@ namespace DivaModManager.UI
         {
             var busy = session.Refreshing || operation != null;
             Activity.Visibility = Show(busy);
-            FullButton.IsEnabled = AddPageButton.IsEnabled = !busy && !loading;
+            FullButton.IsEnabled = MatchButton.IsEnabled = AddPageButton.IsEnabled = !busy && !loading;
+            PlaylistButton.IsEnabled = PreviewArchiveButton.IsEnabled = operation == null && (!loading || initialId == 0);
+            PreviewImportButton.IsEnabled = !busy && !loading;
             RefreshButton.Content = busy ? "取消" : "刷新动态";
             RefreshButton.IsEnabled = busy || !loading;
             Body.IsEnabled = operation == null;

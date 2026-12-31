@@ -122,6 +122,11 @@ try {
     Copy-Item -LiteralPath (Join-Path $repositoryRoot 'README.md') -Destination $packageRoot
     Copy-Item -LiteralPath (Join-Path $repositoryRoot 'THIRD-PARTY-NOTICES.md') -Destination $packageRoot
     Copy-Item -LiteralPath $releaseNotesPath -Destination (Join-Path $packageRoot 'RELEASE-NOTES.md')
+    $guides = Join-Path $packageRoot 'docs'
+    New-Item -ItemType Directory -Path $guides -Force | Out-Null
+    foreach ($guide in @('SongLibrary.md', 'ModClassification.md')) {
+        Copy-Item -LiteralPath (Join-Path $repositoryRoot "docs/$guide") -Destination $guides
+    }
 
     $mikuLicenseRoot = Join-Path $packageRoot 'licenses/MikuMikuLibrary'
     New-Item -ItemType Directory -Path $mikuLicenseRoot -Force | Out-Null

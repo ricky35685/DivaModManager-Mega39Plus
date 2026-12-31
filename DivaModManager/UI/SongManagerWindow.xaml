@@ -4,14 +4,15 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:fa5="http://schemas.fontawesome.com/icons/"
         xmlns:local="clr-namespace:DivaModManager"
+        xmlns:ui="clr-namespace:DivaModManager.UI"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d"
-        Title="MEGA39+ 歌曲管理"
-        Width="1180"
-        Height="720"
+        Title="MEGA39+ 曲包管理"
+        Width="1340"
+        Height="800"
         MinWidth="960"
         MinHeight="600"
-        Background="#202020"
+        Background="#171D21"
         Foreground="#F2F2F2"
         FontFamily="Microsoft YaHei UI"
         FontSize="13"
@@ -20,558 +21,481 @@
         Closing="Window_Closing"
         Closed="Window_Closed">
     <Window.Resources>
-        <SolidColorBrush x:Key="PanelBrush" Color="#252525" />
-        <SolidColorBrush x:Key="InputBrush" Color="#303030" />
-        <SolidColorBrush x:Key="BorderBrush" Color="#3C3C3C" />
-        <SolidColorBrush x:Key="MutedBrush" Color="#A8A8A8" />
-        <SolidColorBrush x:Key="AccentBrush" Color="#3CA7A0" />
-        <SolidColorBrush x:Key="DangerBrush" Color="#B44747" />
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="SongPackResources.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="VisibleIf"/>
+            <SolidColorBrush x:Key="PanelBrush" Color="#1D2429" />
+            <SolidColorBrush x:Key="InputBrush" Color="#222B31" />
+            <SolidColorBrush x:Key="BorderBrush" Color="#39454C" />
+            <SolidColorBrush x:Key="MutedBrush" Color="#AEBBC1" />
+            <SolidColorBrush x:Key="AccentBrush" Color="#63C8BD" />
 
-        <Style TargetType="TextBox">
-            <Setter Property="Height" Value="32" />
-            <Setter Property="Padding" Value="9,4" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
-            <Setter Property="Background" Value="{StaticResource InputBrush}" />
-            <Setter Property="Foreground" Value="#F2F2F2" />
-            <Setter Property="CaretBrush" Value="#F2F2F2" />
-            <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
-            <Setter Property="SelectionBrush" Value="{StaticResource AccentBrush}" />
-        </Style>
+            <Style TargetType="ComboBox">
+                <Setter Property="Height" Value="32" />
+                <Setter Property="Padding" Value="9,3" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+                <Setter Property="Background" Value="{StaticResource InputBrush}" />
+                <Setter Property="Foreground" Value="#F2F2F2" />
+                <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ComboBox">
+                            <Grid>
+                                <ToggleButton x:Name="DropDownToggle"
+                                              Background="{TemplateBinding Background}"
+                                              BorderBrush="{TemplateBinding BorderBrush}"
+                                              BorderThickness="1"
+                                              ClickMode="Press"
+                                              Focusable="False"
+                                              IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                                    <ToggleButton.Template>
+                                        <ControlTemplate TargetType="ToggleButton">
+                                            <Border Background="{TemplateBinding Background}"
+                                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                                    BorderThickness="{TemplateBinding BorderThickness}">
+                                                <ContentPresenter />
+                                            </Border>
+                                        </ControlTemplate>
+                                    </ToggleButton.Template>
+                                    <Grid Margin="{TemplateBinding Padding}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="18" />
+                                        </Grid.ColumnDefinitions>
+                                        <ContentPresenter VerticalAlignment="Center"
+                                                          Content="{TemplateBinding SelectionBoxItem}"
+                                                          ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                                          ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
+                                                          TextElement.Foreground="{TemplateBinding Foreground}" />
+                                        <TextBlock Grid.Column="1"
+                                                   HorizontalAlignment="Right"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="{TemplateBinding Foreground}"
+                                                   Text="▼" />
+                                    </Grid>
+                                </ToggleButton>
+                                <Popup x:Name="PART_Popup"
+                                       AllowsTransparency="True"
+                                       Focusable="False"
+                                       IsOpen="{TemplateBinding IsDropDownOpen}"
+                                       Placement="Bottom"
+                                       PopupAnimation="Fade">
+                                    <Border MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
+                                            MaxHeight="260"
+                                            Margin="0,2,0,0"
+                                            Background="{StaticResource InputBrush}"
+                                            BorderBrush="{StaticResource BorderBrush}"
+                                            BorderThickness="1">
+                                        <ScrollViewer CanContentScroll="True" VerticalScrollBarVisibility="Auto">
+                                            <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained" />
+                                        </ScrollViewer>
+                                    </Border>
+                                </Popup>
+                            </Grid>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter TargetName="DropDownToggle" Property="Opacity" Value="0.45" />
+                                </Trigger>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="DropDownToggle" Property="BorderBrush" Value="#686868" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
 
-        <Style TargetType="ComboBox">
-            <Setter Property="Height" Value="32" />
-            <Setter Property="Padding" Value="9,3" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
-            <Setter Property="Background" Value="{StaticResource InputBrush}" />
-            <Setter Property="Foreground" Value="#F2F2F2" />
-            <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ComboBox">
-                        <Grid>
-                            <ToggleButton x:Name="DropDownToggle"
-                                          Background="{TemplateBinding Background}"
-                                          BorderBrush="{TemplateBinding BorderBrush}"
-                                          BorderThickness="1"
-                                          ClickMode="Press"
-                                          Focusable="False"
-                                          IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
-                                <ToggleButton.Template>
-                                    <ControlTemplate TargetType="ToggleButton">
-                                        <Border Background="{TemplateBinding Background}"
-                                                BorderBrush="{TemplateBinding BorderBrush}"
-                                                BorderThickness="{TemplateBinding BorderThickness}">
-                                            <ContentPresenter />
-                                        </Border>
-                                    </ControlTemplate>
-                                </ToggleButton.Template>
-                                <Grid Margin="{TemplateBinding Padding}">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="18" />
-                                    </Grid.ColumnDefinitions>
-                                    <ContentPresenter VerticalAlignment="Center"
-                                                      Content="{TemplateBinding SelectionBoxItem}"
-                                                      ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
-                                                      ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
-                                                      TextElement.Foreground="{TemplateBinding Foreground}" />
-                                    <TextBlock Grid.Column="1"
-                                               HorizontalAlignment="Right"
-                                               VerticalAlignment="Center"
-                                               Foreground="{TemplateBinding Foreground}"
-                                               Text="▼" />
-                                </Grid>
-                            </ToggleButton>
-                            <Popup x:Name="PART_Popup"
-                                   AllowsTransparency="True"
-                                   Focusable="False"
-                                   IsOpen="{TemplateBinding IsDropDownOpen}"
-                                   Placement="Bottom"
-                                   PopupAnimation="Fade">
-                                <Border MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
-                                        MaxHeight="260"
-                                        Margin="0,2,0,0"
-                                        Background="{StaticResource InputBrush}"
-                                        BorderBrush="{StaticResource BorderBrush}"
-                                        BorderThickness="1">
-                                    <ScrollViewer CanContentScroll="True" VerticalScrollBarVisibility="Auto">
-                                        <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained" />
-                                    </ScrollViewer>
-                                </Border>
-                            </Popup>
-                        </Grid>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="DropDownToggle" Property="Opacity" Value="0.45" />
-                            </Trigger>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="DropDownToggle" Property="BorderBrush" Value="#686868" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
+            <Style TargetType="ComboBoxItem">
+                <Setter Property="Padding" Value="9,6" />
+                <Setter Property="Background" Value="{StaticResource InputBrush}" />
+                <Setter Property="Foreground" Value="#F2F2F2" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ComboBoxItem">
+                            <Border x:Name="ItemBorder"
+                                    Padding="{TemplateBinding Padding}"
+                                    Background="{TemplateBinding Background}">
+                                <ContentPresenter />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsHighlighted" Value="True">
+                                    <Setter TargetName="ItemBorder" Property="Background" Value="#3B4746" />
+                                </Trigger>
+                                <Trigger Property="IsSelected" Value="True">
+                                    <Setter TargetName="ItemBorder" Property="Background" Value="#287B76" />
+                                    <Setter Property="Foreground" Value="#FFFFFF" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
 
-        <Style TargetType="ComboBoxItem">
-            <Setter Property="Padding" Value="9,6" />
-            <Setter Property="Background" Value="{StaticResource InputBrush}" />
-            <Setter Property="Foreground" Value="#F2F2F2" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ComboBoxItem">
-                        <Border x:Name="ItemBorder"
-                                Padding="{TemplateBinding Padding}"
-                                Background="{TemplateBinding Background}">
-                            <ContentPresenter />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsHighlighted" Value="True">
-                                <Setter TargetName="ItemBorder" Property="Background" Value="#3B4746" />
-                            </Trigger>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="ItemBorder" Property="Background" Value="#287B76" />
-                                <Setter Property="Foreground" Value="#FFFFFF" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
+            <Style x:Key="CommandButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                <Setter Property="Height" Value="32"/>
+                <Setter Property="Padding" Value="10,3"/>
+            </Style>
+            <Style x:Key="PrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource Primary}"/>
+            <Style x:Key="DangerButtonStyle" TargetType="Button" BasedOn="{StaticResource CommandButtonStyle}">
+                <Setter Property="Background" Value="#5D2A30"/>
+                <Setter Property="BorderBrush" Value="#A3484C"/>
+                <Setter Property="Foreground" Value="#FFCDCD"/>
+            </Style>
+            <Style x:Key="ScopeToggleStyle" TargetType="RadioButton">
+                <Setter Property="Height" Value="32" />
+                <Setter Property="MinWidth" Value="60" />
+                <Setter Property="Padding" Value="7,4" />
+                <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                <Setter Property="Background" Value="{StaticResource InputBrush}" />
+                <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="RadioButton">
+                            <Border x:Name="ScopeBorder" CornerRadius="4"
+                                    Padding="{TemplateBinding Padding}"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter TargetName="ScopeBorder" Property="Background" Value="#155D57" />
+                                    <Setter TargetName="ScopeBorder" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                                    <Setter Property="Foreground" Value="#FFFFFF" />
+                                </Trigger>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="ScopeBorder" Property="BorderBrush" Value="#686868" />
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter Property="Opacity" Value="0.4" />
+                                    <Setter Property="Cursor" Value="Arrow" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style x:Key="Section" TargetType="RadioButton" BasedOn="{StaticResource ScopeToggleStyle}">
+                <Setter Property="GroupName" Value="Concern"/>
+                <Setter Property="Margin" Value="0,0,7,0"/>
+                <Setter Property="Padding" Value="13,4"/>
+                <EventSetter Event="Checked" Handler="Concern_Checked"/>
+            </Style>
+            <Style x:Key="DetailSection" TargetType="RadioButton" BasedOn="{StaticResource ScopeToggleStyle}">
+                <Setter Property="GroupName" Value="Details"/>
+                <Setter Property="Margin" Value="0,0,3,0"/>
+            </Style>
+            <Style x:Key="EntryItem" TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                <Setter Property="Padding" Value="10,9"/>
+                <Setter Property="MinHeight" Value="58"/>
+            </Style>
+            <Style x:Key="Metadata" TargetType="TextBlock">
+                <Setter Property="Foreground" Value="#A6B6BF"/>
+                <Setter Property="FontSize" Value="12"/>
+                <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+            </Style>
+            <Style x:Key="Label" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="14"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+            </Style>
+            <DataTemplate x:Key="Finding">
+                <Border BorderBrush="{StaticResource Rule}" BorderThickness="0,0,0,1" Padding="0,10">
+                    <StackPanel>
+                        <TextBlock x:Name="FindingTitle" Text="{Binding Title}" Foreground="#F4C77C" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                        <TextBlock Text="{Binding Advice}" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="#CDD9DD" LineHeight="19"/>
+                        <Button Style="{StaticResource Link}" Click="LocateIssue_Click" Tag="{Binding Location}"
+                                ToolTip="{Binding Location}" Visibility="{Binding HasLocation, Converter={StaticResource VisibleIf}}"
+                                Padding="0,4,0,0" HorizontalContentAlignment="Stretch">
+                            <TextBlock Text="{Binding LinkText}" TextTrimming="CharacterEllipsis" FontSize="12"/>
+                        </Button>
+                    </StackPanel>
+                </Border>
+                <DataTemplate.Triggers>
+                    <DataTrigger Binding="{Binding Informational}" Value="True">
+                        <Setter TargetName="FindingTitle" Property="Foreground" Value="{StaticResource Accent}"/>
+                    </DataTrigger>
+                </DataTemplate.Triggers>
+            </DataTemplate>
+            <Style x:Key="FieldLabelStyle" TargetType="TextBlock">
+                <Setter Property="Margin" Value="0,0,0,5" />
+                <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                <Setter Property="FontSize" Value="12" />
+            </Style>
 
-        <Style x:Key="CommandButtonStyle" TargetType="Button">
-            <Setter Property="Height" Value="32" />
-            <Setter Property="Padding" Value="12,3" />
-            <Setter Property="Background" Value="#424242" />
-            <Setter Property="Foreground" Value="#F2F2F2" />
-            <Setter Property="BorderBrush" Value="#555555" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="#505050" />
-                </Trigger>
-                <Trigger Property="IsEnabled" Value="False">
-                    <Setter Property="Opacity" Value="0.45" />
-                    <Setter Property="Cursor" Value="Arrow" />
-                </Trigger>
-            </Style.Triggers>
-        </Style>
+            <DataTemplate x:Key="SongSourcePathTemplate">
+                <Grid Margin="0,5,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="6" />
+                        <ColumnDefinition Width="28" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock Foreground="#E8E8E8"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   Text="{Binding DisplayName}"
+                                   TextTrimming="CharacterEllipsis"
+                                   ToolTip="{Binding DisplayName}" />
+                        <TextBlock Margin="0,2,0,0"
+                                   Foreground="{StaticResource MutedBrush}"
+                                   FontSize="11"
+                                   Text="{Binding SourcePath}"
+                                   TextTrimming="CharacterEllipsis"
+                                   ToolTip="{Binding SourcePath}" />
+                    </StackPanel>
+                    <Button Grid.Column="2"
+                            Width="28"
+                            Height="28"
+                            Padding="0"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource CommandButtonStyle}"
+                            Tag="{Binding SourcePath}"
+                            ToolTip="在资源管理器中定位"
+                            Click="RelatedSourcePathButton_Click">
+                        <fa5:SvgAwesome Width="14"
+                                        Height="14"
+                                        Foreground="#F2F2F2"
+                                        Icon="Solid_FolderOpen" />
+                    </Button>
+                </Grid>
+            </DataTemplate>
 
-        <Style x:Key="PrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource CommandButtonStyle}">
-            <Setter Property="Background" Value="#287B76" />
-            <Setter Property="BorderBrush" Value="#3CA7A0" />
-            <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="#319089" />
-                </Trigger>
-                <Trigger Property="IsEnabled" Value="False">
-                    <Setter Property="Opacity" Value="0.45" />
-                </Trigger>
-            </Style.Triggers>
-        </Style>
-
-        <Style x:Key="DangerButtonStyle" TargetType="Button" BasedOn="{StaticResource CommandButtonStyle}">
-            <Setter Property="Background" Value="#753838" />
-            <Setter Property="BorderBrush" Value="{StaticResource DangerBrush}" />
-            <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="#8D4141" />
-                </Trigger>
-                <Trigger Property="IsEnabled" Value="False">
-                    <Setter Property="Opacity" Value="0.45" />
-                </Trigger>
-            </Style.Triggers>
-        </Style>
-
-        <Style x:Key="ScopeToggleStyle" TargetType="RadioButton">
-            <Setter Property="Height" Value="32" />
-            <Setter Property="MinWidth" Value="86" />
-            <Setter Property="Padding" Value="12,4" />
-            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
-            <Setter Property="Background" Value="{StaticResource InputBrush}" />
-            <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="ScopeBorder"
-                                Padding="{TemplateBinding Padding}"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="ScopeBorder" Property="Background" Value="#287B76" />
-                                <Setter TargetName="ScopeBorder" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
-                                <Setter Property="Foreground" Value="#FFFFFF" />
-                            </Trigger>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="ScopeBorder" Property="BorderBrush" Value="#686868" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Opacity" Value="0.4" />
-                                <Setter Property="Cursor" Value="Arrow" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style TargetType="DataGridColumnHeader">
-            <Setter Property="Height" Value="34" />
-            <Setter Property="Padding" Value="8,0" />
-            <Setter Property="Background" Value="#2B2B2B" />
-            <Setter Property="Foreground" Value="#D8D8D8" />
-            <Setter Property="BorderBrush" Value="#414141" />
-            <Setter Property="BorderThickness" Value="0,0,1,1" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-        </Style>
-
-        <Style TargetType="DataGridCell">
-            <Setter Property="Padding" Value="8,5" />
-            <Setter Property="Foreground"
-                    Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=DataGridRow}}" />
-            <Setter Property="BorderThickness" Value="0,0,1,1" />
-            <Setter Property="BorderBrush" Value="#343434" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
-            <Style.Triggers>
-                <Trigger Property="IsSelected" Value="True">
-                    <Setter Property="Background" Value="#315B58" />
-                    <Setter Property="BorderBrush" Value="#467A76" />
-                </Trigger>
-            </Style.Triggers>
-        </Style>
-
-        <Style TargetType="DataGridRow">
-            <Setter Property="Background" Value="#232323" />
-            <Setter Property="Foreground" Value="#EAEAEA" />
-            <Setter Property="MinHeight" Value="34" />
-            <Setter Property="ToolTip" Value="{Binding RunStatusTooltip}" />
-            <Style.Triggers>
-                <Trigger Property="AlternationIndex" Value="1">
-                    <Setter Property="Background" Value="#272727" />
-                </Trigger>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="#303A39" />
-                </Trigger>
-                <Trigger Property="IsSelected" Value="True">
-                    <Setter Property="Background" Value="#315B58" />
-                </Trigger>
-                <DataTrigger Binding="{Binding RunStatus}" Value="{x:Static local:SongRunStatus.Warning}">
-                    <Setter Property="Foreground" Value="#FFD166" />
-                </DataTrigger>
-                <DataTrigger Binding="{Binding IsOrphanResourceEntry}" Value="True">
-                    <Setter Property="Foreground" Value="#C8C8C8" />
-                </DataTrigger>
-                <DataTrigger Binding="{Binding RunStatus}" Value="{x:Static local:SongRunStatus.Broken}">
-                    <Setter Property="Foreground" Value="#FF6B6B" />
-                </DataTrigger>
-            </Style.Triggers>
-        </Style>
-
-        <Style x:Key="FieldLabelStyle" TargetType="TextBlock">
-            <Setter Property="Margin" Value="0,0,0,5" />
-            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
-            <Setter Property="FontSize" Value="12" />
-        </Style>
-
-        <DataTemplate x:Key="SongSourcePathTemplate">
-            <Grid Margin="0,5,0,0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="6" />
-                    <ColumnDefinition Width="28" />
-                </Grid.ColumnDefinitions>
-                <StackPanel>
-                    <TextBlock Foreground="#E8E8E8"
-                               FontSize="12"
-                               FontWeight="SemiBold"
-                               Text="{Binding DisplayName}"
-                               TextTrimming="CharacterEllipsis"
-                               ToolTip="{Binding DisplayName}" />
-                    <TextBlock Margin="0,2,0,0"
-                               Foreground="{StaticResource MutedBrush}"
-                               FontSize="11"
-                               Text="{Binding SourcePath}"
-                               TextTrimming="CharacterEllipsis"
-                               ToolTip="{Binding SourcePath}" />
-                </StackPanel>
-                <Button Grid.Column="2"
-                        Width="28"
-                        Height="28"
-                        Padding="0"
-                        VerticalAlignment="Center"
-                        Style="{StaticResource CommandButtonStyle}"
-                        Tag="{Binding SourcePath}"
-                        ToolTip="在资源管理器中定位"
-                        Click="RelatedSourcePathButton_Click">
-                    <fa5:SvgAwesome Width="14"
-                                    Height="14"
-                                    Foreground="#F2F2F2"
-                                    Icon="Solid_FolderOpen" />
-                </Button>
-            </Grid>
-        </DataTemplate>
-
-        <DataTemplate x:Key="SongOrphanResourceTemplate">
-            <Grid Margin="0,6,0,0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="6" />
-                    <ColumnDefinition Width="28" />
-                </Grid.ColumnDefinitions>
-                <StackPanel>
-                    <TextBlock Foreground="#E8E8E8"
-                               FontSize="12"
-                               FontWeight="SemiBold"
-                               Text="{Binding DisplayName}"
-                               TextTrimming="CharacterEllipsis"
-                               ToolTip="{Binding DisplayName}" />
-                    <TextBlock Margin="0,2,0,0"
-                               Foreground="{StaticResource MutedBrush}"
-                               FontSize="11"
-                               Text="{Binding RelativePath}"
-                               TextTrimming="CharacterEllipsis"
-                               ToolTip="{Binding Path}" />
-                </StackPanel>
-                <Button Grid.Column="2"
-                        Width="28"
-                        Height="28"
-                        Padding="0"
-                        VerticalAlignment="Center"
-                        Style="{StaticResource CommandButtonStyle}"
-                        Tag="{Binding Path}"
-                        ToolTip="在资源管理器中定位"
-                        Click="RelatedSourcePathButton_Click">
-                    <fa5:SvgAwesome Width="14"
-                                    Height="14"
-                                    Foreground="#F2F2F2"
-                                    Icon="Solid_FolderOpen" />
-                </Button>
-            </Grid>
-        </DataTemplate>
+            <DataTemplate x:Key="SongOrphanResourceTemplate">
+                <Grid Margin="0,6,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="6" />
+                        <ColumnDefinition Width="28" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock Foreground="#E8E8E8"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   Text="{Binding DisplayName}"
+                                   TextTrimming="CharacterEllipsis"
+                                   ToolTip="{Binding DisplayName}" />
+                        <TextBlock Margin="0,2,0,0"
+                                   Foreground="{StaticResource MutedBrush}"
+                                   FontSize="11"
+                                   Text="{Binding RelativePath}"
+                                   TextTrimming="CharacterEllipsis"
+                                   ToolTip="{Binding Path}" />
+                    </StackPanel>
+                    <Button Grid.Column="2"
+                            Width="28"
+                            Height="28"
+                            Padding="0"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource CommandButtonStyle}"
+                            Tag="{Binding Path}"
+                            ToolTip="在资源管理器中定位"
+                            Click="RelatedSourcePathButton_Click">
+                        <fa5:SvgAwesome Width="14"
+                                        Height="14"
+                                        Foreground="#F2F2F2"
+                                        Icon="Solid_FolderOpen" />
+                    </Button>
+                </Grid>
+            </DataTemplate>
+        </ResourceDictionary>
     </Window.Resources>
 
     <Grid>
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-
-        <Grid Margin="18,15,18,12">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <StackPanel VerticalAlignment="Center">
-                <TextBlock FontSize="21" FontWeight="SemiBold" Text="MEGA39+ 歌曲管理" />
-                <TextBlock Margin="0,3,0,0"
-                           Foreground="{StaticResource MutedBrush}"
-                           Text="仅处理 MEGA39+ Custom Songs；修改前会创建备份" />
+        <DockPanel Margin="18,14,18,10">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="ReportButton" Style="{StaticResource Link}" Content="导出报告" Click="Report_Click"
+                        ToolTip="将当前曲包或全部曲包的检查结果保存到本地文本文件，含文件路径"/>
+                <Button x:Name="RefreshButton" Margin="8,0,0,0" Content="刷新" Click="RefreshButton_Click"
+                        ToolTip="重新扫描。按住 Ctrl 点击可强制重读未变动的图集。"/>
+                <Button x:Name="VerifyButton" Margin="8,0,0,0" Content="深度检查" Click="Verify_Click"
+                        ToolTip="刷新曲库并静音试解码每首本地歌曲的选歌片段，不播放、不写入"/>
+                <Button x:Name="ImportButton" Margin="8,0,0,0" Content="导入曲包" Click="ImportButton_Click"/>
+                <Button x:Name="FeedButton" Style="{StaticResource Primary}" Margin="8,0,0,0" Content="曲包动态" Click="Feed_Click"
+                        ToolTip="检查版本，获取新歌或更新选中的曲包"/>
             </StackPanel>
-            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                <Button x:Name="ImportButton"
-                        Margin="0,0,8,0"
-                        Style="{StaticResource PrimaryButtonStyle}"
-                        Content="导入 MM+ 歌曲包"
-                        Click="ImportButton_Click" />
-                <Button x:Name="RefreshButton"
-                        Style="{StaticResource CommandButtonStyle}"
-                        Content="刷新"
-                        ToolTip="重新扫描歌曲模组"
-                        Click="RefreshButton_Click" />
+            <StackPanel>
+                <TextBlock FontWeight="Bold" FontSize="22" Text="曲包管理"/>
+                <TextBlock x:Name="LibrarySummary" Text="正在读取本地曲包…" Margin="0,4,12,0" Style="{StaticResource Metadata}"/>
             </StackPanel>
-        </Grid>
-
-        <Border Grid.Row="1" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,1">
-            <Grid Margin="18,10">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="320" MinWidth="220" MaxWidth="380" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-
-                <Grid>
-                    <TextBox x:Name="SearchBox"
-                             Padding="10,4,34,4"
-                             TextChanged="SearchBox_TextChanged" />
-                    <TextBlock x:Name="SearchPlaceholder"
-                               Margin="11,0,34,0"
-                               VerticalAlignment="Center"
-                               Foreground="#777777"
-                               IsHitTestVisible="False"
-                               Text="搜索 PV ID、歌名、作者、模组或资源文件" />
-                    <Button x:Name="ClearSearchButton"
-                            Width="30"
-                            Height="30"
-                            Margin="0,1,1,1"
-                            HorizontalAlignment="Right"
-                            VerticalAlignment="Center"
-                            Background="Transparent"
-                            BorderThickness="0"
-                            Foreground="#BEBEBE"
-                            FontSize="18"
-                            Content="×"
-                            ToolTip="清除搜索"
-                            Visibility="Collapsed"
-                            Click="ClearSearchButton_Click" />
-                </Grid>
-
-                <StackPanel Grid.Column="1" Margin="14,0,0,0" Orientation="Horizontal">
-                    <RadioButton x:Name="SelectedModScopeButton"
-                                 GroupName="SongScope"
-                                 Style="{StaticResource ScopeToggleStyle}"
-                                 Content="选中模组"
-                                 ToolTip="只显示打开此窗口时选中的模组"
-                                 Checked="ScopeButton_Checked" />
-                    <RadioButton x:Name="AllModsScopeButton"
-                                 GroupName="SongScope"
-                                 Style="{StaticResource ScopeToggleStyle}"
-                                 Content="全部模组"
-                                 IsChecked="True"
-                                 Checked="ScopeButton_Checked" />
+        </DockPanel>
+        <Border Grid.Row="1" BorderBrush="{StaticResource Rule}" BorderThickness="0,0,0,1" Padding="18,2,18,12">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" x:Name="ClearFilters" Style="{StaticResource Link}" Click="Reset_Click" Content="清除筛选"/>
+                <StackPanel Orientation="Horizontal" x:Name="Concerns">
+                    <RadioButton x:Name="AllButton" Style="{StaticResource Section}" Content="全部" Tag="None" IsChecked="True"/>
+                    <RadioButton x:Name="MissingButton" Style="{StaticResource Section}" Content="缺图" Tag="Artwork"
+                                 ToolTip="查找缺失的小图标、封面、背景和图集覆盖"/>
+                    <RadioButton x:Name="HiddenButton" Style="{StaticResource Section}" Content="未显示排查" Tag="Visibility"
+                                 ToolTip="检查模组是否加载、歌曲库是否生效和谱面是否可见"/>
+                    <RadioButton x:Name="RiskButton" Style="{StaticResource Section}" Content="选歌风险" Tag="Selection"
+                                 ToolTip="查找可能影响选歌及进入歌曲的异常文件，无法据此断定游戏一定崩溃"/>
+                    <RadioButton x:Name="ConflictButton" Style="{StaticResource Section}" Content="覆盖冲突" Tag="Conflict"/>
+                    <RadioButton x:Name="DependencyButton" Style="{StaticResource Section}" Content="依赖" Tag="Dependency"/>
                 </StackPanel>
-
-                <ComboBox x:Name="DifficultyFilterBox"
-                          Grid.Column="2"
-                          Width="126"
-                          Margin="12,0,0,0"
-                          DisplayMemberPath="DisplayName"
-                          ToolTip="按谱面难度筛选"
-                          SelectionChanged="FilterComboBox_SelectionChanged" />
-
-                <ComboBox x:Name="LevelFilterBox"
-                          Grid.Column="3"
-                          Width="94"
-                          Margin="8,0,0,0"
-                          DisplayMemberPath="DisplayName"
-                          ToolTip="按谱面等级筛选；超出 1–10 或格式异常的等级归为 ?"
-                          SelectionChanged="FilterComboBox_SelectionChanged" />
-
-                <ComboBox x:Name="RunStatusFilterBox"
-                          Grid.Column="4"
-                          Width="116"
-                          Margin="8,0,0,0"
-                          DisplayMemberPath="DisplayName"
-                          ToolTip="按最终运行判定筛选，包括人工覆盖后的结果"
-                          SelectionChanged="FilterComboBox_SelectionChanged" />
-
-                <TextBlock x:Name="CountText"
-                           Grid.Column="6"
-                           VerticalAlignment="Center"
-                           Foreground="{StaticResource MutedBrush}"
-                           Text="0 首歌曲" />
-            </Grid>
+            </DockPanel>
         </Border>
-
         <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" MinWidth="560" />
-                <ColumnDefinition Width="330" MinWidth="300" />
+                <ColumnDefinition Width="20*" MinWidth="182" MaxWidth="278"/>
+                <ColumnDefinition Width="48*" MinWidth="360"/>
+                <ColumnDefinition Width="32*" MinWidth="324" MaxWidth="490"/>
             </Grid.ColumnDefinitions>
-
-            <Grid>
-                <DataGrid x:Name="SongGrid"
-                          AutoGenerateColumns="False"
-                          AlternationCount="2"
-                          Background="#232323"
-                          BorderThickness="0"
-                          CanUserAddRows="False"
-                          CanUserDeleteRows="False"
-                          CanUserReorderColumns="True"
-                          CanUserResizeRows="False"
-                          EnableRowVirtualization="True"
-                          GridLinesVisibility="None"
-                          HeadersVisibility="Column"
-                          IsReadOnly="True"
-                          RowHeaderWidth="0"
-                          SelectionMode="Single"
-                          SelectionUnit="FullRow"
-                          SelectionChanged="SongGrid_SelectionChanged">
-                    <DataGrid.Resources>
-                        <Style TargetType="TextBlock">
-                            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-                        </Style>
-                    </DataGrid.Resources>
-                    <DataGrid.Columns>
-                        <DataGridTextColumn Width="64" Binding="{Binding PvIdDisplay}" Header="PV ID" />
-                        <DataGridTextColumn Width="2*" MinWidth="150" Binding="{Binding SongName}" Header="歌名" />
-                        <DataGridTextColumn Width="1.3*" MinWidth="110" Binding="{Binding ModName}" Header="模组" />
-                        <DataGridTextColumn Width="90" Binding="{Binding FormatDisplayName}" Header="格式" />
-                        <DataGridTextColumn Width="64" Binding="{Binding OrphanResourceCountDisplay}" Header="废案" />
-                        <DataGridTextColumn Width="1.2*" MinWidth="100" Binding="{Binding DifficultiesDisplay}" Header="难度" />
-                        <DataGridTextColumn Width="142" Binding="{Binding RunStatusDisplay}" Header="运行" />
-                        <DataGridTextColumn Width="76" Binding="{Binding AudioStatus}" Header="音频" />
-                        <DataGridTextColumn Width="132" Binding="{Binding VideoStatus}" Header="视频" />
-                        <DataGridTextColumn Width="70" Binding="{Binding ArtworkStatus}" Header="封面" />
-                    </DataGrid.Columns>
-                </DataGrid>
-
-                <Grid x:Name="ListStatePanel" Background="#E6232323" Visibility="Collapsed">
-                    <StackPanel Width="430" HorizontalAlignment="Center" VerticalAlignment="Center">
-                        <ProgressBar x:Name="StateProgressBar"
-                                     Width="260"
-                                     Height="3"
-                                     Margin="0,0,0,16"
-                                     IsIndeterminate="True"
-                                     Foreground="{StaticResource AccentBrush}" />
-                        <TextBlock x:Name="StateTitleText"
-                                   HorizontalAlignment="Center"
-                                   FontSize="17"
-                                   FontWeight="SemiBold"
-                                   Text="正在扫描歌曲…" />
-                        <TextBlock x:Name="StateMessageText"
-                                   Margin="0,7,0,0"
-                                   HorizontalAlignment="Center"
-                                   Foreground="{StaticResource MutedBrush}"
-                                   TextAlignment="Center"
-                                   TextWrapping="Wrap" />
-                        <Button x:Name="StateActionButton"
-                                Width="100"
-                                Margin="0,16,0,0"
-                                HorizontalAlignment="Center"
-                                Style="{StaticResource CommandButtonStyle}"
-                                Content="重试"
-                                Visibility="Collapsed"
-                                Click="StateActionButton_Click" />
+            <Border Background="#151B1F" BorderThickness="0,0,1,0" BorderBrush="{StaticResource Rule}">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Margin="11,12,11,5">
+                        <Grid>
+                            <TextBox x:Name="PackSearch" TextChanged="PackSearch_Changed" ToolTip="按曲包、目录、作者或版本查找" Padding="8,6,24,6"/>
+                            <TextBlock x:Name="PackPlaceholder" Style="{StaticResource Metadata}" IsHitTestVisible="False" Text="搜索曲包或作者" Margin="10,0"/>
+                            <Button x:Name="ClearPackSearch" HorizontalAlignment="Right" Style="{StaticResource Link}"
+                                    Click="ClearPack_Click" Content="×" Visibility="Collapsed"/>
+                        </Grid>
+                        <Button x:Name="AllPacksButton" Margin="0,7,0,0" Style="{StaticResource Link}"
+                                Content="全部曲包" Click="AllPacks_Click" HorizontalContentAlignment="Left"/>
                     </StackPanel>
+                    <ListBox x:Name="PackList" ItemContainerStyle="{StaticResource EntryItem}" SelectionChanged="PackList_Changed">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel ToolTip="{Binding Details}">
+                                    <TextBlock Text="{Binding Name}" Style="{StaticResource Label}"/>
+                                    <DockPanel Margin="0,5,0,0">
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Status}" Margin="5,0,0,0" FontSize="12" Foreground="#BED2CF"/>
+                                        <TextBlock Text="{Binding CountText}" Style="{StaticResource Metadata}"/>
+                                    </DockPanel>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+            <DockPanel Grid.Column="1" Background="#1B2227">
+                <Border DockPanel.Dock="Top" Padding="12" BorderThickness="0,0,0,1" BorderBrush="{StaticResource Rule}">
+                    <StackPanel>
+                        <DockPanel>
+                            <Button x:Name="PackFolder" Click="PackFolder_Click" DockPanel.Dock="Right" Content="打开目录" Style="{StaticResource Link}"/>
+                            <TextBlock x:Name="CountText" DockPanel.Dock="Right" Style="{StaticResource Metadata}" Margin="5,0,7,0"/>
+                            <TextBlock x:Name="ScopeTitle" Text="全部曲包" Style="{StaticResource Label}" FontSize="16"/>
+                        </DockPanel>
+                        <DockPanel Margin="0,3,0,8">
+                            <ComboBox x:Name="SortBox" DockPanel.Dock="Right" Height="26" FontSize="12" Width="104"
+                                      Margin="8,0,0,0" ToolTip="歌曲排序方式" AutomationProperties.Name="歌曲排序"
+                                      SelectionChanged="Sort_Changed" SelectedIndex="0">
+                                <ComboBoxItem Content="PV 编号" Tag="Id"/>
+                                <ComboBoxItem Content="歌曲名称" Tag="Title"/>
+                                <ComboBoxItem Content="加载顺序" Tag="Order"/>
+                                <ComboBoxItem Content="最高星级 ↓" Tag="High"/>
+                                <ComboBoxItem Content="最高星级 ↑" Tag="Low"/>
+                                <ComboBoxItem Content="选歌风险优先" Tag="Risk"/>
+                            </ComboBox>
+                            <TextBlock x:Name="ScopeSummary" Style="{StaticResource Metadata}" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <Grid>
+                            <TextBox x:Name="SearchBox" TextChanged="SearchBox_TextChanged" Padding="9,6,28,6"
+                                     ToolTip="搜索歌名、作者、PV ID、模组、资源文件名或诊断"/>
+                            <TextBlock x:Name="SearchPlaceholder" Text="搜索歌曲、作者、PV ID 或文件" Style="{StaticResource Metadata}"
+                                       Margin="10,0" IsHitTestVisible="False"/>
+                            <Button x:Name="ClearSearchButton" Style="{StaticResource Link}" HorizontalAlignment="Right"
+                                    Content="×" Click="ClearSearchButton_Click" Visibility="Collapsed"/>
+                        </Grid>
+                        <Grid Margin="0,8,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="1.25*"/>
+                                <ColumnDefinition Width="0.95*"/>
+                                <ColumnDefinition Width="1.15*"/>
+                            </Grid.ColumnDefinitions>
+                            <ComboBox x:Name="DifficultyFilterBox" DisplayMemberPath="DisplayName" ToolTip="按谱面难度筛选"
+                                      SelectionChanged="FilterComboBox_SelectionChanged"/>
+                            <ComboBox x:Name="LevelFilterBox" Grid.Column="1" Margin="6,0,0,0" DisplayMemberPath="DisplayName"
+                                      ToolTip="按星级筛选" SelectionChanged="FilterComboBox_SelectionChanged"/>
+                            <ComboBox x:Name="RunStatusFilterBox" Grid.Column="2" Margin="6,0,0,0" DisplayMemberPath="DisplayName"
+                                      ToolTip="按最终判定或未登记资源筛选" SelectionChanged="FilterComboBox_SelectionChanged"/>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+                <Grid>
+                    <ListBox x:Name="SongGrid" SelectionChanged="SongGrid_SelectionChanged" PreviewKeyDown="SongGrid_KeyDown"
+                             ItemContainerStyle="{StaticResource EntryItem}">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid ToolTip="{Binding RowHint}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="33"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Button x:Name="RowPlay" Style="{StaticResource Link}" Click="RowPlay_Click" IsEnabled="{Binding Playable}"
+                                            AutomationProperties.Name="试听歌曲" ToolTip="试听这首歌（空格）">
+                                        <TextBlock x:Name="RowIcon" FontFamily="Segoe MDL2 Assets" Text="&#xE768;" FontSize="15"/>
+                                    </Button>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="6,0,6,0">
+                                        <TextBlock x:Name="RowTitle" Text="{Binding SongName}" Style="{StaticResource Label}"/>
+                                        <TextBlock Text="{Binding Secondary}" Style="{StaticResource Metadata}" Margin="0,4,0,0"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right">
+                                        <TextBlock Text="{Binding Diagnosis}" Foreground="{Binding DiagnosisColor}" FontSize="12" HorizontalAlignment="Right"/>
+                                        <TextBlock Text="{Binding LevelSummary}" Style="{StaticResource Metadata}" HorizontalAlignment="Right" Margin="0,4,0,0"/>
+                                    </StackPanel>
+                                </Grid>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding Playable}" Value="False">
+                                        <Setter TargetName="RowIcon" Property="Text" Value="&#xE74F;"/>
+                                    </DataTrigger>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True"/>
+                                            <Condition Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="Playing"/>
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter TargetName="RowIcon" Property="Text" Value="&#xE769;"/>
+                                        <Setter TargetName="RowTitle" Property="Foreground" Value="#8EF1DD"/>
+                                        <Setter TargetName="RowPlay" Property="ToolTip" Value="暂停试听（空格）"/>
+                                    </MultiDataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <Grid x:Name="ListStatePanel" Background="#1B2227">
+                        <StackPanel Margin="24" VerticalAlignment="Center">
+                            <ProgressBar x:Name="StateProgressBar" Foreground="{StaticResource Accent}" Height="3" IsIndeterminate="True" Margin="20,0,20,16"/>
+                            <TextBlock x:Name="StateTitleText" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" FontSize="16"/>
+                            <TextBlock x:Name="StateMessageText" Style="{StaticResource Note}" TextAlignment="Center" Margin="0,8,0,14"/>
+                            <Button x:Name="StateActionButton" Content="重试" Click="StateActionButton_Click" HorizontalAlignment="Center"/>
+                        </StackPanel>
+                    </Grid>
                 </Grid>
-            </Grid>
-
-            <Border Grid.Column="1"
-                    Background="{StaticResource PanelBrush}"
-                    BorderBrush="{StaticResource BorderBrush}"
-                    BorderThickness="1,0,0,0">
-                <Grid x:Name="DetailsPanel" Margin="18">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-                    <ScrollViewer Grid.Row="0"
-                                  Margin="0,0,0,12"
-                                  HorizontalScrollBarVisibility="Disabled"
-                                  VerticalScrollBarVisibility="Auto">
-                        <StackPanel Margin="0,0,5,0">
+            </DockPanel>
+            <Border Grid.Column="2" Background="#20282E" BorderThickness="1,0,0,0" BorderBrush="{StaticResource Rule}">
+                <ScrollViewer x:Name="DetailsScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel x:Name="DetailsPanel" Margin="16,16,14,18">
+                        <StackPanel x:Name="PackInfo" Visibility="Collapsed">
+                            <TextBlock x:Name="PackInfoTitle" TextWrapping="Wrap" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="PackInfoHint" Style="{StaticResource Note}" Margin="0,8,0,4"/>
+                            <Button x:Name="UnmountedPreview" Content="查看未加载曲目与试听" Click="UnmountedPreview_Click"
+                                    HorizontalAlignment="Left" Margin="0,8" Visibility="Collapsed"/>
+                            <ItemsControl x:Name="PackIssues" ItemTemplate="{StaticResource Finding}"/>
+                        </StackPanel>
+                        <StackPanel x:Name="SongDetails">
                             <TextBlock x:Name="DetailsTitleText"
                                        FontSize="17"
                                        FontWeight="SemiBold"
-                                       Text="未选择歌曲"
+                                       Text="未选择歌曲" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
                                        TextTrimming="CharacterEllipsis" />
-                            <StackPanel Margin="0,4,0,14">
+                            <StackPanel Margin="0,4,0,8">
                                 <TextBlock x:Name="DetailsMetaText"
                                            Foreground="{StaticResource MutedBrush}"
-                                           Text="请从左侧列表中选择歌曲"
+                                           Text="请从左侧列表中选择歌曲" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
                                            TextTrimming="CharacterEllipsis" />
                                 <TextBlock x:Name="DetailsAuthorText"
                                            Margin="0,3,0,0"
@@ -579,287 +503,278 @@
                                            TextWrapping="Wrap"
                                            Visibility="Collapsed" />
                              </StackPanel>
-
-                            <TextBlock x:Name="PatchWriteProtectionText"
-                                       Margin="0,0,0,14"
-                                       Foreground="#FFD166"
-                                       FontSize="12"
-                                       FontWeight="SemiBold"
-                                       Text="这是歌曲补丁，不能修改歌名或删除；仍可预览图片并打开目录。"
-                                       TextWrapping="Wrap"
-                                       Visibility="Collapsed" />
-
-                             <Border Margin="0,0,0,14"
-                                    Padding="0,0,0,12"
-                                    BorderBrush="{StaticResource BorderBrush}"
-                                    BorderThickness="0,0,0,1">
-                                <StackPanel>
-                                    <TextBlock x:Name="DetailsDifficultiesLabel"
-                                               Style="{StaticResource FieldLabelStyle}"
-                                               Text="难度谱面" />
-                                    <TextBlock x:Name="DetailsDifficultiesText"
-                                               Foreground="#E4E4E4"
-                                               LineHeight="21"
-                                               Text="—"
-                                               TextWrapping="Wrap" />
-                                </StackPanel>
-                            </Border>
-
-                            <Border Margin="0,0,0,14"
-                                    Padding="0,0,0,14"
-                                    BorderBrush="{StaticResource BorderBrush}"
-                                    BorderThickness="0,0,0,1">
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="歌曲图片" />
-                                    <UniformGrid x:Name="ArtworkControlsPanel" Margin="0,0,0,8" Columns="3">
-                                        <RadioButton x:Name="ThumbnailArtworkButton"
-                                                     GroupName="ArtworkKind"
-                                                     Style="{StaticResource ScopeToggleStyle}"
-                                                     Content="小图标"
-                                                     Checked="ArtworkKind_Checked" />
-                                        <RadioButton x:Name="JacketArtworkButton"
-                                                     GroupName="ArtworkKind"
-                                                     Style="{StaticResource ScopeToggleStyle}"
-                                                     Content="封面"
-                                                     Checked="ArtworkKind_Checked" />
-                                        <RadioButton x:Name="BackgroundArtworkButton"
-                                                     GroupName="ArtworkKind"
-                                                     Style="{StaticResource ScopeToggleStyle}"
-                                                     Content="背景"
-                                                     Checked="ArtworkKind_Checked" />
-                                    </UniformGrid>
-                                    <Border Height="166"
-                                            Background="#151515"
-                                            BorderBrush="{StaticResource BorderBrush}"
-                                            BorderThickness="1">
-                                        <Grid>
-                                            <Image x:Name="ArtworkPreviewImage"
-                                                   Margin="1"
-                                                   RenderOptions.BitmapScalingMode="HighQuality"
-                                                   Stretch="Uniform" />
-                                            <Grid x:Name="ArtworkPreviewStatePanel" Background="#C0151515">
-                                                <StackPanel Margin="14"
-                                                            HorizontalAlignment="Center"
-                                                            VerticalAlignment="Center">
-                                                    <ProgressBar x:Name="ArtworkPreviewProgress"
-                                                                 Width="150"
-                                                                 Height="3"
-                                                                 Margin="0,0,0,10"
-                                                                 IsIndeterminate="True"
-                                                                 Foreground="{StaticResource AccentBrush}" />
-                                                    <TextBlock x:Name="ArtworkPreviewStateText"
-                                                               MaxWidth="250"
-                                                               Foreground="{StaticResource MutedBrush}"
-                                                               Text="请选择歌曲"
-                                                               TextAlignment="Center"
-                                                               TextWrapping="Wrap" />
-                                                </StackPanel>
+                            <ui:SongAudioBar x:Name="AudioBar" Margin="0,6,0,5" Visibility="Collapsed"/>
+                            <DockPanel Margin="0,1,0,6">
+                                <Button x:Name="LocateAudio" DockPanel.Dock="Right" Style="{StaticResource Link}"
+                                        Click="LocateIssue_Click" Content="定位音轨" Height="24" Padding="5,1" FontSize="12"
+                                        ToolTip="{Binding Tag, RelativeSource={RelativeSource Self}}" Visibility="Collapsed"/>
+                                <TextBlock x:Name="AudioSource" Style="{StaticResource Metadata}" VerticalAlignment="Center"
+                                           ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                            </DockPanel>
+                            <UniformGrid Columns="4" Margin="0,8,0,10">
+                                <RadioButton x:Name="ChecksTab" Content="检查" Style="{StaticResource DetailSection}" IsChecked="True"/>
+                                <RadioButton x:Name="ArtTab" Content="图片" Style="{StaticResource DetailSection}" Checked="ArtTab_Checked"/>
+                                <RadioButton x:Name="FilesTab" Content="资源" Style="{StaticResource DetailSection}"/>
+                                <RadioButton x:Name="EditTab" Content="编辑" Style="{StaticResource DetailSection}"/>
+                            </UniformGrid>
+                            <StackPanel Visibility="{Binding IsChecked, ElementName=ChecksTab, Converter={StaticResource VisibleIf}}">
+                                <DockPanel Margin="0,2,0,0">
+                                    <Button x:Name="SamePvButton" Style="{StaticResource Link}" DockPanel.Dock="Right" Content="同 PV" Click="SamePv_Click"
+                                            ToolTip="显示所有曲包中该编号的来源"/>
+                                    <TextBlock x:Name="LoadDetail" Foreground="{StaticResource Accent}" FontSize="12"
+                                               VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                </DockPanel>
+                                <TextBlock x:Name="NoIssues" Style="{StaticResource Note}" Text="本次检查没有发现明显异常。" Margin="0,5,0,6"/>
+                                <ItemsControl x:Name="Findings" ItemTemplate="{StaticResource Finding}"/>
+                                <TextBlock x:Name="RiskHelp" Margin="0,12,0,0" Style="{StaticResource Note}" Text="静态检查不能确定崩溃原因。可在独立配置中只启用此包及必要依赖，逐项加回其他模组复测。"/>
+                            </StackPanel>
+                            <StackPanel Visibility="{Binding IsChecked, ElementName=ArtTab, Converter={StaticResource VisibleIf}}">
+                                <Border Margin="0,0,0,14"
+                                        Padding="0,0,0,14"
+                                        BorderBrush="{StaticResource BorderBrush}"
+                                        BorderThickness="0,0,0,1">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource FieldLabelStyle}" Text="歌曲图片" />
+                                        <UniformGrid x:Name="ArtworkControlsPanel" Margin="0,0,0,8" Columns="3">
+                                            <RadioButton x:Name="ThumbnailArtworkButton"
+                                                         GroupName="ArtworkKind"
+                                                         Style="{StaticResource ScopeToggleStyle}"
+                                                         Content="小图标"
+                                                         Checked="ArtworkKind_Checked" />
+                                            <RadioButton x:Name="JacketArtworkButton"
+                                                         GroupName="ArtworkKind"
+                                                         Style="{StaticResource ScopeToggleStyle}"
+                                                         Content="封面"
+                                                         Checked="ArtworkKind_Checked" />
+                                            <RadioButton x:Name="BackgroundArtworkButton"
+                                                         GroupName="ArtworkKind"
+                                                         Style="{StaticResource ScopeToggleStyle}"
+                                                         Content="背景"
+                                                         Checked="ArtworkKind_Checked" />
+                                        </UniformGrid>
+                                        <Border Height="200"
+                                                Background="#151515"
+                                                BorderBrush="{StaticResource BorderBrush}"
+                                                BorderThickness="1">
+                                            <Grid>
+                                                <Image x:Name="ArtworkPreviewImage"
+                                                       Margin="1"
+                                                       RenderOptions.BitmapScalingMode="HighQuality"
+                                                       Stretch="Uniform" />
+                                                <Grid x:Name="ArtworkPreviewStatePanel" Background="#C0151515">
+                                                    <StackPanel Margin="14"
+                                                                HorizontalAlignment="Center"
+                                                                VerticalAlignment="Center">
+                                                        <ProgressBar x:Name="ArtworkPreviewProgress"
+                                                                     Width="150"
+                                                                     Height="3"
+                                                                     Margin="0,0,0,10"
+                                                                     IsIndeterminate="True"
+                                                                     Foreground="{StaticResource AccentBrush}" />
+                                                        <TextBlock x:Name="ArtworkPreviewStateText"
+                                                                   MaxWidth="250"
+                                                                   Foreground="{StaticResource MutedBrush}"
+                                                                   Text="请选择歌曲"
+                                                                   TextAlignment="Center"
+                                                                   TextWrapping="Wrap" />
+                                                    </StackPanel>
+                                                </Grid>
                                             </Grid>
+                                        </Border>
+                                        <TextBlock x:Name="ArtworkPreviewSourceText"
+                                                   Margin="0,7,0,0"
+                                                   Foreground="{StaticResource MutedBrush}"
+                                                   FontSize="11"
+                                                   Text="—"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   ToolTip="{Binding RelativeSource={RelativeSource Self}, Path=Text}" />
+                                    </StackPanel>
+                                </Border>
+                                <Button x:Name="ReplaceArtworkButton" Content="替换当前图片" Click="ReplaceArtworkButton_Click"
+                                        IsEnabled="False" ToolTip="只改写选中的 Sprite，写入前备份 FARC"/>
+                            </StackPanel>
+                            <StackPanel Visibility="{Binding IsChecked, ElementName=FilesTab, Converter={StaticResource VisibleIf}}">
+                                 <Border Margin="0,0,0,14"
+                                        Padding="0,0,0,12"
+                                        BorderBrush="{StaticResource BorderBrush}"
+                                        BorderThickness="0,0,0,1">
+                                    <StackPanel>
+                                        <TextBlock x:Name="DetailsDifficultiesLabel"
+                                                   Style="{StaticResource FieldLabelStyle}"
+                                                   Text="难度谱面" />
+                                        <TextBlock x:Name="DetailsDifficultiesText"
+                                                   Foreground="#E4E4E4"
+                                                   LineHeight="21"
+                                                   Text="—"
+                                                   TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Border>
+                                <Button x:Name="DatabaseButton" Content="定位歌曲数据库" Click="LocateIssue_Click" Style="{StaticResource Link}"
+                                        HorizontalAlignment="Left" Padding="0,2,0,8"/>
+                                <TextBlock Foreground="{StaticResource MutedBrush}" FontSize="12" Text="资源状态" />
+                                <TextBlock x:Name="DetailsAssetStatusText"
+                                           Margin="0,5,0,0"
+                                           Text="—"
+                                           TextWrapping="Wrap" />
+                                <TextBlock x:Name="DetailsWarningText"
+                                           Margin="0,7,0,0"
+                                           Foreground="#E3B05B"
+                                           TextWrapping="Wrap"
+                                           Visibility="Collapsed" />
+
+                                <Border x:Name="OrphanResourcesPanel"
+                                        Margin="0,11,0,0"
+                                        Padding="0,10,0,0"
+                                        BorderBrush="{StaticResource BorderBrush}"
+                                        BorderThickness="0,1,0,0"
+                                        Visibility="Collapsed">
+                                    <StackPanel>
+                                        <TextBlock x:Name="OrphanResourcesLabel"
+                                                   Foreground="#FFD166"
+                                                   FontSize="12"
+                                                   FontWeight="SemiBold"
+                                                   Text="废案资源" />
+                                        <TextBlock Margin="0,3,0,0"
+                                                   Foreground="{StaticResource MutedBrush}"
+                                                   FontSize="11"
+                                                   Text="未被歌曲数据库声明，不参与运行判断或删除歌曲"
+                                                   TextWrapping="Wrap" />
+                                        <ItemsControl x:Name="OrphanResourcesItems"
+                                                      ItemTemplate="{StaticResource SongOrphanResourceTemplate}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border x:Name="ConflictSourcesPanel"
+                                        Margin="0,11,0,0"
+                                        Padding="0,10,0,0"
+                                        BorderBrush="{StaticResource BorderBrush}"
+                                        BorderThickness="0,1,0,0"
+                                        Visibility="Collapsed">
+                                    <StackPanel>
+                                        <TextBlock x:Name="ConflictSourcesLabel"
+                                                   Foreground="#FF8A80"
+                                                   FontSize="12"
+                                                   FontWeight="SemiBold"
+                                                   Text="PVID 冲突路径" />
+                                        <ItemsControl x:Name="ConflictSourcesItems"
+                                                      ItemTemplate="{StaticResource SongSourcePathTemplate}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border x:Name="PatchSourcesPanel"
+                                        Margin="0,11,0,0"
+                                        Padding="0,10,0,0"
+                                        BorderBrush="{StaticResource BorderBrush}"
+                                        BorderThickness="0,1,0,0"
+                                        Visibility="Collapsed">
+                                    <StackPanel>
+                                        <TextBlock x:Name="PatchSourcesLabel"
+                                                   Foreground="#76C7C0"
+                                                   FontSize="12"
+                                                   FontWeight="SemiBold"
+                                                   Text="已启用的歌曲补丁" />
+                                        <ItemsControl x:Name="PatchSourcesItems"
+                                                      ItemTemplate="{StaticResource SongSourcePathTemplate}" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                            <StackPanel Visibility="{Binding IsChecked, ElementName=EditTab, Converter={StaticResource VisibleIf}}">
+                                <TextBlock x:Name="PatchWriteProtectionText"
+                                           Margin="0,0,0,14"
+                                           Foreground="#FFD166"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           Text="这是歌曲补丁，不能修改歌名或删除，仍可预览图片并打开目录。"
+                                           TextWrapping="Wrap"
+                                           Visibility="Collapsed" />
+                                 <StackPanel Margin="0,0,0,11">
+                                     <TextBlock Style="{StaticResource FieldLabelStyle}" Text="歌名" />
+                                     <TextBox x:Name="SongNameBox"
+                                              IsEnabled="False"
+                                              MaxLength="256"
+                                              ToolTipService.ShowOnDisabled="True" />
+                                 </StackPanel>
+                                 <StackPanel Margin="0,0,0,11">
+                                     <TextBlock Style="{StaticResource FieldLabelStyle}" Text="英文名" />
+                                     <TextBox x:Name="SongNameEnglishBox"
+                                              IsEnabled="False"
+                                              MaxLength="256"
+                                              ToolTipService.ShowOnDisabled="True" />
+                                 </StackPanel>
+                                 <StackPanel Margin="0,0,0,11">
+                                     <TextBlock Style="{StaticResource FieldLabelStyle}" Text="读音 / 排序名" />
+                                     <TextBox x:Name="SongNameReadingBox"
+                                              IsEnabled="False"
+                                              MaxLength="256"
+                                              ToolTipService.ShowOnDisabled="True" />
+                                 </StackPanel>
+
+                                <Button x:Name="SaveMetadataButton"
+                                        Margin="0,0,0,14"
+                                        HorizontalAlignment="Stretch"
+                                        Style="{StaticResource PrimaryButtonStyle}"
+                                         Content="保存歌名"
+                                         IsEnabled="False"
+                                         ToolTipService.ShowOnDisabled="True"
+                                         Click="SaveMetadataButton_Click" />
+                                <Border Padding="0,11,0,0"
+                                        BorderBrush="{StaticResource BorderBrush}"
+                                        BorderThickness="0,1,0,0">
+                                    <StackPanel>
+                                        <TextBlock Foreground="{StaticResource MutedBrush}" FontSize="12" Text="运行判定" />
+                                        <TextBlock x:Name="DetailsRunStatusText"
+                                                   Margin="0,5,0,10"
+                                                   FontWeight="SemiBold"
+                                                   Text="—"
+                                                   TextWrapping="Wrap" />
+
+                                        <TextBlock Foreground="{StaticResource MutedBrush}"
+                                                   FontSize="12"
+                                                   Text="人工运行判定" />
+                                        <Grid Margin="0,5,0,4">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="8" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <ComboBox x:Name="ManualRunStatusBox"
+                                                      DisplayMemberPath="DisplayName"
+                                                      IsEnabled="False"
+                                                      ToolTip="选择自动判断可清除已保存的人工覆盖" />
+                                            <Button x:Name="SaveRunStatusOverrideButton"
+                                                    Grid.Column="2"
+                                                    MinWidth="64"
+                                                    Style="{StaticResource CommandButtonStyle}"
+                                                    Content="保存"
+                                                    IsEnabled="False"
+                                                    Click="SaveRunStatusOverrideButton_Click" />
                                         </Grid>
-                                    </Border>
-                                    <TextBlock x:Name="ArtworkPreviewSourceText"
-                                               Margin="0,7,0,0"
-                                               Foreground="{StaticResource MutedBrush}"
-                                               FontSize="11"
-                                               Text="—"
-                                               TextTrimming="CharacterEllipsis"
-                                               ToolTip="{Binding RelativeSource={RelativeSource Self}, Path=Text}" />
-                                </StackPanel>
-                            </Border>
-
-                             <StackPanel Margin="0,0,0,11">
-                                 <TextBlock Style="{StaticResource FieldLabelStyle}" Text="歌名" />
-                                 <TextBox x:Name="SongNameBox"
-                                          IsEnabled="False"
-                                          MaxLength="256"
-                                          ToolTipService.ShowOnDisabled="True" />
-                             </StackPanel>
-                             <StackPanel Margin="0,0,0,11">
-                                 <TextBlock Style="{StaticResource FieldLabelStyle}" Text="英文名" />
-                                 <TextBox x:Name="SongNameEnglishBox"
-                                          IsEnabled="False"
-                                          MaxLength="256"
-                                          ToolTipService.ShowOnDisabled="True" />
-                             </StackPanel>
-                             <StackPanel Margin="0,0,0,11">
-                                 <TextBlock Style="{StaticResource FieldLabelStyle}" Text="读音 / 排序名" />
-                                 <TextBox x:Name="SongNameReadingBox"
-                                          IsEnabled="False"
-                                          MaxLength="256"
-                                          ToolTipService.ShowOnDisabled="True" />
-                             </StackPanel>
-
-                            <Button x:Name="SaveMetadataButton"
-                                    Margin="0,0,0,14"
-                                    HorizontalAlignment="Stretch"
-                                    Style="{StaticResource PrimaryButtonStyle}"
-                                     Content="保存歌名"
-                                     IsEnabled="False"
-                                     ToolTipService.ShowOnDisabled="True"
-                                     Click="SaveMetadataButton_Click" />
-
-                            <Border Padding="0,11,0,0"
-                                    BorderBrush="{StaticResource BorderBrush}"
-                                    BorderThickness="0,1,0,0">
-                                <StackPanel>
-                                    <TextBlock Foreground="{StaticResource MutedBrush}" FontSize="12" Text="运行判定" />
-                                    <TextBlock x:Name="DetailsRunStatusText"
-                                               Margin="0,5,0,10"
-                                               FontWeight="SemiBold"
-                                               Text="—"
-                                               TextWrapping="Wrap" />
-
-                                    <TextBlock Foreground="{StaticResource MutedBrush}"
-                                               FontSize="12"
-                                               Text="人工运行判定" />
-                                    <Grid Margin="0,5,0,4">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="8" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <ComboBox x:Name="ManualRunStatusBox"
-                                                  DisplayMemberPath="DisplayName"
-                                                  IsEnabled="False"
-                                                  ToolTip="选择自动判断可清除已保存的人工覆盖" />
-                                        <Button x:Name="SaveRunStatusOverrideButton"
-                                                Grid.Column="2"
-                                                MinWidth="64"
-                                                Style="{StaticResource CommandButtonStyle}"
-                                                Content="保存"
-                                                IsEnabled="False"
-                                                Click="SaveRunStatusOverrideButton_Click" />
-                                    </Grid>
-                                    <TextBlock x:Name="ManualRunStatusHintText"
-                                               Margin="0,0,0,10"
-                                               Foreground="#76C7C0"
-                                               FontSize="11"
-                                               TextWrapping="Wrap"
-                                               Visibility="Collapsed" />
-
-                                    <TextBlock Foreground="{StaticResource MutedBrush}" FontSize="12" Text="资源状态" />
-                                    <TextBlock x:Name="DetailsAssetStatusText"
-                                               Margin="0,5,0,0"
-                                               Text="—"
-                                               TextWrapping="Wrap" />
-                                    <TextBlock x:Name="DetailsWarningText"
-                                               Margin="0,7,0,0"
-                                               Foreground="#E3B05B"
-                                               TextWrapping="Wrap"
-                                               Visibility="Collapsed" />
-
-                                    <Border x:Name="OrphanResourcesPanel"
-                                            Margin="0,11,0,0"
-                                            Padding="0,10,0,0"
-                                            BorderBrush="{StaticResource BorderBrush}"
-                                            BorderThickness="0,1,0,0"
-                                            Visibility="Collapsed">
-                                        <StackPanel>
-                                            <TextBlock x:Name="OrphanResourcesLabel"
-                                                       Foreground="#FFD166"
-                                                       FontSize="12"
-                                                       FontWeight="SemiBold"
-                                                       Text="废案资源" />
-                                            <TextBlock Margin="0,3,0,0"
-                                                       Foreground="{StaticResource MutedBrush}"
-                                                       FontSize="11"
-                                                       Text="未被歌曲数据库声明，不参与运行判断或删除歌曲"
-                                                       TextWrapping="Wrap" />
-                                            <ItemsControl x:Name="OrphanResourcesItems"
-                                                          ItemTemplate="{StaticResource SongOrphanResourceTemplate}" />
-                                        </StackPanel>
-                                    </Border>
-
-                                    <Border x:Name="ConflictSourcesPanel"
-                                            Margin="0,11,0,0"
-                                            Padding="0,10,0,0"
-                                            BorderBrush="{StaticResource BorderBrush}"
-                                            BorderThickness="0,1,0,0"
-                                            Visibility="Collapsed">
-                                        <StackPanel>
-                                            <TextBlock x:Name="ConflictSourcesLabel"
-                                                       Foreground="#FF8A80"
-                                                       FontSize="12"
-                                                       FontWeight="SemiBold"
-                                                       Text="PVID 冲突路径" />
-                                            <ItemsControl x:Name="ConflictSourcesItems"
-                                                          ItemTemplate="{StaticResource SongSourcePathTemplate}" />
-                                        </StackPanel>
-                                    </Border>
-
-                                    <Border x:Name="PatchSourcesPanel"
-                                            Margin="0,11,0,0"
-                                            Padding="0,10,0,0"
-                                            BorderBrush="{StaticResource BorderBrush}"
-                                            BorderThickness="0,1,0,0"
-                                            Visibility="Collapsed">
-                                        <StackPanel>
-                                            <TextBlock x:Name="PatchSourcesLabel"
-                                                       Foreground="#76C7C0"
-                                                       FontSize="12"
-                                                       FontWeight="SemiBold"
-                                                       Text="已启用的歌曲补丁" />
-                                            <ItemsControl x:Name="PatchSourcesItems"
-                                                          ItemTemplate="{StaticResource SongSourcePathTemplate}" />
-                                        </StackPanel>
-                                    </Border>
-                                </StackPanel>
-                            </Border>
+                                        <TextBlock x:Name="ManualRunStatusHintText"
+                                                   Margin="0,0,0,10"
+                                                   Foreground="#76C7C0"
+                                                   FontSize="11"
+                                                   TextWrapping="Wrap"
+                                                   Visibility="Collapsed" />
+                                    </StackPanel>
+                                </Border>
+                                <TextBlock Style="{StaticResource Note}" Text="写入前会备份原文件。修改显示判定不会修复缺失资源。" Margin="0,12,0,8"/>
+                                <Button x:Name="DeleteSongButton" Style="{StaticResource DangerButtonStyle}"
+                                        Content="删除歌曲…" IsEnabled="False" ToolTipService.ShowOnDisabled="True" Click="DeleteSongButton_Click"/>
+                            </StackPanel>
+                            <Button x:Name="OpenFolderButton" Content="打开所属目录" Margin="0,12,0,0" Click="OpenFolderButton_Click"/>
                         </StackPanel>
-                    </ScrollViewer>
-
-                    <StackPanel Grid.Row="1">
-                        <Grid Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition />
-                                <ColumnDefinition Width="8" />
-                                <ColumnDefinition />
-                            </Grid.ColumnDefinitions>
-                            <Button x:Name="ReplaceArtworkButton"
-                                    Style="{StaticResource CommandButtonStyle}"
-                                    Content="替换当前图片"
-                                    IsEnabled="False"
-                                    ToolTip="选择普通图片；管理器只改写当前 Sprite，并自动备份 FARC"
-                                    Click="ReplaceArtworkButton_Click" />
-                            <Button x:Name="OpenFolderButton"
-                                    Grid.Column="2"
-                                    Style="{StaticResource CommandButtonStyle}"
-                                    Content="打开目录"
-                                    IsEnabled="False"
-                                    Click="OpenFolderButton_Click" />
-                        </Grid>
-                        <Button x:Name="DeleteSongButton"
-                                HorizontalAlignment="Stretch"
-                                Style="{StaticResource DangerButtonStyle}"
-                                 Content="删除歌曲"
-                                 IsEnabled="False"
-                                 ToolTipService.ShowOnDisabled="True"
-                                 Click="DeleteSongButton_Click" />
                     </StackPanel>
-                </Grid>
+                </ScrollViewer>
             </Border>
         </Grid>
-
-        <Border Grid.Row="3" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0">
-            <Grid Margin="18,8">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TextBlock x:Name="StatusText"
-                           VerticalAlignment="Center"
-                           Foreground="{StaticResource MutedBrush}"
-                           Text="就绪"
-                           TextTrimming="CharacterEllipsis" />
-                <Button Grid.Column="1"
-                        Width="76"
-                        Style="{StaticResource CommandButtonStyle}"
-                        Content="关闭"
-                        IsCancel="True"
-                        Click="CloseButton_Click" />
-            </Grid>
+        <Border Grid.Row="3" BorderBrush="{StaticResource Rule}" BorderThickness="0,1,0,0" Padding="16,7">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Content="关闭" MinWidth="74" IsCancel="True" Click="CloseButton_Click"/>
+                <Button x:Name="CancelScanButton" DockPanel.Dock="Right" Margin="0,0,9,0" Content="取消检查"
+                        Visibility="Collapsed" Click="CancelScan_Click"/>
+                <TextBlock x:Name="StatusText" Style="{StaticResource Metadata}" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+            </DockPanel>
         </Border>
-
         <Border x:Name="OperationOverlay"
                 Grid.RowSpan="4"
                 Background="#9A151515"

@@ -17,7 +17,7 @@ namespace DivaModManager.SongPacks
             Locals = locals;
             Unavailable = unavailable;
             var receipt = preference.History.FirstOrDefault();
-            if (Local != null && receipt != null &&
+            if (Local != null && !Local.ManifestOnly && receipt != null &&
                 Local.Folder.Equals(receipt.Folder, StringComparison.OrdinalIgnoreCase) &&
                 String.Equals(Local.Version, receipt.ConfigVersion, StringComparison.OrdinalIgnoreCase))
                 Receipt = receipt;
@@ -51,14 +51,31 @@ namespace DivaModManager.SongPacks
             (local.Version == null ? "" : $"  ·  配置版本 {local.Version}")));
         public string PublishedText => SongPackRelease.FormatDate(Release?.Published ?? 0);
         public string UpdatedText => SongPackRelease.FormatDate(Release?.Updated ?? 0);
-        public bool NeedsReview => Installed && (Locals.Length > 1 || Id == 0 || Receipt == null &&
+        public bool NeedsReview => Installed && (Locals.Length > 1 || Id == 0 || Local?.ManifestOnly == true || Receipt == null &&
             !UpdateAvailable && !LocalSongPack.SameVersion(Local?.Version, Release?.Version));
 
+        internal bool NewerVersion => UpdateAvailable && Local != null &&
+            CompareVersions(VersionText, Release.Version) is < 0;
+        internal bool DateOnlyReminder => UpdateAvailable && !NewerVersion && Receipt == null &&
+            Local?.LegacyDate > 0 && Local.LegacyDate < Release.Updated &&
+            (Preference.ObservedAt == null || !ChangedSince(Preference.ObservedAt)) &&
+            (!Following || !ChangedSince(Preference.FollowedAt));
+
+        internal string UpdateReason => !UpdateAvailable ? "" :
+            NewerVersion ? $"发布版本 {RemoteText} 高于本地版本 {VersionText}。" :
+            DateOnlyReminder ? "发布页日期晚于旧版元数据。旧版的跳过和获取信息也会改变该日期，请核对实际已装版本。" :
+            Installed && LocalSongPack.SameVersion(VersionText, Release.Version)
+                ? "版本号相同，发布公告或下载文件已有变化。请查看更新说明。" :
+            !Installed ? "关注后发布公告或下载文件已有变化。" :
+            "上次记录后发布公告或下载文件已有变化，请核对作者说明。";
+
         public string Status =>
-            Preference.Ignored ? "已忽略" : Id == 0 ? "未关联" : Unavailable ? "来源不可用" :
+            Preference.Ignored ? "已忽略" : Local?.ManifestOnly == true ? "仅剩记录" :
+            Id == 0 ? "未关联" : Unavailable ? "来源不可用" :
             Release == null ? "待联网" : Preference.Pending != null ? "待导入" :
             Skipped ? "已跳过本次" : Locals.Length > 1 ? "多个目录" :
-            UpdateAvailable ? "有更新" : NeedsReview ? "待核对" :
+            NewerVersion ? "有新版" : DateOnlyReminder ? "日期待核对" :
+            UpdateAvailable ? "公告有变动" : NeedsReview ? "待核对" :
             Installed ? (Receipt == null ? "版本号相同" : "已安装") :
             Following ? "已关注" : IsNew ? "新发布" : Release.DivaChanged ? "云盘有变动" :
             Release.HasUpdate ? "有更新公告" : Preference.Seen ? "已读" : Release.Published == 0 ? "已收录" : "历史发布";
@@ -131,6 +148,7 @@ namespace DivaModManager.SongPacks
             search = search.Trim();
             return Title.Contains(search, StringComparison.OrdinalIgnoreCase) ||
                 Author.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                Status.Contains(search, StringComparison.OrdinalIgnoreCase) ||
                 LocalDetails.Contains(search, StringComparison.OrdinalIgnoreCase) ||
                 (PackPage.TryParse(search, out var id) && MatchesPage(id));
         }

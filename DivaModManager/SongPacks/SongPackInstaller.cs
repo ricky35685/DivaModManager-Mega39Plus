@@ -14,18 +14,20 @@ namespace DivaModManager.SongPacks
 {
     internal sealed record PackInspection(string Name, string Author, string ConfigVersion,
         string Folder, int Total, int Added, int Removed, string BackupPath, bool HasPlugin, int PageId = 0,
-        bool HasDeclaredName = true)
+        bool HasDeclaredName = true, string ReviewNotes = null)
     {
         // The user already chose "download and install". Only ask again if we
         // cannot safely identify this exact release, or the change needs review.
         internal string ReviewReason(SongPackRow row, PackSource source = null)
         {
-            if (HasPlugin || Removed > 0)
+            if (HasPlugin || Removed > 0 || !String.IsNullOrEmpty(ReviewNotes))
                 return "安装前请核对以下变更。";
             if (DriveLink.LooksPartial(Name))
                 return "包名疑似补丁，请确认这是可独立安装的完整包。";
             if (source?.OlderThan(row.Release) == true)
                 return "另一站点的更新日期更晚。请确认这个文件对应哪个版本。";
+            if (row.DateOnlyReminder)
+                return "仅旧版元数据日期较早，无法确认版本落后。请核对是否需要重装。";
             // DMA generally publishes a dated file rather than an explicit version.
             var datedPost = source is { IsDiva: true, OnSite: true } && row.Release.HasDiva &&
                 String.IsNullOrWhiteSpace(row.Release.Version);
@@ -85,14 +87,16 @@ namespace DivaModManager
 
         private static SongEditResult InstallTrackedPackage(PackImportRequest request, string staging,
             string destination, IReadOnlyList<SongEntry> oldSongs, IReadOnlyList<SongEntry> newSongs,
-            CancellationToken token)
+            int[] existingConflicts, CancellationToken token)
         {
             var modsFolder = Path.GetDirectoryName(destination);
             var release = request.Release;
             var replacing = request.Target != null;
             var oldIds = oldSongs.Select(song => song.PvId).ToHashSet();
             var newIds = newSongs.Select(song => song.PvId).ToHashSet();
-            if (replacing && !oldIds.Overlaps(newIds))
+            var recovering = request.Target?.ManifestOnly == true && oldIds.Count == 0 &&
+                request.Target.PageId != 0 && release.MatchesId(request.Target.PageId);
+            if (replacing && !recovering && !oldIds.Overlaps(newIds))
                 throw new InvalidDataException("新旧曲包没有共同的 PV ID。为避免覆盖其他曲包，请核对发布页及完整包。");
             if (LocalSongPack.Scan(modsFolder, token).Any(pack => release.MatchesId(pack.PageId) &&
                 !pack.Folder.Equals(request.Target?.Folder, StringComparison.OrdinalIgnoreCase)))
@@ -112,8 +116,7 @@ namespace DivaModManager
                 if (!Toml.TryToModel(File.ReadAllText(Path.Combine(destination, "config.toml")), out TomlTable oldConfig, out _) ||
                     oldConfig.TryGetValue("enabled", out var oldEnabled) && oldEnabled is not bool)
                     throw new InvalidDataException("旧曲包的 config.toml 无法读取，请先核对原配置。");
-                config["enabled"] = !oldConfig.TryGetValue("enabled", out var active) || (bool)active;
-                File.WriteAllText(configPath, Toml.FromModel(config));
+                new ModConfiguration(configPath).SetEnabled(!oldConfig.TryGetValue("enabled", out var active) || (bool)active)?.Apply();
                 var backupFolder = Path.Combine(Path.GetDirectoryName(modsFolder), ".DivaModManager-Backups", "SongPacks",
                     DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..8]);
                 ValidateDirectoryChain(Path.GetDirectoryName(modsFolder), backupFolder);
@@ -123,13 +126,22 @@ namespace DivaModManager
             }
 
             var name = LocalSongPack.Value(config, "name");
+            var checks = new List<string>();
+            if (recovering)
+                checks.Add("原目录仅剩安装记录，无法比对旧曲目。请核对原发布页和完整包，确认后备份旧配置并重新安装。");
+            if (existingConflicts.Length > 0)
+                checks.Add("更新后仍与其他已启用的曲包共用 PV " + String.Join("、", existingConflicts.Take(6)) +
+                    (existingConflicts.Length > 6 ? $" 等 {existingConflicts.Length} 个编号" : "") + "。请核对加载顺序。");
+            var media = CheckIncomingMedia(staging, newSongs, token);
+            if (media.Length > 0)
+                checks.Add(media);
             var inspection = new PackInspection(name ?? folder,
                 LocalSongPack.Value(config, "author"), LocalSongPack.Value(config, "version"), folder,
                 newIds.Count, newIds.Except(oldIds).Count(), oldIds.Except(newIds).Count(), backup,
                 config.Keys.Any(key => key.Equals("dll", StringComparison.OrdinalIgnoreCase)) ||
                 Directory.EnumerateFiles(staging, "*", SearchOption.AllDirectories).Any(path =>
                     Path.GetExtension(path).ToLowerInvariant() is ".dll" or ".asi" or ".exe" or ".bat" or ".cmd" or ".ps1" or ".vbs" or ".lnk"),
-                incoming?.PageId ?? 0, name != null);
+                incoming?.PageId ?? 0, name != null, String.Join("\n", checks));
             token.ThrowIfCancellationRequested();
             var revision = request.Confirm(inspection);
             if (revision == null)
@@ -140,6 +152,30 @@ namespace DivaModManager
             if (replacing)
                 ValidatePackTarget(modsFolder, request);
             return CommitPack(staging, destination, backup, token);
+        }
+
+        private static string CheckIncomingMedia(string root, IReadOnlyList<SongEntry> entries, CancellationToken token)
+        {
+            // Work exclusively on the already-extracted, isolated copy.
+            // Never use the old version to satisfy a missing/corrupt file.
+            var pack = new LibraryPack(root, "", "", "", false, 0);
+            var checks = new SongFileChecks();
+            foreach (var entry in entries)
+            {
+                token.ThrowIfCancellationRequested();
+                var song = new LibrarySong(entry, pack) { Audio = PreviewAudioFile.FromSongs(new[] { entry }) };
+                checks.Inspect(song);
+                pack.Songs.Add(song);
+            }
+            SongFileChecks.VerifyAudio(pack.Songs, token, null);
+            var issues = pack.Songs.SelectMany(song => song.Findings.Select(f => (song.Entry.PvId, Finding: f)))
+                .Where(x => x.Finding.Kind.HasFlag(SongConcern.Selection))
+                .OrderByDescending(x => x.Finding.AudioFailure).ToArray();
+            if (issues.Length == 0)
+                return "";
+            var notes = issues.Take(3).Select(x =>
+                $"PV {x.PvId}　{x.Finding.Title}　{Path.GetFileName(x.Finding.Path)}");
+            return $"安装前检查发现 {issues.Length} 项选歌风险，建议先核对原包。\n" + String.Join("\n", notes);
         }
 
         internal static SongEditResult CommitPack(string staging, string destination, string backup, CancellationToken token)
@@ -171,7 +207,8 @@ namespace DivaModManager
                 return SongEditResult.Failed($"替换失败，已恢复旧曲包。{UserErrorMessage.From(moveFailure)}");
             }
             var folder = Path.GetFileName(destination);
-            return SongEditResult.Succeeded(replacing ? $"已更新 {folder}" : $"已安装 {folder}", backup, destination);
+            return SongEditResult.Succeeded(replacing ? $"已更新 {folder}" : $"已安装 {folder}" + ModLoader.RegisterInstall(destination),
+                backup, destination);
         }
 
         private static void WritePackMetadata(string staging, string previous, SongPackRelease release, PackRevision revision)

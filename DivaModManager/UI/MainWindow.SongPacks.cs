@@ -127,22 +127,22 @@ namespace DivaModManager
                 Download_Click(sender, e);
         }
 
-        private void ShowSongPacks(int id = 0, string folder = null)
+        internal bool ShowSongPacks(int id = 0, string folder = null, Window parent = null)
         {
             if (!UpdateButton.IsEnabled)
-                return;
+                return false;
 
             var path = Global.config.Configs[Global.config.CurrentGame].ModsFolder;
             if (String.IsNullOrWhiteSpace(path) || !Directory.Exists(path))
             {
                 MessageBox.Show(this, "请先通过 Setup 设置 MEGA39+ 目录。", "曲包动态", MessageBoxButton.OK, MessageBoxImage.Information);
-                return;
+                return false;
             }
 
             try
             {
                 var session = GetPackSession(path, true);
-                var window = new SongPackWindow(session, id, folder) { Owner = this };
+                var window = new SongPackWindow(session, id, folder) { Owner = parent ?? this };
                 var watcher = ModsWatcher;
                 var watching = watcher?.EnableRaisingEvents == true;
                 // A folder swap must not look like two edits to the active loadout.
@@ -163,11 +163,13 @@ namespace DivaModManager
                     if (window.ModsChanged)
                         Refresh();
                 }
+                return window.ModsChanged;
             }
             catch (Exception ex)
             {
                 Global.logger.WriteLine(ex.ToString(), LoggerType.Error);
-                MessageBox.Show(this, UserErrorMessage.From(ex), "曲包动态", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show(parent ?? this, UserErrorMessage.From(ex), "曲包动态", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return false;
             }
         }
     }

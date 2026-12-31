@@ -1,5 +1,10 @@
 # Local mod classification
 
+For a Chinese troubleshooting guide with sources and reproduction steps, see
+[MEGA39+ 曲包排查指南](SongLibrary.md). Classification, library findings and
+manual run status answer different questions. A category alone cannot tell
+whether the game will display a song.
+
 Diva Mod Manager keeps the category reported by a mod author or download site,
 but it does not trust that value as the only source of truth. `ModClassifier`
 scans installed content without modifying it and returns a separate primary
@@ -32,38 +37,41 @@ never used as evidence.
 
 ## New Classics details
 
-New Classics loads a fixed `rom/nc_db.toml` file for each mod content root. The
-database contains a `songs` table array and can select `ARCADE`, `CONSOLE`, or
-`MIXED` chart styles. `script_file_name` is not restricted to a `script_nc`
-folder, so that folder name is only corroborating evidence, not a decisive
-signature.
+The plugin reads `rom/nc_db.toml` under a mounted content root. The
+`[[songs]]` table uses positive integer IDs and flat difficulty keys such as
+`ex_extreme`. The inspected version accepts up to three entries per difficulty,
+defaults to `ARCADE`, and also supports `CONSOLE` and `MIXED`. A repeated style
+can replace another entry. A second definition of a difficulty can clear the
+preceding list. The library flags these cases, nested legacy keys, and
+unavailable base songs or plugins. A script may live outside `script_nc`.
 
-An `nc_db.toml` song may intentionally reuse an MM+ stock PVID. This adds a New
-Classics gameplay style or difficulty to the built-in song and reuses its
-audio, video, and artwork; it is not a custom-song PVID conflict. Only chart
-paths explicitly declared by `nc_db.toml` receive this exception. Legacy or
-unregistered local charts targeting a stock PVID remain invalid overrides.
+An explicit New Classics chart can extend an existing stock song. A separate
+Legacy exception recognizes a locally supplied `extreme.1` marked as extra,
+with length at least two and the standard `rom/script/pv_NNN_extreme_1.dsc`
+path. Outside Eden Core the database must reference the stock audio and base
+Extreme chart, and no included root may supply a replacement for either.
+Unregistered local charts aimed at a stock PVID still need review.
 
-The first four bytes of a DSC can further identify the chart encoding:
+The first four bytes of a DSC help identify the chart encoding.
 
 | Signature | Chart encoding |
 | --- | --- |
 | `0x12020220` | F |
 | `0x43535650` (`PVSC`) | F 2nd / X |
 | `0x25061313` | New Classics |
-| `0x14050921` | Future Tone |
+| Plausible `yyMMddHH` stamp from `0x10101514` onwards, including `0x14050921`, `0x13122519` and `0x15122517` | Future Tone hint after excluding the explicit formats above |
 
-DSC encoding alone cannot distinguish a custom song from an added difficulty;
-the classifier combines it with databases and media. Header inspection is
+The classifier combines DSC encoding with databases and media to distinguish
+custom songs from added difficulties. Header inspection is
 bounded to 64 charts per mod so selection remains responsive on large packs.
 
 ## Eden Project details
 
-Eden Project is a MEGA39+ dependency ecosystem, not a normal single song pack.
-The official distribution contains Eden Core, multiple themed song packs, a
-Module Pack, and resource patches. Song packs require an enabled, valid Core;
-the Module Pack is independent and its stock-PVID records are module mappings,
-not duplicate songs.
+The Eden Project collection contains Eden Core, themed song packs, a Module
+Pack and resource patches. Some pack releases list Core as a requirement.
+The manager warns when it cannot confirm the expected Core installation and
+checks the actual files separately. Stock-PVID mappings in the Module Pack
+receive the same protection as other shared metadata.
 
 Legacy Eden databases use `difficulty.<name>.length` as the active array size.
 Indexed template fields at or above that length are ignored. If a declared
@@ -71,25 +79,31 @@ active slot is absent, it remains a real missing-chart error. `another_song.*`
 records are optional vocal alternatives, so missing alternate audio degrades a
 song to a warning without making its base chart unplayable.
 
-Media follows DivaModLoader's merged VFS: audio and video may come from another
-enabled mod or from the MEGA39+ CPKs. Charts do not. A Legacy or New Classics
-chart must exist in the content root that declares it; this prevents unrelated
-mods from silently satisfying a missing chart.
+For active content the library resolves local audio and video in DML priority
+order, including higher-priority covers. A nonempty priority list limits which
+mods load. Without that list the manager estimates order by directory name.
+A missing include disables file mounting but does not preclude a DLL-only mod.
+The manager can check the game's CPK file index for inherited media. Playback
+only opens local Ogg Vorbis and WAV files from the selected package or library.
+Inactive packs and isolated package previews do not borrow other mods' files.
+Chart ownership checks require the declaring mod to supply the chart locally
+except for explicitly supported inherited charts.
 
 Eden Core is accepted only when its configured name and author match the
 official release and `settings.toml`, `rom/mod_pv_db.txt`, `DLCChecker.dll`,
-`OldMan.dll`, and `SaveDataMigrator.dll` are present and declared. A signed Core
+`OldMan.dll`, and `SaveDataMigrator.dll` are present and declared. A matching Core
 may add Extra Extreme charts to stock PVIDs 83, 93, 95, 276, 434, and 623 only
 when slot `extreme.1` is marked extra, the declared Extreme length is at least
 two, and the exact local file is `rom/script/pv_NNN_extreme_1.dsc`. Its stock
 base chart and media may then be inherited. PVIDs 19, 27, and 207 are restored
-PC songs and are handled as full songs rather than MM+ stock-song patches.
+PC songs and are handled as full songs.
 
-Chartless entries can be attached to a compatible full-song provider as
-patches and do not create PVID conflicts. Patch paths remain visible, while
-metadata editing and whole-song deletion are disabled to protect shared Core,
-Module, and artwork databases. Independent full songs that reuse a PVID remain
-real conflicts even when their names happen to match.
+Chartless records can be linked to a full-song provider for editing protection.
+Multiple active Legacy definitions for one ID still trigger a load-order
+finding, including patches. Ordinary DML can select a whole record even when
+difficulty names or levels differ. A detected Patch PV DB plugin makes the
+actual merged result uncertain. Shared Core, Module and artwork records
+remain protected from whole-song deletion.
 
 ## Database ownership and abandoned resources
 
@@ -127,7 +141,7 @@ promoted to a song. Unregistered charts targeting an MM+ stock PVID remain a
 blocking exception: DivaModLoader can overlay those physical paths without a
 song metadata record. The row remains read-only and is labelled as abandoned,
 but it reports the stock-song override risk in red. Declared New Classics and
-verified Eden extensions keep their existing exemptions.
+verified Legacy Extra Extreme extensions receive specific exemptions.
 
 ## Song health and manual overrides
 
@@ -154,26 +168,35 @@ database array index:
 
 | Same-source overlap | Automatic status |
 | --- | --- |
-| No shared difficulty | Keep the existing status |
+| No shared difficulty, both have working local charts | Warning |
 | Shared difficulty, disjoint known star ratings | Warning |
 | Shared difficulty and star rating | Broken |
 | Shared difficulty with an unknown/invalid star rating | Broken |
 
-All contributing database paths remain visible in Song Manager for both
-compatible definitions and true conflicts. Users can persistently override the
+An explicit Extra chart in slot 1 can exist without any base fields in slot 0.
+The library keeps declared but unresolved references visible. Rows containing
+only stray metadata stay available for inspection and are excluded from song
+counts, preview comparisons and install identity checks.
+
+The visible load-order findings also cover intended replacements. The
+independent selection-risk filter checks file headers, menu cue times and
+optional silent decoding. Selection and visibility findings raise otherwise
+ready records to Warning. Artwork checks validate sprite and texture bounds
+and flag overlapping IDs across mounted sources. None of these checks loads
+a mod DLL or runs the game. Users can persistently override the
 final status to Ready, Warning, or Broken, or return it to Automatic. Overrides
-are stored in `%LocalAppData%\DivaModManager\song-run-status-overrides.json`;
-they change filtering and display color without deleting the automatic
-diagnostic. Invalid, incomplete, or unsupported override documents are ignored
-rather than defaulting a song to Ready. User-facing song-management errors and
+are stored in `%LocalAppData%\DivaModManager\song-run-status-overrides.json`.
+They change filtering and display without deleting the automatic diagnostic.
+Invalid, incomplete, or unsupported override documents are ignored.
+User-facing song-management errors and
 health reasons are displayed in Chinese, while original exception details are
 retained only in the log.
 
 ## Sources
 
 - [DIVA Mod Loader configuration and `mod_pv_db.txt`](https://github.com/blueskythlikesclouds/DivaModLoader)
-- [New Classics database loader](https://github.com/mrcloverthecoder/nc/blob/732b3390ac4a820bdc817852f433b05071336566/src/db.cpp)
-- [New Classics DSC parser](https://github.com/mrcloverthecoder/nc/blob/732b3390ac4a820bdc817852f433b05071336566/src/game/dsc.cpp)
+- [New Classics database loader](https://github.com/mrcloverthecoder/nc/blob/c41d4f1c7113ff44dbc7afb888803ea252e201f6/src/db.cpp)
+- [New Classics DSC parser](https://github.com/mrcloverthecoder/nc/blob/c41d4f1c7113ff44dbc7afb888803ea252e201f6/src/game/dsc.cpp)
 - [MM+ Song Mod Creation Guide](https://gamebanana.com/tuts/15681)
 - [Comfy Studio chart tooling](https://docs.divamodarchive.com/Comfy_Studio_F2X)
 - [Diva Mod Archive: New Classics](https://divamodarchive.com/post/169)

@@ -9,6 +9,7 @@ namespace DivaModManager
     {
         public string name { get; set; }
         public bool enabled { get; set; }
+        internal bool ValidConfig { get; set; }
     }
     public class Metadata
     {

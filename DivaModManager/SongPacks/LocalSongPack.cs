@@ -14,6 +14,7 @@ namespace DivaModManager.SongPacks
         string Folder, string Name, string Author, string Version, int PageId, long LegacyDate)
     {
         public string Label => $"{Folder}   ·   {Name}   ·   {Version ?? "未填版本"}";
+        internal bool ManifestOnly { get; init; }
 
         internal static IReadOnlyList<LocalSongPack> Scan(string modsFolder, CancellationToken token = default)
         {
@@ -82,7 +83,12 @@ namespace DivaModManager.SongPacks
             var folder = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
             Toml.TryToModel(File.ReadAllText(configPath), out TomlTable config, out _);
             return new LocalSongPack(folder, Value(config, "name") ?? folder, Value(config, "author"),
-                Value(config, "version"), pageId, lastUpdate);
+                Value(config, "version"), pageId, lastUpdate)
+            {
+                ManifestOnly = SongCategory(category) && Directory.EnumerateFileSystemEntries(path).All(entry =>
+                    entry.Equals(configPath, StringComparison.OrdinalIgnoreCase) ||
+                    entry.Equals(metaPath, StringComparison.OrdinalIgnoreCase))
+            };
         }
 
         private static bool IsRegularFile(string path) => File.Exists(path) &&

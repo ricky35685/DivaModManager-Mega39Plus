@@ -1,0 +1,348 @@
+using System;
+using System.ComponentModel;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using DivaModManager.SongPacks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using Microsoft.Win32;
+
+namespace DivaModManager.UI
+{
+    public partial class SongManagerWindow
+    {
+        private SongLibrary library;
+        private SongConcern concern;
+        private int? samePv;
+        private bool updating;
+        private LibraryPack SelectedPack => PackList.SelectedItem as LibraryPack;
+
+        private void RefreshPacks()
+        {
+            var previous = updating;
+            updating = true;
+            try
+            {
+                var packs = library.Packs.Where(p => p.Has(concern) && p.Matches(PackSearch.Text)).ToArray();
+                var selected = packs.FirstOrDefault(p => PathsEqual(p.Root, selectedModRoot));
+                selectedModRoot = selected?.Root;
+                PackList.ItemsSource = packs;
+                PackList.SelectedItem = selected;
+                if (selected != null)
+                    PackList.ScrollIntoView(selected);
+                var unique = library.Songs.Where(s => !s.Entry.IsOrphanResourceEntry && !s.Entry.IsMetadataFragment)
+                    .Select(s => s.Entry.PvId).Distinct().Count();
+                LibrarySummary.Text = $"{library.Packs.Count} 个曲包  ·  {library.Packs.Count(p => p.Active)} 个按配置启用  ·  {unique} 个不同 PV";
+                AllPacksButton.Content = $"全部曲包   {packs.Length}";
+                AllPacksButton.Foreground = selected == null ? (Brush)FindResource("Accent") : (Brush)FindResource("Muted");
+                AllButton.Content = $"全部   {library.Songs.Count}";
+                MissingButton.Content = $"缺图排查   {library.Problems(SongConcern.Artwork)}";
+                HiddenButton.Content = $"未显示排查   {library.Problems(SongConcern.Visibility)}";
+                RiskButton.Content = $"选歌风险   {library.Problems(SongConcern.Selection)}";
+                ConflictButton.Content = $"覆盖冲突   {library.Problems(SongConcern.Conflict)}";
+                DependencyButton.Content = $"依赖   {library.Problems(SongConcern.Dependency)}";
+            }
+            finally { updating = previous; }
+        }
+
+        private void ShowDiagnostics(SongRow row)
+        {
+            SongDetails.Visibility = row != null ? Visibility.Visible : Visibility.Collapsed;
+            PackInfo.Visibility = row == null ? Visibility.Visible : Visibility.Collapsed;
+            if (row == null)
+            {
+                PackInfoTitle.Text = SelectedPack?.Name ?? "曲包检查";
+                PackInfoHint.Text = SelectedPack == null ? "选择曲包查看详情。没有读到歌曲的目录也会保留在左侧列表中。" : SelectedPack.Caption;
+                PackInfoHint.ToolTip = SelectedPack?.Root;
+                UnmountedPreview.Visibility = SelectedPack?.UnmountedRoots.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+                PackIssues.ItemsSource = SelectedPack?.Notices;
+                return;
+            }
+
+            var track = row.Track;
+            RiskHelp.Visibility = track.Has(SongConcern.Selection) || concern == SongConcern.Selection
+                ? Visibility.Visible : Visibility.Collapsed;
+            LoadDetail.Text = track.LoadDetail;
+            SamePvButton.Visibility = library?.Songs.Count(t => t.Entry.PvId == row.PvId) > 1
+                ? Visibility.Visible : Visibility.Collapsed;
+            AudioSource.Text = track.AudioSource;
+            AudioSource.Visibility = track.AudioSource.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            LocateAudio.Tag = track.Audio.FirstOrDefault()?.Path;
+            LocateAudio.Visibility = track.Audio.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            Findings.ItemsSource = track.Findings.OrderByDescending(f => concern != SongConcern.None && (f.Kind & concern) != 0)
+                .ThenByDescending(f => f.AudioFailure).ThenByDescending(f => f.Kind.HasFlag(SongConcern.Selection))
+                .ThenBy(f => f.Informational).ToArray();
+            NoIssues.Visibility = track.Findings.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            NoIssues.Text = row.Entry.IsOrphanResourceEntry ? "未登记的文件不计入曲目，请在「资源」中查看路径。" :
+                row.Entry.AutomaticRunStatus == SongRunStatus.Broken ? "资源检查发现阻断项，请在「编辑」中查看完整判断。" : "本次检查没有发现明显异常。";
+            var path = String.IsNullOrEmpty(row.Entry.DatabasePath) ? row.Entry.NewClassicsDatabasePath : row.Entry.DatabasePath;
+            DatabaseButton.Tag = DatabaseButton.ToolTip = path;
+            DatabaseButton.Visibility = String.IsNullOrWhiteSpace(path) ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        private void ApplyPackFilter()
+        {
+            if (!initialized || updating || library == null)
+                return;
+            samePv = null;
+            RefreshPacks();
+            RefreshFilteredView();
+        }
+
+        private void ApplySort()
+        {
+            using (songsView.DeferRefresh())
+            {
+                var descriptions = songsView.SortDescriptions;
+                descriptions.Clear();
+                var mode = (SortBox.SelectedItem as ComboBoxItem)?.Tag as string;
+                switch (mode)
+                {
+                    case "Title":
+                        descriptions.Add(new SortDescription(nameof(SongRow.SongName), ListSortDirection.Ascending));
+                        break;
+                    case "Order":
+                        descriptions.Add(new SortDescription(nameof(SongRow.LoadPriority), ListSortDirection.Ascending));
+                        break;
+                    case "High":
+                    case "Low":
+                        descriptions.Add(new SortDescription(nameof(SongRow.UnknownLevel), ListSortDirection.Ascending));
+                        descriptions.Add(new SortDescription(nameof(SongRow.MaxLevel),
+                            mode == "High" ? ListSortDirection.Descending : ListSortDirection.Ascending));
+                        break;
+                    case "Risk":
+                        descriptions.Add(new SortDescription(nameof(SongRow.AudioFailure), ListSortDirection.Descending));
+                        descriptions.Add(new SortDescription(nameof(SongRow.SelectionRisk), ListSortDirection.Descending));
+                        break;
+                    default:
+                        return; // The original library is already in PV, then load order.
+                }
+                descriptions.Add(new SortDescription(nameof(SongRow.PvId), ListSortDirection.Ascending));
+                if (mode != "Order")
+                    descriptions.Add(new SortDescription(nameof(SongRow.LoadPriority), ListSortDirection.Ascending));
+            }
+        }
+
+        private void Sort_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            if (!initialized || updating || library == null)
+                return;
+            ApplySort();
+            if (SongGrid.Items.Count > 0)
+                SongGrid.ScrollIntoView(SongGrid.Items[0]);
+        }
+
+        private void Concern_Checked(object sender, RoutedEventArgs e)
+        {
+            if (!initialized || updating || sender is not RadioButton { Tag: string tag })
+                return;
+            concern = Enum.Parse<SongConcern>(tag);
+            if (concern == SongConcern.Selection && SortBox.SelectedIndex == 0)
+                SortBox.SelectedItem = SortBox.Items.OfType<ComboBoxItem>().First(item => item.Tag as string == "Risk");
+            ChecksTab.IsChecked = true;
+            ApplyPackFilter();
+            UpdateSelectionDetails(SongGrid.SelectedItem as SongRow);
+        }
+
+        private void PackList_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            if (updating || !initialized)
+                return;
+            selectedModRoot = SelectedPack?.Root;
+            samePv = null;
+            AllPacksButton.Foreground = (Brush)FindResource(SelectedPack == null ? "Accent" : "Muted");
+            RefreshFilteredView();
+        }
+
+        private void PackSearch_Changed(object sender, TextChangedEventArgs e)
+        {
+            if (!initialized)
+                return;
+            var empty = String.IsNullOrWhiteSpace(PackSearch.Text);
+            ClearPackSearch.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+            PackPlaceholder.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+            ApplyPackFilter();
+        }
+
+        private void ClearPack_Click(object sender, RoutedEventArgs e) => PackSearch.Clear();
+
+        private void AllPacks_Click(object sender, RoutedEventArgs e)
+        {
+            selectedModRoot = null;
+            ApplyPackFilter();
+        }
+
+        private void Reset_Click(object sender, RoutedEventArgs e) => ResetFilter(null);
+
+        private void SamePv_Click(object sender, RoutedEventArgs e)
+        {
+            if (SongGrid.SelectedItem is SongRow row)
+                ResetFilter(row.PvId);
+        }
+
+        private void ResetFilter(int? pv)
+        {
+            updating = true;
+            try
+            {
+                samePv = pv;
+                concern = SongConcern.None;
+                AllButton.IsChecked = ChecksTab.IsChecked = true;
+                selectedModRoot = null;
+                SearchBox.Clear();
+                PackSearch.Clear();
+                DifficultyFilterBox.SelectedIndex = LevelFilterBox.SelectedIndex = RunStatusFilterBox.SelectedIndex = 0;
+                if (library != null)
+                    RefreshPacks();
+            }
+            finally { updating = false; }
+            RefreshFilteredView();
+        }
+
+        private void LocateIssue_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not FrameworkElement { Tag: string path } || !Path.IsPathFullyQualified(path))
+                return;
+            while (!File.Exists(path) && !Directory.Exists(path) && Path.GetDirectoryName(path) is string parent)
+                path = parent;
+            OpenPathInExplorer(path, "没有找到对应文件或目录。");
+        }
+
+        private void PackFolder_Click(object sender, RoutedEventArgs e) =>
+            OpenPathInExplorer(SelectedPack?.Root ?? modsFolder, "该曲包目录已移动。");
+
+        private async void Verify_Click(object sender, RoutedEventArgs e) => await RefreshSongsAsync(true);
+
+        private async void UnmountedPreview_Click(object sender, RoutedEventArgs e)
+        {
+            var pack = SelectedPack;
+            if (isBusy || pack == null || pack.UnmountedRoots.Count == 0)
+                return;
+            scanCancellation?.Dispose();
+            scanCancellation = new CancellationTokenSource();
+            var token = scanCancellation.Token;
+            SetBusyState(true);
+            StatusText.Text = "正在读取未加载的数据库…";
+            try
+            {
+                await AudioBar.StopAsync();
+                using var playlist = await Task.Run(() => PackPlaylist.OpenUnmounted(pack, token), token);
+                if (!IsLoaded || token.IsCancellationRequested)
+                    return;
+                await new PackPlaylistWindow(this, playlist, "未加载的子目录  ·  只读试听，不会修改 include 或启用曲包").ShowPreviewAsync();
+                StatusText.Text = "试听已结束，加载配置保持不变。";
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                if (IsLoaded)
+                    StatusText.Text = UserErrorMessage.From(ex);
+            }
+            finally { if (IsLoaded) SetBusyState(false); }
+        }
+        private void CancelScan_Click(object sender, RoutedEventArgs e) => scanCancellation?.Cancel();
+
+        private void Report_Click(object sender, RoutedEventArgs e)
+        {
+            if (library == null || isBusy)
+                return;
+            var dialog = new SaveFileDialog
+            {
+                Title = SelectedPack == null ? "导出全部曲包检查报告（包含本地文件路径）" : "导出选中曲包检查报告（包含本地文件路径）",
+                FileName = $"MEGA39-曲包检查-{DateTime.Now:yyyyMMdd-HHmmss}.txt",
+                Filter = "文本文件|*.txt"
+            };
+            if (dialog.ShowDialog(this) != true)
+                return;
+            try
+            {
+                File.WriteAllText(dialog.FileName, library.Report(SelectedPack), new UTF8Encoding(true));
+                StatusText.Text = "检查报告已保存到 " + dialog.FileName;
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, UserErrorMessage.From(ex), "无法保存检查报告", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        private async void Feed_Click(object sender, RoutedEventArgs e)
+        {
+            if (isBusy || Owner is not MainWindow main)
+                return;
+            await AudioBar.StopAsync();
+            if (!IsLoaded)
+                return;
+            var root = SelectedPack?.Root;
+            var folder = root == null || !PathsEqual(Path.GetDirectoryName(root), modsFolder) ? null : Path.GetFileName(root);
+            if (main.ShowSongPacks(folder: folder, parent: this))
+                await RefreshSongsAsync();
+        }
+
+        private async void RowPlay_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not Button { DataContext: SongRow row } || !row.Playable || isBusy)
+                return;
+            SongGrid.SelectedItem = row;
+            await AudioBar.ToggleAsync();
+        }
+
+        private async void SongGrid_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key is not (Key.Space or Key.Enter) || Keyboard.Modifiers != ModifierKeys.None ||
+                isBusy || Keyboard.FocusedElement is Button || SongGrid.SelectedItem is not SongRow { Playable: true })
+                return;
+            e.Handled = true;
+            if (!e.IsRepeat)
+                await AudioBar.ToggleAsync();
+        }
+
+        private async void StepTrack(int delta)
+        {
+            var list = songsView.Cast<SongRow>().Where(s => s.Playable).ToArray();
+            if (list.Length < 2 || isBusy)
+                return;
+            var index = Array.IndexOf(list, SongGrid.SelectedItem as SongRow);
+            var next = list[(index + delta + list.Length) % list.Length];
+            var playing = AudioBar.Playing;
+            SongGrid.SelectedItem = next;
+            SongGrid.ScrollIntoView(next);
+            if (playing)
+                await AudioBar.ToggleAsync();
+        }
+
+        private async void ArtTab_Checked(object sender, RoutedEventArgs e)
+        {
+            if (initialized && !isBusy)
+                await LoadArtworkPreviewAsync(SongGrid.SelectedItem as SongRow);
+        }
+
+        private sealed partial class SongRow
+        {
+            internal LibrarySong Track { get; }
+            public bool Playable => Track.Audio.Count > 0;
+            public bool AudioFailure => Track.AudioFailure;
+            public bool SelectionRisk => Track.Has(SongConcern.Selection);
+            public int LoadPriority => Track.Pack.Active ? Track.Pack.Priority : Int32.MaxValue;
+            public decimal? MaxLevel => Entry.Difficulties.Max(d => d.NumericLevel);
+            public bool UnknownLevel => !MaxLevel.HasValue;
+            public string Secondary => $"PV {PvIdDisplay}  ·  {ModName}" +
+                (String.IsNullOrWhiteSpace(Entry.AuthorSummary) ? "" : "  ·  " + Entry.AuthorSummary);
+            public string LevelSummary => MaxLevel is decimal level
+                ? $"★ {level:0.#}" : Entry.Difficulties.Count > 0 ? $"{Entry.Difficulties.Count} 张谱面" : FormatDisplayName;
+            public string Diagnosis => !Track.Pack.Active ? "未加载" : AudioFailure ? "解码失败" : Track.Shadowed ? "可能被覆盖" :
+                Track.Has(SongConcern.Selection) ? "选歌风险" : Track.Has(SongConcern.Conflict) ? "覆盖冲突" :
+                Track.Has(SongConcern.Visibility) ? "检查显示" : Track.Has(SongConcern.Dependency) ? "核对依赖" :
+                Track.Has(SongConcern.Artwork) ? (Entry.ArtworkComplete ? "图片登记" : "缺图") : Entry.IsOrphanResourceEntry ? "未登记" :
+                Entry.HasManualRunStatusOverride ? RunStatusDisplay : Entry.AutomaticRunStatus == SongRunStatus.Ready ? "未见异常" : "需复核";
+            public string DiagnosisColor => !Track.Pack.Active ? "#A4AFB6" : Track.Has(SongConcern.Selection) ? "#FF9D93" :
+                Track.Has(SongConcern.Conflict) || Track.Has(SongConcern.Visibility) ? "#EEC284" :
+                Track.Has(SongConcern.Artwork) || Track.Has(SongConcern.Dependency) ? "#ACC5DA" : "#71D6C3";
+            public string RowHint => $"{Entry.SongName}\n{Secondary}\n{Track.Badges}\n{Entry.DifficultiesDisplay}\n{RunStatusTooltip}";
+        }
+    }
+}

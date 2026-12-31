@@ -22,6 +22,15 @@ namespace DivaModManager.SongPacks
 
         internal DivaPackClient(HttpClient client = null) => this.client = client ?? SongPackClient.Shared;
 
+        internal async Task<PackPvIndex> ReadPvIndexAsync(CancellationToken token)
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(12));
+            // One fixed public URL. The local list never leaves the machine.
+            var html = await client.GetStringAsync(PackPvIndex.Address, timeout.Token).ConfigureAwait(false);
+            return await Task.Run(() => PackPvIndex.Parse(html, token), token).ConfigureAwait(false);
+        }
+
         internal async Task<SongPackRelease> LookupAsync(int key, CancellationToken token)
         {
             if (key >= 0 || !PackPage.IsRemote(key))

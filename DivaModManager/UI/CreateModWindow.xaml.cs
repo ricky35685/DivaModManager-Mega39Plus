@@ -55,6 +55,9 @@ namespace DivaModManager.UI
             Directory.CreateDirectory($"{Global.config.Configs[Global.config.CurrentGame].ModsFolder}{Global.s}{path}");
             var configFile = Toml.FromModel(config);
             File.WriteAllText($"{Global.config.Configs[Global.config.CurrentGame].ModsFolder}{Global.s}{path}{Global.s}config.toml", configFile);
+            var note = ModLoader.RegisterInstall(Path.Combine(Global.config.Configs[Global.config.CurrentGame].ModsFolder, path));
+            if (note.Length > 0)
+                Global.logger.WriteLine(path + note, LoggerType.Warning);
             if (!String.IsNullOrEmpty(PreviewBox.Text) && File.Exists(PreviewBox.Text))
                 File.Copy(PreviewBox.Text, $"{Global.config.Configs[Global.config.CurrentGame].ModsFolder}{Global.s}{path}{Global.s}Preview{Path.GetExtension(PreviewBox.Text)}", true);
             Global.logger.WriteLine($"Created {NameBox.Text}!", LoggerType.Info);

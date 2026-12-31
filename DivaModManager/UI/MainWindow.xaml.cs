@@ -36,6 +36,7 @@ namespace DivaModManager
     {
         public string version;
         private FileSystemWatcher ModsWatcher;
+        private SongArtworkService.ArchiveCache songArchives;
         private FlowDocument defaultFlow = new FlowDocument();
         private static readonly Uri DefaultPreviewUri = new Uri("pack://application:,,,/DivaModManager;component/Assets/preview.png");
         private int metadataRequestVersion;
@@ -48,35 +49,13 @@ namespace DivaModManager
         {
             InitializeComponent();
             Global.logger = new Logger(ConsoleWindow);
-            Global.config = new();
 
-            // Get Version Number
-            var DMMVersion = Assembly.GetExecutingAssembly().GetName().Version.ToString();
-            version = DMMVersion.Substring(0, DMMVersion.LastIndexOf('.'));
+            var assembly = Assembly.GetExecutingAssembly();
+            version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
+                .InformationalVersion.Split('+')[0] ?? assembly.GetName().Version.ToString(3);
 
             Global.logger.WriteLine($"Launched Diva Mod Manager v{version}!", LoggerType.Info);
-            // Get Global.config if it exists
-            if (File.Exists($@"{Global.assemblyLocation}{Global.s}Config.json"))
-            {
-                try
-                {
-                    var configString = File.ReadAllText($@"{Global.assemblyLocation}{Global.s}Config.json");
-                    Global.config = JsonSerializer.Deserialize<Config>(configString);
-                    foreach (var game in Global.config.Configs.Keys)
-                    {
-                        if (Global.config.Configs[game].FirstOpen && !Global.config.Configs[game].LauncherOptionConverted)
-                        {
-                            Global.config.Configs[game].LauncherOptionIndex = Convert.ToInt32(Global.config.Configs[game].LauncherOption);
-                            Global.config.Configs[game].LauncherOptionConverted = true;
-                            Global.UpdateConfig();
-                        }
-                    }
-                }
-                catch (Exception e)
-                {
-                    Global.logger.WriteLine(e.Message, LoggerType.Error);
-                }
-            }
+            Global.ReadConfig();
 
             // Last saved windows settings
             if (Global.config.Height != null && Global.config.Height >= MinHeight)
@@ -101,11 +80,11 @@ namespace DivaModManager
                 Global.games.Add(game);
             }
 
-            if (Global.config.Configs == null)
+            if (Global.config.Configs == null || !Global.games.Contains(Global.config.CurrentGame))
             {
                 Global.config.CurrentGame = (((GameBox.SelectedValue as ComboBoxItem).Content as StackPanel).Children[1] as TextBlock).Text.Trim().Replace(":", String.Empty);
-                Global.config.Configs = new();
-                Global.config.Configs.Add(Global.config.CurrentGame, new());
+                Global.config.Configs ??= new();
+                Global.config.Configs.TryAdd(Global.config.CurrentGame, new());
             }
             else
                 GameBox.SelectedIndex = Global.games.IndexOf(Global.config.CurrentGame);
@@ -133,13 +112,7 @@ namespace DivaModManager
             }
             else
             {
-                // Watch mods folder to detect
-                ModsWatcher = new FileSystemWatcher(Global.config.Configs[Global.config.CurrentGame].ModsFolder);
-                ModsWatcher.Created += OnModified;
-                ModsWatcher.Deleted += OnModified;
-                ModsWatcher.Renamed += OnModified;
-                Refresh();
-                ModsWatcher.EnableRaisingEvents = true;
+                WatchMods();
             }
 
             defaultFlow.Blocks.Add(ConvertToFlowParagraph(defaultText));
@@ -156,427 +129,14 @@ namespace DivaModManager
         }
         private async void WindowLoaded(object sender, RoutedEventArgs e)
         {
-            await Task.Run(() => OnFirstOpen());
+            if (Global.Settings.Loaded)
+                await Task.Run(() => OnFirstOpen());
 
             LauncherOptionsBox.IsEnabled = true;
             LauncherOptionsBox.ItemsSource = LauncherOptions;
             LauncherOptionsBox.SelectedIndex = Global.config.Configs[Global.config.CurrentGame].LauncherOptionIndex;
             RefreshPackBadge();
         }
-        private void OnModified(object sender, FileSystemEventArgs e)
-        {
-            Refresh();
-            // Bring window to front after download is done
-            App.Current.Dispatcher.Invoke((Action)delegate
-            {
-                Activate();
-            });
-        }
-
-        private async void Refresh()
-        {
-            if (String.IsNullOrEmpty(Global.config.Configs[Global.config.CurrentGame].ModsFolder)
-                || !Directory.Exists(Global.config.Configs[Global.config.CurrentGame].ModsFolder))
-            {
-                if (Global.config.Configs[Global.config.CurrentGame].FirstOpen)
-                    Global.logger.WriteLine("Please click Setup before installing mods!", LoggerType.Warning);
-                return;
-            }
-            var currentModDirectory = Global.config.Configs[Global.config.CurrentGame].ModsFolder;
-            
-            foreach (var mod in Directory.GetDirectories(currentModDirectory))
-            {
-                var configPath = $"{mod}{Global.s}config.toml";
-                // Add new folders found in Mods to the ModList
-                if (Global.ModList.ToList().Where(x => x.name == Path.GetFileName(mod)).Count() == 0)
-                {
-                    Mod m = new Mod();
-                    m.name = Path.GetFileName(mod);
-                    if (File.Exists(configPath))
-                    {
-                        var configString = String.Empty;
-                        while (String.IsNullOrEmpty(configString))
-                        {
-                            try
-                            {
-                                configString = File.ReadAllText(configPath);
-                            }
-                            catch (Exception e)
-                            {
-                                // Check if the exception is related to an IO error.
-                                if (e.GetType() != typeof(IOException))
-                                {
-                                    Global.logger.WriteLine($"Couldn't access {configPath} ({e.Message})", LoggerType.Error);
-                                    break;
-                                }
-                            }
-                        }
-                        if (Toml.TryToModel(configString, out TomlTable config, out var diagnostics))
-                        {
-                            if (config.ContainsKey("enabled"))
-                                m.enabled = (bool)config["enabled"];
-                            else
-                            {
-                                // Add enabled field to be true if it doesn't exist
-                                m.enabled = true;
-                                config.Add("enabled", true);
-                                AddInclude(config);
-                                var isReady = false;
-                                while (!isReady)
-                                {
-                                    try
-                                    {
-                                        File.WriteAllText(configPath, Toml.FromModel(config));
-                                        isReady = true;
-                                    }
-                                    catch (Exception e)
-                                    {
-                                        // Check if the exception is related to an IO error.
-                                        if (e.GetType() != typeof(IOException))
-                                        {
-                                            Global.logger.WriteLine($"Couldn't access {configPath} ({e.Message})", LoggerType.Error);
-                                            break;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        else
-                        {
-                            Global.logger.WriteLine($"{diagnostics[0].Message} for {m.name}. Rewriting {configPath} with only enabled field", LoggerType.Warning);
-                            // Create config.toml with enabled field to be true if failed to parse
-                            m.enabled = true;
-                            config = new();
-                            config.Add("enabled", true);
-                            AddInclude(config);
-                            var isReady = false;
-                            while (!isReady)
-                            {
-                                try
-                                {
-                                    File.WriteAllText(configPath, Toml.FromModel(config));
-                                    isReady = true;
-                                }
-                                catch (Exception e)
-                                {
-                                    // Check if the exception is related to an IO error.
-                                    if (e.GetType() != typeof(IOException))
-                                    {
-                                        Global.logger.WriteLine($"Couldn't access {configPath} ({e.Message})", LoggerType.Error);
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    else
-                    {
-                        // Create config.toml with enabled field to be true and include set, if the user desires
-                        if (!IsWindowOpen<ChoiceWindow>())
-                        {
-                            ConfirmConfigCreation(configPath, m, true);
-                        }
-                        else
-                        {
-                            Global.logger.WriteLine("No config.toml file window triggered but it was already open.", LoggerType.Info);
-                        }
-                    }
-                    App.Current.Dispatcher.Invoke((Action)delegate
-                    {
-                        Global.ModList.Add(m);
-                    });
-                    Global.logger.WriteLine($"Added {Path.GetFileName(mod)}", LoggerType.Info);
-                }
-                // Check if enabled field is changed in existing mods (different loadouts)
-                else
-                {
-                    var index = Global.ModList.ToList().FindIndex(x => x.name == Path.GetFileName(mod));
-                    TomlTable config;
-                    if (File.Exists(configPath))
-                    {
-                        var configString = String.Empty;
-                        while (String.IsNullOrEmpty(configString))
-                        {
-                            try
-                            {
-                                configString = File.ReadAllText(configPath);
-                            }
-                            catch (Exception e)
-                            {
-                                // Check if the exception is related to an IO error.
-                                if (e.GetType() != typeof(IOException))
-                                {
-                                    Global.logger.WriteLine($"Couldn't access {configPath} ({e.Message})", LoggerType.Error);
-                                    break;
-                                }
-                            }
-                        }
-                        if (!Toml.TryToModel(configString, out config, out var diagnostics))
-                        {
-                            Global.logger.WriteLine($"{diagnostics[0].Message} for {Global.ModList[index].name}. Rewriting {configPath} with only enabled field", LoggerType.Warning);
-                            config = new();
-                        }
-                    }
-                    else
-                    {
-                        if (!IsWindowOpen<ChoiceWindow>())
-                        {
-                            Mod m = new Mod();
-                            m.name = Path.GetFileName(mod);
-                            ConfirmConfigCreation(configPath, m, true);
-                        }
-                        else
-                        {
-                            Global.logger.WriteLine("No config.toml file window triggered but it was already open.", LoggerType.Info);
-                        }
-                    }
-                }
-            }
-            // Remove deleted folders that are still in the ModList
-            foreach (var mod in Global.ModList.ToList())
-            {
-                if (!Directory.GetDirectories(currentModDirectory).ToList().Select(x => Path.GetFileName(x)).Contains(mod.name))
-                {
-                    App.Current.Dispatcher.Invoke((Action)delegate
-                    {
-                        Global.ModList.Remove(mod);
-                    });
-                    Global.logger.WriteLine($"Deleted {mod.name}", LoggerType.Info);
-                    continue;
-                }
-            }
-
-            await Task.Run(() =>
-            {
-                App.Current.Dispatcher.Invoke((Action)delegate
-                {
-                    ModGrid.ItemsSource = Global.ModList;
-                    ModGrid.Items.Refresh();
-                    var stats = $"{Global.ModList.ToList().Where(x => x.enabled).ToList().Count}/{Global.ModList.Count} mods • {Directory.GetFiles(currentModDirectory, "*", SearchOption.AllDirectories).Length.ToString("N0")} files • " +
-                    $"{StringConverters.FormatSize(new DirectoryInfo(currentModDirectory).GetDirectorySize())}";
-                    if (!String.IsNullOrEmpty(Global.config.Configs[Global.config.CurrentGame].ModLoaderVersion))
-                        stats += $" • DML v{Global.config.Configs[Global.config.CurrentGame].ModLoaderVersion}";
-                    stats += $" • DMM v{version}";
-                    Stats.Text = stats;
-                });
-            });
-            Global.UpdateConfig();
-            await Task.Run(() => ModLoader.Build());
-            Global.logger.WriteLine("Refreshed!", LoggerType.Info);
-        }
-
-        // Events for Enabled checkboxes
-        private async void OnChecked(object sender, RoutedEventArgs e)
-        {
-            var checkBox = e.OriginalSource as CheckBox;
-
-            Mod mod = checkBox?.DataContext as Mod;
-
-            if (mod != null)
-            {
-                mod.enabled = true;
-                List<Mod> temp = Global.config.Configs[Global.config.CurrentGame].Loadouts[Global.config.Configs[Global.config.CurrentGame].CurrentLoadout].ToList();
-                foreach (var m in temp)
-                {
-                    if (m.name == mod.name)
-                    {
-                        m.enabled = true;
-                        var configPath = $"{Global.config.Configs[Global.config.CurrentGame].ModsFolder}{Global.s}{mod.name}{Global.s}config.toml";
-                        if (File.Exists(configPath))
-                        {
-                            var configString = File.ReadAllText(configPath);
-                            if (Toml.TryToModel(configString, out TomlTable config, out var diagnostics))
-                            {
-                                if (config.ContainsKey("enabled"))
-                                    config["enabled"] = true;
-                                else
-                                    // Add enabled field to be true if it doesn't exist
-                                    config.Add("enabled", true);
-                                AddInclude(config);
-                                File.WriteAllText(configPath, Toml.FromModel(config));
-                            }
-                            else
-                            {
-                                Global.logger.WriteLine($"{diagnostics[0].Message} for {mod.name}. Rewriting {configPath} with only enabled field", LoggerType.Warning);
-                                // Create config.toml with enabled field to be true if failed to parse
-                                config = new();
-                                config.Add("enabled", true);
-                                AddInclude(config);
-                                File.WriteAllText(configPath, Toml.FromModel(config));
-                            }
-                        }
-                        else
-                        {
-                            // Create config.toml with enabled field to be true and include set, if the user desires
-                            if (!IsWindowOpen<ChoiceWindow>())
-                            {
-                                ConfirmConfigCreation(configPath, m, true);
-                            }
-                            else
-                            {
-                                Global.logger.WriteLine("No config.toml file window triggered but it was already open.", LoggerType.Info);
-                            }
-                        }
-                    }
-                }
-                Global.config.Configs[Global.config.CurrentGame].Loadouts[Global.config.Configs[Global.config.CurrentGame].CurrentLoadout] = new ObservableCollection<Mod>(temp);
-                Global.UpdateConfig();
-                await Task.Run(() => ModLoader.Build());
-
-                App.Current.Dispatcher.Invoke((Action)delegate
-                {
-                    var stats = $"{Global.ModList.ToList().Where(x => x.enabled).ToList().Count}/{Global.ModList.Count} mods • {Directory.GetFiles(Global.config.Configs[Global.config.CurrentGame].ModsFolder, "*", SearchOption.AllDirectories).Length.ToString("N0")} files • " +
-                    $"{StringConverters.FormatSize(new DirectoryInfo(Global.config.Configs[Global.config.CurrentGame].ModsFolder).GetDirectorySize())}";
-                    if (!String.IsNullOrEmpty(Global.config.Configs[Global.config.CurrentGame].ModLoaderVersion))
-                        stats += $" • DML v{Global.config.Configs[Global.config.CurrentGame].ModLoaderVersion}";
-                    stats += $" • DMM v{version}";
-                    Stats.Text = stats;
-                });
-            }
-        }
-        private async void OnUnchecked(object sender, RoutedEventArgs e)
-        {
-            var checkBox = e.OriginalSource as CheckBox;
-
-            Mod mod = checkBox?.DataContext as Mod;
-
-            if (mod != null)
-            {
-                mod.enabled = false;
-                List<Mod> temp = Global.config.Configs[Global.config.CurrentGame].Loadouts[Global.config.Configs[Global.config.CurrentGame].CurrentLoadout].ToList();
-                foreach (var m in temp)
-                {
-                    if (m.name == mod.name)
-                    {
-                        m.enabled = false;
-                        var configPath = $"{Global.config.Configs[Global.config.CurrentGame].ModsFolder}{Global.s}{mod.name}{Global.s}config.toml";
-                        if (File.Exists(configPath))
-                        {
-                            var configString = File.ReadAllText(configPath);
-                            if (Toml.TryToModel(configString, out TomlTable config, out var diagnostics))
-                            {
-                                if (config.ContainsKey("enabled"))
-                                    config["enabled"] = false;
-                                else
-                                    // Add enabled field to be true if it doesn't exist
-                                    config.Add("enabled", false);
-                                AddInclude(config);
-                                File.WriteAllText(configPath, Toml.FromModel(config));
-                            }
-                            else
-                            {
-                                Global.logger.WriteLine($"{diagnostics[0].Message} for {mod.name}. Rewriting {configPath} with only enabled field", LoggerType.Warning);
-                                // Create config.toml with enabled field to be true if failed to parse
-                                config = new();
-                                config.Add("enabled", false);
-                                AddInclude(config);
-                                File.WriteAllText(configPath, Toml.FromModel(config));
-                            }
-                        }
-                        else
-                        {
-                            // Create config.toml with enabled field to be true and include set, if the user desires
-                            if (!IsWindowOpen<ChoiceWindow>())
-                            {
-                                ConfirmConfigCreation(configPath, m, false);
-                            }
-                            else
-                            {
-                                Global.logger.WriteLine("No config.toml file window triggered but it was already open.", LoggerType.Info);
-                            }
-                        }
-                    }
-                }
-                Global.config.Configs[Global.config.CurrentGame].Loadouts[Global.config.Configs[Global.config.CurrentGame].CurrentLoadout] = new ObservableCollection<Mod>(temp);
-                Global.UpdateConfig();
-                await Task.Run(() => ModLoader.Build());
-                App.Current.Dispatcher.Invoke((Action)delegate
-                {
-                    var stats = $"{Global.ModList.ToList().Where(x => x.enabled).ToList().Count}/{Global.ModList.Count} mods • {Directory.GetFiles(Global.config.Configs[Global.config.CurrentGame].ModsFolder, "*", SearchOption.AllDirectories).Length.ToString("N0")} files • " +
-                    $"{StringConverters.FormatSize(new DirectoryInfo(Global.config.Configs[Global.config.CurrentGame].ModsFolder).GetDirectorySize())}";
-                    if (!String.IsNullOrEmpty(Global.config.Configs[Global.config.CurrentGame].ModLoaderVersion))
-                        stats += $" • DML v{Global.config.Configs[Global.config.CurrentGame].ModLoaderVersion}";
-                    stats += $" • DMM v{version}";
-                    Stats.Text = stats;
-                });
-            }
-        }
-        // Triggered when priority is switched on drag and dropped
-        private async void ModGrid_LoadingRow(object sender, DataGridRowEventArgs e)
-        {
-            Global.UpdateConfig();
-            await Task.Run(() => ModLoader.Build());
-        }
-        private TomlTable AddInclude(TomlTable config)
-        {
-            if (!config.ContainsKey("include"))
-            {
-                config.Add("include", new string[1] { "." });
-            }
-            return config;
-        }
-
-        public static bool IsWindowOpen<T>(string name = "") where T : Window
-        {
-            return string.IsNullOrEmpty(name)
-               ? Application.Current.Windows.OfType<T>().Any()
-               : Application.Current.Windows.OfType<T>().Any(w => w.Name.Equals(name));
-        }
-
-        private void ConfirmConfigCreation(string configPath, Mod m, bool enabled)
-        {
-            var choices = new List<Choice>();
-            choices.Add(new Choice()
-            {
-                OptionText = "Yes",
-                OptionSubText = $"Create a new config.toml file in mod: {m.name} with the default values. (Recommended if you are testing/creating a mod.",
-                Index = 0
-            });
-            choices.Add(new Choice()
-            {
-                OptionText = $"No",
-                OptionSubText = $"Do not create a new config.toml file in mod: {m.name}. (Recommended if you are still installing this mod)",
-                Index = 1
-            });
-            Dispatcher.Invoke(() =>
-            {
-                var choice = new ChoiceWindow(choices, $"No config.toml file found, create one?");
-                choice.ShowDialog();
-                switch (choice.choice)
-                {
-                    case 0:
-                        m.enabled = true;
-                        TomlTable config = new();
-                        config.Add("enabled", enabled);
-                        AddInclude(config);
-                        var isReady = false;
-                        while (!isReady)
-                        {
-                            try
-                            {
-                                File.WriteAllText(configPath, Toml.FromModel(config));
-                                isReady = true;
-                            }
-                            catch (Exception e)
-                            {
-                                // Check if the exception is related to an IO error.
-                                if (e.GetType() != typeof(IOException))
-                                {
-                                    Global.logger.WriteLine($"Couldn't access {configPath} ({e.Message})", LoggerType.Error);
-                                    break;
-                                }
-                            }
-                        }
-                        break;
-                    case 1:
-                        Global.logger.WriteLine($"User chose to not create a config.toml file for the aforementioned mod.", LoggerType.Info);
-                        break;
-                    default:
-                        break;
-                }
-            });
-        }
-
         private bool SetupGame()
         {
             var index = 0;
@@ -629,13 +189,7 @@ namespace DivaModManager
                 {
                     Dispatcher.Invoke(() =>
                     {
-                        // Watch mods folder to detect
-                        ModsWatcher = new FileSystemWatcher(Global.config.Configs[Global.config.CurrentGame].ModsFolder);
-                        ModsWatcher.Created += OnModified;
-                        ModsWatcher.Deleted += OnModified;
-                        ModsWatcher.Renamed += OnModified;
-                        Refresh();
-                        ModsWatcher.EnableRaisingEvents = true;
+                        WatchMods();
                         LaunchButton.IsEnabled = true;
                     });
                 }
@@ -799,6 +353,9 @@ namespace DivaModManager
         private void Window_Closing(object sender, CancelEventArgs e)
         {
             packSession?.CancelRefresh();
+            folderRefresh?.Stop();
+            statsCancellation?.Cancel();
+            ModsWatcher?.Dispose();
             if (WindowState == WindowState.Maximized)
             {
                 Global.config.Height = RestoreBounds.Height;
@@ -842,7 +399,7 @@ namespace DivaModManager
                     }
                 }
         }
-        private async void EditItem_Click(object sender, RoutedEventArgs e)
+        private void EditItem_Click(object sender, RoutedEventArgs e)
         {
             var selectedMods = ModGrid.SelectedItems;
             var temp = new Mod[selectedMods.Count];
@@ -850,12 +407,14 @@ namespace DivaModManager
 
             // Stop refreshing while renaming folders
             ModsWatcher.EnableRaisingEvents = false;
+            var renamed = false;
             foreach (var row in temp)
                 if (row != null)
                 {
                     var previous = row.name;
                     EditWindow ew = new EditWindow(previous, true);
                     ew.ShowDialog();
+                    renamed |= previous != row.name;
                     if (packSession != null && String.Equals(packSession.ModsFolder,
                         Global.config.Configs[Global.config.CurrentGame].ModsFolder, StringComparison.OrdinalIgnoreCase))
                     {
@@ -864,10 +423,8 @@ namespace DivaModManager
                     }
                 }
             ModsWatcher.EnableRaisingEvents = true;
-            Global.UpdateConfig();
-            ModGrid.Items.Refresh();
-
-            await Task.Run(() => ModLoader.Build());
+            if (renamed)
+                SaveRows(Array.Empty<Mod>());
         }
         private void ConfigureModItem_Click(object sender, RoutedEventArgs e)
         {
@@ -877,9 +434,17 @@ namespace DivaModManager
             foreach (var row in temp)
                 if (row != null)
                 {
-                    ConfigureModWindow cmw = new ConfigureModWindow(row);
-                    cmw.ShowDialog();
+                    try
+                    {
+                        var cmw = new ConfigureModWindow(row) { Owner = this };
+                        cmw.ShowDialog();
+                    }
+                    catch (Exception ex) when (ModLoader.IsConfigError(ex))
+                    {
+                        Global.logger.WriteLine($"无法读取 {row.name} 的 config.toml。{ex.Message}", LoggerType.Warning);
+                    }
                 }
+            Refresh();
         }
 
         private void ManageSongsItem_Click(object sender, RoutedEventArgs e)
@@ -899,14 +464,17 @@ namespace DivaModManager
             }
 
             string selectedModRoot = null;
-            if (ModGrid.SelectedItems.Count == 1 && ModGrid.SelectedItem is Mod selectedMod)
+            if (sender is MenuItem && ModGrid.SelectedItems.Count == 1 && ModGrid.SelectedItem is Mod selectedMod)
                 selectedModRoot = Path.Combine(modsFolder, selectedMod.name);
 
             var songManager = new SongManagerWindow(modsFolder, selectedModRoot)
             {
-                Owner = this
+                Owner = this,
+                ArchiveCache = songArchives,
+                ArtworkCachePath = new SongPacks.SongPackStore(modsFolder).ArtworkPath
             };
             songManager.ShowDialog();
+            songArchives = songManager.ArchiveCache;
 
             // Importing a complete song package creates a new mod folder.
             Refresh();
@@ -953,6 +521,7 @@ namespace DivaModManager
             {
                 string[] fileList = (string[])e.Data.GetData(DataFormats.FileDrop, false);
                 await Task.Run(() => ExtractPackages(fileList));
+                Refresh();
             }
             DropBox.Visibility = Visibility.Collapsed;
         }
@@ -1034,6 +603,9 @@ namespace DivaModManager
                         index += 1;
                     }
                     MoveDirectory(folder, path);
+                    var note = ModLoader.RegisterInstall(path);
+                    if (note.Length > 0)
+                        Global.logger.WriteLine(Path.GetFileName(path) + note, LoggerType.Warning);
                 }
                 if (Directory.Exists(temp))
                     Directory.Delete(temp, true);
@@ -2402,6 +1974,7 @@ namespace DivaModManager
                     }
                 });
                 Global.config.Configs[Global.config.CurrentGame].FirstOpen = true;
+                CurrentGame.LauncherOptionConverted = true;
                 Global.UpdateConfig();
                 Global.logger.WriteLine($"If you want to switch the Launch Method, use the dropdown box to the right of the Launch Button", LoggerType.Info);
 
@@ -2409,13 +1982,7 @@ namespace DivaModManager
                 {
                     Dispatcher.Invoke(() =>
                     {
-                        // Watch mods folder to detect
-                        ModsWatcher = new FileSystemWatcher(Global.config.Configs[Global.config.CurrentGame].ModsFolder);
-                        ModsWatcher.Created += OnModified;
-                        ModsWatcher.Deleted += OnModified;
-                        ModsWatcher.Renamed += OnModified;
-                        Refresh();
-                        ModsWatcher.EnableRaisingEvents = true;
+                        WatchMods();
                     });
                 }
             }
@@ -2430,20 +1997,23 @@ namespace DivaModManager
         }
         private void LauncherOptionsBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (!handle)
+            if (!handle && IsLoaded && LauncherOptionsBox.SelectedIndex >= 0 &&
+                CurrentGame.LauncherOptionIndex != LauncherOptionsBox.SelectedIndex)
             {
                 Global.config.Configs[Global.config.CurrentGame].LauncherOptionIndex = LauncherOptionsBox.SelectedIndex;
                 Global.UpdateConfig();
             }
         }
-        private async void LoadoutsBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        private bool resettingLoadout;
+        private void LoadoutsBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (!IsLoaded)
+            if (!IsLoaded || resettingLoadout)
                 return;
             // Change the loadout
             else if (LoadoutBox.SelectedItem != null)
             {
-                Global.config.Configs[Global.config.CurrentGame].CurrentLoadout = LoadoutBox.SelectedItem.ToString();
+                var previous = CurrentGame.CurrentLoadout;
+                CurrentGame.CurrentLoadout = LoadoutBox.SelectedItem.ToString();
 
                 // Create loadout if it doesn't exist
                 if (!Global.config.Configs[Global.config.CurrentGame].Loadouts.ContainsKey(Global.config.Configs[Global.config.CurrentGame].CurrentLoadout))
@@ -2452,9 +2022,24 @@ namespace DivaModManager
                     Global.config.Configs[Global.config.CurrentGame].Loadouts[Global.config.Configs[Global.config.CurrentGame].CurrentLoadout] = new();
 
                 Global.ModList = Global.config.Configs[Global.config.CurrentGame].Loadouts[Global.config.Configs[Global.config.CurrentGame].CurrentLoadout];
-                Refresh();
-                Global.logger.WriteLine($"Loadout changed to {LoadoutBox.SelectedItem}", LoggerType.Info);
-                await Task.Run(() => ModLoader.Build());
+                try
+                {
+                    Refresh(switching: true);
+                    Global.UpdateConfig();
+                    Global.logger.WriteLine($"Loadout changed to {LoadoutBox.SelectedItem}", LoggerType.Info);
+                }
+                catch (Exception ex) when (ModLoader.IsConfigError(ex))
+                {
+                    if (CurrentGame.Loadouts.TryGetValue(previous, out var old))
+                    {
+                        CurrentGame.CurrentLoadout = previous;
+                        Global.ModList = old;
+                        resettingLoadout = true;
+                        try { LoadoutBox.SelectedItem = previous; }
+                        finally { resettingLoadout = false; }
+                    }
+                    Refresh();
+                }
             }
         }
         private void EditLoadouts_Click(object sender, RoutedEventArgs e)
@@ -2580,7 +2165,7 @@ namespace DivaModManager
             }
         }
 
-        private async void SortAlphabeticallyAndGroupEnabled_Click(object sender, RoutedEventArgs e)
+        private void SortAlphabeticallyAndGroupEnabled_Click(object sender, RoutedEventArgs e)
         {
             DataGridColumnHeader colHeader = sender as DataGridColumnHeader;
             if (colHeader != null)
@@ -2597,15 +2182,9 @@ namespace DivaModManager
                     Global.ModList = new ObservableCollection<Mod>(Global.ModList.ToList().OrderByDescending(x => x.enabled).ToList());
                     Global.logger.WriteLine("Moved all enabled mods to the top!", LoggerType.Info);
                 }
-                await Task.Run(() =>
-                {
-                    App.Current.Dispatcher.Invoke((Action)delegate
-                    {
-                        ModGrid.ItemsSource = Global.ModList;
-                    });
-                });
-                Global.UpdateConfig();
-                await Task.Run(() => ModLoader.Build());
+                else return;
+                BindRows(Global.ModList);
+                SaveRows(Array.Empty<Mod>());
             }
             e.Handled = true;
         }
@@ -2660,13 +2239,11 @@ namespace DivaModManager
 
         private void ModGrid_PreviewKeyDown(object sender, KeyEventArgs e)
         {
-            if (e.Key == Key.Space && ModGrid.CurrentColumn.Header.ToString() != "Enabled")
-                foreach (var item in ModGrid.SelectedItems)
-                {
-                    var checkbox = ModGrid.Columns[0].GetCellContent(item) as CheckBox;
-                    if (checkbox != null)
-                        checkbox.IsChecked = !checkbox.IsChecked;
-                }
+            if (e.Key != Key.Space || Keyboard.Modifiers != ModifierKeys.None)
+                return;
+            e.Handled = true;
+            if (!e.IsRepeat)
+                SetEnabled(ModGrid.SelectedItems.OfType<Mod>().ToArray());
         }
     }
 }

@@ -224,6 +224,226 @@ public sealed class SongArtworkServiceTests
     }
 
     [Fact]
+    public async Task LargeCompressedSpriteCanBeProbedAndPreviewedAcrossSeveralReads()
+    {
+        using var workspace = new ArtworkWorkspace();
+        workspace.CreateJacketOnlyArchive(45, compressed: true, edge: 512);
+        var song = workspace.CreateSong(45);
+        var service = new SongArtworkService(workspace.ModsRoot);
+
+        Assert.True(service.ProbeAvailability(song, SongArtworkKind.Jacket));
+        var preview = await service.LoadPreviewAsync(song, SongArtworkKind.Jacket);
+
+        Assert.True(preview.IsAvailable, preview.Message);
+        using var bitmap = LoadPng(preview.PngBytes);
+        AssertColor(bitmap.GetPixel(0, 0), Color.Cyan);
+        AssertColor(bitmap.GetPixel(511, 511), Color.Cyan);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void IncompleteTextureIsNotReportedAsUsableArtwork(bool compressed)
+    {
+        using var workspace = new ArtworkWorkspace();
+        workspace.CreateJacketOnlyArchive(45, compressed, edge: 512);
+        var path = Path.Combine(workspace.ModRoot, "rom", "2d", "spr_sel_pv45.farc");
+        using (var file = File.OpenWrite(path))
+            file.SetLength(file.Length / 2);
+
+        var service = new SongArtworkService(workspace.ModsRoot);
+        Assert.False(service.ProbeAvailability(workspace.CreateSong(45), SongArtworkKind.Jacket));
+    }
+
+    [Fact]
+    public async Task TemplatesNeedTheRightKindAndAnIndexedPerSongSet()
+    {
+        using var workspace = new ArtworkWorkspace();
+        var song = workspace.CreateSong(9042);
+        var service = new SongArtworkService(workspace.ModsRoot);
+        workspace.CreateIndexedJacketProvider("Demo", 9042, "9042", Color.Red, false, true, internalLabel: "SONG_JK001");
+        Assert.True(service.ProbeAvailability(song, SongArtworkKind.Jacket));
+        Assert.True((await service.LoadPreviewAsync(song, SongArtworkKind.Jacket)).IsAvailable);
+        Assert.False(service.ProbeAvailability(song, SongArtworkKind.Background));
+        File.Delete(Path.Combine(workspace.ModRoot, "rom", "2d", "mod_spr_db.bin"));
+        service = new SongArtworkService(workspace.ModsRoot);
+        Assert.False(service.ProbeAvailability(song, SongArtworkKind.Jacket));
+        workspace.CreateIndexedJacketProvider("Demo", 9042, "9042", Color.Red, false, true, internalLabel: "SONG_BG001");
+        service = new SongArtworkService(workspace.ModsRoot);
+        Assert.False(service.ProbeAvailability(song, SongArtworkKind.Jacket));
+    }
+
+    [Fact]
+    public void WarmRefreshReusesOnlyUnchangedAndReadableArchiveStructure()
+    {
+        using var workspace = new ArtworkWorkspace();
+        workspace.CreateSharedThumbnailArchive();
+        var song = workspace.CreateSong(42);
+        var first = new SongArtworkService(workspace.ModsRoot);
+        Assert.True(first.ProbeAvailability(song, SongArtworkKind.Thumbnail));
+        var known = new SongArtworkService.ArchiveCache(first);
+        var second = new SongArtworkService(workspace.ModsRoot);
+        known.Restore(second);
+        Assert.True(second.ProbeAvailability(song, SongArtworkKind.Thumbnail));
+        Assert.Equal(0, second.ArchiveSnapshotBuildCount);
+        var archive = Path.Combine(workspace.ModRoot, "rom", "2d", "spr_sel_pvtmb_test.farc");
+        var before = File.ReadAllBytes(archive);
+        File.WriteAllBytes(archive, new byte[before.Length]);
+        File.SetLastWriteTimeUtc(archive, DateTime.UtcNow.AddMinutes(-2));
+        Assert.False(second.ProbeAvailability(song, SongArtworkKind.Thumbnail));
+        Assert.True(second.ArchiveSnapshotBuildCount > 0);
+        var third = new SongArtworkService(workspace.ModsRoot);
+        new SongArtworkService.ArchiveCache(second).Restore(third);
+        Assert.False(third.ProbeAvailability(song, SongArtworkKind.Thumbnail));
+        Assert.True(third.ArchiveSnapshotBuildCount > 0);
+    }
+
+    [Fact]
+    public void ArtworkGeometryPersistsAcrossRestartsWithoutEnablingTrackingOrStoringFolders()
+    {
+        using var workspace = new ArtworkWorkspace();
+        workspace.CreateJacketOnlyArchive(45, compressed: true, edge: 512);
+        var store = new SongPacks.SongPackStore(workspace.ModsRoot, workspace.BackupRoot);
+        var song = workspace.CreateSong(45);
+        var scan = new SongArtworkService(workspace.ModsRoot);
+        Assert.True(scan.ProbeAvailability(song, SongArtworkKind.Jacket));
+        new SongArtworkService.ArchiveCache(scan).Save(store.ArtworkPath);
+
+        Assert.False(store.IsEnabled);
+        Assert.True(new FileInfo(store.ArtworkPath).Length < 4096);
+        Assert.DoesNotContain(Path.GetFileName(workspace.Root), File.ReadAllText(store.ArtworkPath));
+        var cache = SongArtworkService.ArchiveCache.Read(workspace.ModsRoot, store.ArtworkPath);
+        Assert.NotNull(cache);
+        var restarted = new SongArtworkService(workspace.ModsRoot);
+        cache!.Restore(restarted);
+        Assert.True(restarted.ProbeAvailability(song, SongArtworkKind.Jacket));
+        Assert.Equal(0, restarted.ArchiveSnapshotBuildCount);
+
+        var archive = Path.Combine(workspace.ModRoot, "rom", "2d", "spr_sel_pv45.farc");
+        File.WriteAllBytes(archive, new byte[new FileInfo(archive).Length]);
+        File.SetLastWriteTimeUtc(archive, DateTime.UtcNow.AddMinutes(-5));
+        var changed = new SongArtworkService(workspace.ModsRoot);
+        cache.Restore(changed);
+        Assert.False(changed.ProbeAvailability(song, SongArtworkKind.Jacket));
+        Assert.True(changed.ArchiveSnapshotBuildCount > 0);
+    }
+
+    [Theory]
+    [InlineData("bad json")]
+    [InlineData("null")]
+    [InlineData("{\"test\":null}")]
+    [InlineData("{\"test\":{}}")]
+    public void DamagedOrInaccessibleGeometryCacheDoesNotPreventFreshScans(string bad)
+    {
+        using var workspace = new ArtworkWorkspace();
+        var path = Path.Combine(workspace.Root, "artwork.json");
+        File.WriteAllText(path, bad);
+        Assert.Null(SongArtworkService.ArchiveCache.Read(workspace.ModsRoot, path));
+        workspace.CreateJacketOnlyArchive(45);
+        var scan = new SongArtworkService(workspace.ModsRoot);
+        Assert.True(scan.ProbeAvailability(workspace.CreateSong(45), SongArtworkKind.Jacket));
+        new SongArtworkService.ArchiveCache(scan).Save(Path.Combine(path, "data.json"));
+        Assert.Equal(bad, File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void IndependentRegisteredSetIsNotMissingWhenMergedCacheAlsoHasAPlaceholder()
+    {
+        using var workspace = new ArtworkWorkspace();
+        workspace.CreateSharedThumbnailArchive();
+        var merger = workspace.CreateThumbnailCache(42, 43);
+        var dir = Path.Combine(workspace.ModRoot, "rom", "2d");
+        using var db = new SpriteDatabase();
+        var set = new SpriteSetInfo { Id = 99, Name = "TEST", FileName = "spr_sel_pvtmb_test.bin" };
+        set.Sprites.Add(new SpriteInfo { Name = "SPR_SEL_PVTMB_042", Id = 42, Index = 0 });
+        db.SpriteSets.Add(set);
+        db.Save(Path.Combine(dir, "mod_spr_db.bin"));
+        File.WriteAllText(Path.Combine(workspace.ModRoot, "config.toml"), "include=['.']");
+        var service = new SongArtworkService(workspace.ModsRoot);
+        var pack = new LibraryPack(workspace.ModRoot, "Shared", "", "", true, 2);
+        var tracks = new[] { 42, 43 }.Select(id => new LibrarySong(workspace.CreateSong(id), pack)).ToArray();
+        foreach (var track in tracks)
+            track.Entry.ThumbnailExists = service.ProbeAvailability(track.Entry, SongArtworkKind.Thumbnail);
+        Assert.True(tracks[0].Entry.ThumbnailExists);
+        service.InspectBindings(tracks, default, merger);
+        Assert.Contains(tracks[0].Findings, f => f.Kind == SongConcern.None && f.Title.Contains("独立小图标"));
+        Assert.False(tracks[0].Has(SongConcern.Artwork));
+        Assert.Contains(tracks[1].Findings, f => f.Kind == SongConcern.Artwork && f.Title.Contains("占位图"));
+
+        File.Delete(Path.Combine(merger, "rom", "2d", "mod_spr_db.bin"));
+        tracks[1].Findings.Clear();
+        new SongArtworkService(workspace.ModsRoot).InspectBindings(tracks, default, merger);
+        Assert.DoesNotContain(tracks[1].Findings, f => f.Title.Contains("占位图"));
+    }
+
+    [Fact]
+    public async Task DisplacedNumericThumbnailCanBePreviewedWithoutEditingItsNeighbor()
+    {
+        using var workspace = new ArtworkWorkspace();
+        workspace.CreateSharedThumbnailArchive();
+        var dir = Path.Combine(workspace.ModRoot, "rom", "2d");
+        using var db = new SpriteDatabase();
+        var set = new SpriteSetInfo { Id = 1, Name = "TEST", FileName = "spr_sel_pvtmb_test.bin" };
+        set.Sprites.Add(new SpriteInfo { Name = "SPR_SEL_PVTMB_042", Id = 42, Index = 1 });
+        db.SpriteSets.Add(set);
+        db.Save(Path.Combine(dir, "mod_spr_db.bin"));
+        File.WriteAllText(Path.Combine(workspace.ModRoot, "config.toml"), "include=[\".\"]");
+        var song = workspace.CreateSong(42);
+        var service = new SongArtworkService(workspace.ModsRoot);
+        Assert.True(service.ProbeAvailability(song, SongArtworkKind.Thumbnail));
+        var track = new LibrarySong(song, new LibraryPack(workspace.ModRoot, "Shared", "", "", true, 1));
+        service.InspectBindings(new[] { track }, default);
+        Assert.Contains(track.Findings, f => f.Title.Contains("登记位置"));
+        var preview = await service.LoadPreviewAsync(song, SongArtworkKind.Thumbnail);
+        Assert.True(preview.IsAvailable);
+        Assert.False(preview.CanReplace);
+        using var bitmap = LoadPng(preview.PngBytes);
+        AssertColor(bitmap.GetPixel(0, 0), Color.Red);
+        var result = await service.ReplaceAsync(song, SongArtworkKind.Thumbnail, workspace.CreateReplacementImage(Color.Yellow));
+        Assert.False(result.Success);
+    }
+
+    [Fact]
+    public void SameSpriteIdForDifferentSongsReportsBothProvidersButRespectsPriorityExclusions()
+    {
+        using var workspace = new ArtworkWorkspace();
+        workspace.CreateIndexedJacketProvider("First", 9042, "9042", Color.Red, false);
+        workspace.CreateIndexedJacketProvider("Other", 9043, "9043", Color.Blue, false);
+        var pack = new LibraryPack(workspace.ModRoot, "Demo", "1", "Author", true, 1);
+        var rows = new[] { 9042, 9043 }.Select(id => new LibrarySong(workspace.CreateSong(id), pack)).ToArray();
+        new SongArtworkService(workspace.ModsRoot).InspectBindings(rows, default);
+        Assert.All(rows, song =>
+        {
+            Assert.True(song.Has(SongConcern.Conflict));
+            Assert.Contains(song.Findings, f => f.Title.Contains("Sprite 编号") && f.Advice.Contains("First") && f.Advice.Contains("Other"));
+            Assert.Contains(song.Findings, f => f.Title.Contains("SpriteSet 编号"));
+            song.Findings.Clear();
+        });
+
+        File.WriteAllText(Path.Combine(workspace.Root, "config.toml"), "priority=[\"First\"]");
+        var ordered = new SongArtworkService(workspace.ModsRoot);
+        ordered.InspectBindings(rows, default);
+        Assert.All(rows, song => Assert.False(song.Has(SongConcern.Conflict)));
+        Assert.True(ordered.ProbeAvailability(rows[0].Entry, SongArtworkKind.Jacket));
+        Assert.False(ordered.ProbeAvailability(rows[1].Entry, SongArtworkKind.Jacket));
+    }
+
+    [Fact]
+    public void DatabaseNameAndArchiveHeaderAloneDoNotProveTheSpriteExists()
+    {
+        using var workspace = new ArtworkWorkspace();
+        workspace.CreateIndexedJacketProvider("Bad art", 9042, "9042", Color.Red, false);
+        var path = Path.Combine(workspace.ModsRoot, "Bad art", "rom", "2d", "spr_sel_pv9042.farc");
+        using (var archive = new FarcArchive())
+        using (var data = new MemoryStream(new byte[24]))
+        {
+            archive.Add("spr_sel_pv9042.bin", data, true, ConflictPolicy.Replace);
+            archive.Save(path);
+        }
+        Assert.False(new SongArtworkService(workspace.ModsRoot).ProbeAvailability(workspace.CreateSong(9042), SongArtworkKind.Jacket));
+    }
+
+    [Fact]
     public void GlobalDatabaseIndexCachesPositiveNegativeAndRawAliasLookups()
     {
         using var workspace = new ArtworkWorkspace();
@@ -433,6 +653,26 @@ public sealed class SongArtworkServiceTests
             using var archive = new FarcArchive();
             archive.Add("spr_sel_pvtmb_test.bin", spriteBytes, true, ConflictPolicy.Replace);
             archive.Save(Path.Combine(ModRoot, "rom", "2d", "spr_sel_pvtmb_test.farc"));
+        }
+
+        public string CreateThumbnailCache(params int[] ids)
+        {
+            const string fileName = "spr_sel_pvtmb.bin";
+            const string archiveName = "spr_sel_pvtmb.farc";
+            var root = Path.Combine(ModsRoot, "! MegaMixThumbnailManager");
+            var dir = Directory.CreateDirectory(Path.Combine(root, "rom", "2d")).FullName;
+            File.WriteAllText(Path.Combine(root, "config.toml"), "include=['.']");
+            var texture = new Texture(516, 132, TextureFormat.RGBA8);
+            SaveThumbnailArchive(archiveName, fileName, texture, ids.Select(id =>
+                new Sprite { Name = id.ToString("D3"), TextureIndex = 0, X = 2, Y = 2, Width = 512, Height = 128 }).ToArray());
+            File.Move(Path.Combine(ModRoot, "rom", "2d", archiveName), Path.Combine(dir, archiveName));
+            using var db = new SpriteDatabase();
+            var set = new SpriteSetInfo { Id = 4527, Name = "SPR_SEL_PVTMB", FileName = fileName };
+            for (ushort i = 0; i < ids.Length; i++)
+                set.Sprites.Add(new SpriteInfo { Name = $"SPR_SEL_PVTMB_{ids[i]:D3}", Id = 7000u + i, Index = i });
+            db.SpriteSets.Add(set);
+            db.Save(Path.Combine(dir, "mod_spr_db.bin"));
+            return root;
         }
 
         public void CreateMismatchedDatabaseArchive(int pvId)
@@ -648,9 +888,9 @@ public sealed class SongArtworkServiceTests
                 });
         }
 
-        public void CreateJacketOnlyArchive(int pvId)
+        public void CreateJacketOnlyArchive(int pvId, bool compressed = false, int edge = 8)
         {
-            var texture = CreateRgbaTexture(8, 8, (_, _) => Color.Cyan);
+            var texture = CreateRgbaTexture(edge, edge, (_, _) => Color.Cyan);
             var spriteSet = new SpriteSet();
             spriteSet.TextureSet.Textures.Add(texture);
             spriteSet.Sprites.Add(new Sprite
@@ -659,14 +899,14 @@ public sealed class SongArtworkServiceTests
                 TextureIndex = 0,
                 X = 0,
                 Y = 0,
-                Width = 8,
-                Height = 8
+                Width = edge,
+                Height = edge
             });
 
             using var spriteBytes = new MemoryStream();
             spriteSet.Save(spriteBytes, true);
             spriteBytes.Position = 0;
-            using var archive = new FarcArchive();
+            using var archive = new FarcArchive { IsCompressed = compressed };
             archive.Add($"spr_sel_pv{pvId}.bin", spriteBytes, true, ConflictPolicy.Replace);
             archive.Save(Path.Combine(ModRoot, "rom", "2d", $"spr_sel_pv{pvId}.farc"));
         }
@@ -678,7 +918,8 @@ public sealed class SongArtworkServiceTests
             Color color,
             bool includeNonExactFallback,
             bool local = false,
-            bool enabled = true)
+            bool enabled = true,
+            string? internalLabel = null)
         {
             var providerRoot = local ? ModRoot : Path.Combine(ModsRoot, providerName);
             var twoD = Path.Combine(providerRoot, "rom", "2d");
@@ -687,7 +928,7 @@ public sealed class SongArtworkServiceTests
             {
                 File.WriteAllText(
                     Path.Combine(providerRoot, "config.toml"),
-                    $"enabled = {enabled.ToString().ToLowerInvariant()}\n");
+                    $"enabled = {enabled.ToString().ToLowerInvariant()}\ninclude = [\".\"]\n");
             }
             var setFileName = $"spr_sel_pv{rawPvId}.bin";
             var spriteName = $"SPR_SEL_PV{rawPvId}_SONG_JK{rawPvId}";
@@ -696,7 +937,7 @@ public sealed class SongArtworkServiceTests
             spriteSet.TextureSet.Textures.Add(texture);
             spriteSet.Sprites.Add(new Sprite
             {
-                Name = spriteName,
+                Name = internalLabel ?? spriteName,
                 TextureIndex = 0,
                 X = 0,
                 Y = 0,

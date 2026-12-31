@@ -19,6 +19,10 @@
         <Border Background="#151A1D" BorderBrush="{StaticResource Rule}" BorderThickness="0,0,0,1" Padding="20,14">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="MatchButton" Content="批量关联" Click="Match_Click" Margin="0,0,8,0"
+                            ToolTip="核对未关联的本地目录与两个站点的发布页。可先同步完整目录，勾选并确认后才保存。"/>
+                    <Button x:Name="PreviewArchiveButton" Click="PreviewArchive_Click" Content="试听本地压缩包"
+                            ToolTip="选择本地 ZIP、7z 或 RAR 曲包，直接查看曲目和试听，无需安装。" Margin="0,0,8,0"/>
                     <Button x:Name="FullButton" Click="Full_Click" Margin="0,0,8,0" Content="同步完整目录"
                             ToolTip="从 GameBanana 和 Diva 云盘补齐较早的发布页，方便关联已有曲包。首次同步可能需要几分钟。"/>
                     <Button x:Name="RefreshButton" Click="Refresh_Click" Style="{StaticResource Primary}" MinWidth="92" Content="刷新动态"/>
@@ -167,6 +171,8 @@
                                 </Grid>
                                 <TextBlock x:Name="VersionHint" Style="{StaticResource Note}" Margin="0,9,0,0" LineHeight="18"/>
                                 <WrapPanel Margin="-6,5,0,-5">
+                                    <Button x:Name="PlaylistButton" Style="{StaticResource Link}" Click="Playlist_Click"
+                                            FontWeight="SemiBold" Content="▶  曲目与试听" ToolTip="读取已安装曲包的歌曲，试听包内音轨"/>
                                     <Button x:Name="LinkButton" Style="{StaticResource Link}" Click="Link_Click"/>
                                     <Button x:Name="RecordButton" Style="{StaticResource Link}" Click="Record_Click" Content="记录已装版本"/>
                                     <Button x:Name="LocalButton" Style="{StaticResource Link}" Click="Local_Click" Content="打开目录"/>
@@ -188,7 +194,9 @@
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <Grid Margin="0,0,0,6">
-                                            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
                                             <Button HorizontalContentAlignment="Stretch" Padding="10,7"
                                                     Background="#263035" BorderBrush="#37454A" Click="Source_Click"
                                                     ToolTip="{Binding BrowserTip}" AutomationProperties.Name="{Binding BrowserTip}">
@@ -203,7 +211,11 @@
                                                     </StackPanel>
                                                 </DockPanel>
                                             </Button>
-                                            <Button Grid.Column="1" Margin="7,0,0,0" MinWidth="108" Style="{StaticResource Primary}"
+                                            <Button Grid.Column="1" Margin="6,0,0,0" Padding="9,7" Click="DownloadPreview_Click"
+                                                    Content="下载试听" Foreground="{StaticResource Accent}"
+                                                    Visibility="{Binding DownloadVisibility}"
+                                                    ToolTip="下载完整包到临时目录，查看曲目并试听。确认安装后才会改动 Mods。"/>
+                                            <Button Grid.Column="2" Margin="6,0,0,0" MinWidth="94" Style="{StaticResource Primary}"
                                                     Content="{Binding Action}" Visibility="{Binding DownloadVisibility}"
                                                     ToolTip="{Binding DownloadTip}" Click="Download_Click"/>
                                         </Grid>
@@ -229,6 +241,9 @@
                     <DockPanel>
                         <Button x:Name="ImportButton" DockPanel.Dock="Right" MinWidth="107"
                                 Click="Import_Click" Margin="12,0,0,0" VerticalAlignment="Center" Padding="12,9"/>
+                        <Button x:Name="PreviewImportButton" DockPanel.Dock="Right" Style="{StaticResource Link}"
+                                Click="PreviewImport_Click" Content="先试听" ToolTip="先试听本地压缩包，再决定是否导入此曲包"
+                                VerticalAlignment="Center" Margin="6,0,0,0"/>
                         <StackPanel VerticalAlignment="Center">
                             <TextBlock x:Name="ImportHint" FontWeight="SemiBold" TextWrapping="Wrap"/>
                             <TextBlock Text="也可拖入 ZIP、7z、RAR 或曲包目录" Style="{StaticResource Note}" Margin="0,3,0,0"/>

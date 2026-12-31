@@ -1,7 +1,7 @@
 using Microsoft.Win32;
+using DivaModManager.SongPacks;
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
@@ -18,12 +18,14 @@ namespace DivaModManager.UI
 {
     public partial class SongManagerWindow : Window
     {
-        private readonly ObservableCollection<SongRow> songs = new ObservableCollection<SongRow>();
+        private SongRow[] songs = Array.Empty<SongRow>();
         private readonly SongEditService editService = new SongEditService();
         private readonly SongRunStatusOverrideStore runStatusOverrideStore = new SongRunStatusOverrideStore();
         private SongArtworkService artworkService;
+        internal SongArtworkService.ArchiveCache ArchiveCache { get; set; }
+        internal string ArtworkCachePath { get; set; }
         private readonly string modsFolder;
-        private readonly string selectedModRoot;
+        private string selectedModRoot;
 
         private ICollectionView songsView;
         private CancellationTokenSource scanCancellation;
@@ -53,17 +55,20 @@ namespace DivaModManager.UI
             this.modsFolder = modsFolder ?? String.Empty;
             this.selectedModRoot = NormalizePath(selectedModRoot);
             artworkService = new SongArtworkService(this.modsFolder, editService);
-            SelectedModScopeButton.IsEnabled = !String.IsNullOrWhiteSpace(this.selectedModRoot);
-            SelectedModScopeButton.ToolTip = SelectedModScopeButton.IsEnabled
-                ? $"只显示 {Path.GetFileName(this.selectedModRoot)} 中的歌曲"
-                : "打开窗口时未选择模组";
+            AudioBar.Step += StepTrack;
+            AudioBar.Changed += () => SongGrid.Tag = AudioBar.Playing ? "Playing" : null;
+            AudioBar.VoiceSelected += file =>
+            {
+                if (file != null && SongGrid.SelectedItem is SongRow row)
+                {
+                    AudioSource.Text = SongCatalogService.DescribeSource(modsFolder, row.Entry.ModRoot, file.Path);
+                    LocateAudio.Tag = file.Path;
+                }
+            };
+            Width = Math.Max(MinWidth, Math.Min(Width, SystemParameters.WorkArea.Width - 30));
+            Height = Math.Max(MinHeight, Math.Min(Height, SystemParameters.WorkArea.Height - 30));
 
-            if (SelectedModScopeButton.IsEnabled)
-                SelectedModScopeButton.IsChecked = true;
-
-            songsView = CollectionViewSource.GetDefaultView(songs);
-            songsView.Filter = FilterSong;
-            SongGrid.ItemsSource = songsView;
+            songsView = new ListCollectionView(Array.Empty<SongRow>());
             InitializeFilterOptions();
             JacketArtworkButton.IsChecked = true;
             initialized = true;
@@ -97,7 +102,7 @@ namespace DivaModManager.UI
             artworkPreviewCancellation?.Dispose();
         }
 
-        private async Task RefreshSongsAsync()
+        private async Task RefreshSongsAsync(bool verifyAudio = false, bool forceArtwork = false)
         {
             if (isBusy)
                 return;
@@ -105,7 +110,7 @@ namespace DivaModManager.UI
             SetBusyState(true);
             try
             {
-                await ReloadSongsAsync();
+                await ReloadSongsAsync(verifyAudio, forceArtwork);
             }
             finally
             {
@@ -113,7 +118,7 @@ namespace DivaModManager.UI
             }
         }
 
-        private async Task<bool> ReloadSongsAsync()
+        private async Task<bool> ReloadSongsAsync(bool verifyAudio = false, bool forceArtwork = false)
         {
             CancelArtworkPreview();
             scanCancellation?.Cancel();
@@ -122,42 +127,63 @@ namespace DivaModManager.UI
             var cancellationToken = scanCancellation.Token;
             var selectedKey = GetSelectionKey(SongGrid.SelectedItem as SongRow);
 
-            SetListState(ListState.Loading, "正在扫描歌曲…", "正在读取 MEGA39+ Custom Songs 数据库和关联资源");
-            StatusText.Text = "正在扫描歌曲模组…";
+            SetListState(ListState.Loading, verifyAudio ? "正在深度检查…" : "正在扫描曲包…", "正在核对加载配置、歌曲数据库和关联资源");
+            StatusText.Text = "正在扫描本地曲包…";
+            CancelScanButton.Visibility = Visibility.Visible;
 
             try
             {
                 ValidateModsFolder();
-                var entries = await ScanCatalogAsync(modsFolder, cancellationToken);
-                cancellationToken.ThrowIfCancellationRequested();
-                artworkService = new SongArtworkService(modsFolder, editService);
-
-                songs.Clear();
-                foreach (var entry in entries.OrderBy(item => item.PvId).ThenBy(item => item.ModName))
+                var progress = new Progress<string>(message =>
                 {
-                    if (!entry.IsOrphanResourceEntry)
-                        runStatusOverrideStore.Apply(entry);
-                    songs.Add(new SongRow(entry));
-                }
-
-                RefreshDifficultyFilterOptions(entries);
-                songsView.Refresh();
+                    if (!cancellationToken.IsCancellationRequested && isBusy)
+                        StateMessageText.Text = StatusText.Text = message;
+                });
+                var (scanned, cache) = await Task.Run(() =>
+                {
+                    var previous = forceArtwork ? null : ArchiveCache ??
+                        SongArtworkService.ArchiveCache.Read(modsFolder, ArtworkCachePath);
+                    var scan = SongCatalogService.ScanLibrary(modsFolder, cancellationToken, editService,
+                        verifyAudio, progress, previous);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var current = new SongArtworkService.ArchiveCache(scan.Artwork);
+                    if (previous?.Count != current.Count || scan.Artwork.ArchiveSnapshotBuildCount != 0)
+                        current.Save(ArtworkCachePath);
+                    return (scan, current);
+                }, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                library = scanned;
+                artworkService = library.Artwork;
+                ArchiveCache = cache;
+                updating = true;
+                songs = library.Songs.Select(track =>
+                {
+                    if (!track.Entry.IsOrphanResourceEntry)
+                        runStatusOverrideStore.Apply(track.Entry);
+                    return new SongRow(track);
+                }).ToArray();
+                RefreshDifficultyFilterOptions(library.Songs.Select(song => song.Entry));
+                RefreshPacks();
+                // Swap in a complete result. Mutating a bound ObservableCollection
+                // while its view defers refresh breaks WPF selection currency.
+                songsView = new ListCollectionView(songs) { Filter = FilterSong };
+                ApplySort();
+                SongGrid.ItemsSource = songsView;
+                updating = false;
                 RestoreSelection(selectedKey);
                 UpdateViewSummary();
-                var songCount = songs.Count(row => !row.Entry.IsOrphanResourceEntry);
-                var orphanCount = songs
-                    .SelectMany(row => row.Entry.OrphanResources)
-                    .Select(resource => resource.Path)
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .Count();
-                StatusText.Text = orphanCount > 0
-                    ? $"扫描完成，共识别 {songCount} 首歌曲、{orphanCount} 个废案资源"
-                    : $"扫描完成，共识别 {songCount} 首歌曲";
+                var count = songs.Count(row => row.Playable);
+                StatusText.Text = verifyAudio ? $"深度检查完成  ·  已检查 {count} 条可试听记录的选歌片段  ·  {library.OrderNote}" :
+                    $"{library.OrderNote}  ·  深度检查可静音验证选歌片段";
                 return true;
             }
             catch (OperationCanceledException)
             {
-                // Closing the window or starting a newer scan cancels this scan.
+                StatusText.Text = "已取消检查，保留上次扫描结果。";
+                if (library != null)
+                    UpdateViewSummary();
+                else
+                    SetListState(ListState.Empty, "已取消检查", "重新扫描以读取曲包。", true);
                 return false;
             }
             catch (Exception exception)
@@ -167,11 +193,11 @@ namespace DivaModManager.UI
                 Global.logger?.WriteLine($"扫描自定义歌曲失败。({exception})", LoggerType.Error);
                 return false;
             }
-        }
-
-        private static Task<IReadOnlyList<SongEntry>> ScanCatalogAsync(string folder, CancellationToken cancellationToken)
-        {
-            return SongCatalogService.ScanModsAsync(folder, cancellationToken);
+            finally
+            {
+                updating = false;
+                CancelScanButton.Visibility = Visibility.Collapsed;
+            }
         }
 
         private bool FilterSong(object item)
@@ -179,8 +205,9 @@ namespace DivaModManager.UI
             if (item is not SongRow row)
                 return false;
 
-            if (SelectedModScopeButton.IsChecked == true &&
-                !PathsEqual(row.Entry.ModRoot, selectedModRoot))
+            if ((!String.IsNullOrEmpty(selectedModRoot) && !PathsEqual(row.Entry.ModRoot, selectedModRoot)) ||
+                !row.Track.Has(concern) || samePv.HasValue && row.PvId != samePv ||
+                !row.Track.Pack.Matches(PackSearch.Text))
             {
                 return false;
             }
@@ -222,6 +249,8 @@ namespace DivaModManager.UI
             if (!initialized)
                 return;
 
+            if (!updating)
+                samePv = null;
             var hasSearch = !String.IsNullOrWhiteSpace(SearchBox.Text);
             SearchPlaceholder.Visibility = hasSearch ? Visibility.Collapsed : Visibility.Visible;
             ClearSearchButton.Visibility = hasSearch ? Visibility.Visible : Visibility.Collapsed;
@@ -234,12 +263,6 @@ namespace DivaModManager.UI
             SearchBox.Focus();
         }
 
-        private void ScopeButton_Checked(object sender, RoutedEventArgs e)
-        {
-            if (initialized)
-                RefreshFilteredView();
-        }
-
         private void FilterComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (initialized)
@@ -248,6 +271,8 @@ namespace DivaModManager.UI
 
         private void RefreshFilteredView()
         {
+            if (updating || !initialized || library == null)
+                return;
             songsView.Refresh();
             UpdateViewSummary();
         }
@@ -256,7 +281,8 @@ namespace DivaModManager.UI
         {
             var visibleRows = songsView.Cast<SongRow>().ToArray();
             var visibleCount = visibleRows.Length;
-            var songCount = visibleRows.Count(row => !row.Entry.IsOrphanResourceEntry);
+            var songCount = visibleRows.Where(row => !row.Entry.IsOrphanResourceEntry && !row.Entry.IsMetadataFragment)
+                .Select(row => row.PvId).Distinct().Count();
             var orphanCount = visibleRows
                 .SelectMany(row => row.Entry.OrphanResources)
                 .Select(resource => resource.Path)
@@ -266,33 +292,56 @@ namespace DivaModManager.UI
                 ? $"{songCount} 首 · {orphanCount} 个废案"
                 : $"{songCount} 首歌曲";
 
+            var pack = SelectedPack;
+            ScopeTitle.Text = samePv.HasValue ? $"PV {samePv} 的全部来源" : pack?.Name ?? "全部曲包";
+            ScopeSummary.Text = pack?.Caption ?? (String.IsNullOrWhiteSpace(PackSearch.Text)
+                ? "可按歌名、资源文件或检查提示搜索" : $"已筛选 {PackList.Items.Count} 个曲包");
+            ScopeTitle.ToolTip = pack?.Details;
+            ScopeSummary.ToolTip = ScopeSummary.Text;
             if (visibleCount == 0)
             {
-                var filtered = songs.Count > 0;
+                var filtered = library?.Packs.Count > 0;
                 SetListState(
                     ListState.Empty,
-                    filtered ? "没有匹配的歌曲" : "未找到 Custom Songs",
-                    filtered ? "请调整搜索、难度、星级或显示范围" : "可导入完整的 MEGA39+ 歌曲包");
+                    pack?.Songs.Count == 0 ? "曲包中未识别到歌曲" : filtered ? "没有匹配的歌曲" : "未找到本地曲包",
+                    pack?.Songs.Count == 0 ? "请查看右侧的目录和配置检查。" :
+                    filtered ? "请调整筛选条件或选择左侧曲包查看配置问题。" : "可导入完整的 MEGA39+ 曲包");
+                UpdateSelectionDetails(null);
             }
             else
             {
                 SetListState(ListState.Ready, String.Empty, String.Empty);
                 if (SongGrid.SelectedItem == null)
                     SongGrid.SelectedIndex = 0;
+                AudioBar.EnableSteps(visibleRows.Count(row => row.Playable) > 1);
             }
         }
 
         private void SongGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
+            if (updating)
+                return;
+            DetailsScroller.ScrollToHome();
             UpdateSelectionDetails(SongGrid.SelectedItem as SongRow);
         }
 
         private void UpdateSelectionDetails(SongRow row)
         {
             var hasSelection = row != null && !isBusy;
+            ShowDiagnostics(row);
+            if (hasSelection && !row.Entry.IsOrphanResourceEntry)
+            {
+                AudioBar.Visibility = Visibility.Visible;
+                AudioBar.SetSongs(row.Track.Audio, PreviewTrack.ExplainMissing(row.Entry), row.Entry.PreviewStart);
+            }
+            else
+            {
+                AudioBar.Visibility = Visibility.Collapsed;
+                _ = AudioBar.StopAsync();
+            }
             var isSongPatch = row?.Entry.IsSongPatch == true;
             var isOrphanResourceEntry = row?.Entry.IsOrphanResourceEntry == true;
-            var isReadOnlyEntry = isSongPatch || isOrphanResourceEntry;
+            var isReadOnlyEntry = isSongPatch || isOrphanResourceEntry || row?.Entry.HasStockExtension == true;
             var canEditMetadata = hasSelection &&
                                   !isReadOnlyEntry &&
                                   !String.IsNullOrWhiteSpace(row.Entry.DatabasePath) &&
@@ -404,7 +453,7 @@ namespace DivaModManager.UI
             ConflictSourcesItems.ItemsSource = row.Entry.IdConflictSources;
             ConflictSourcesLabel.Text = row.Entry.HasIdConflict
                 ? $"PVID 冲突路径（{row.Entry.IdConflictSources.Count}）"
-                : $"同 PVID 兼容来源（{row.Entry.IdConflictSources.Count}）";
+                : $"同 PVID 来源（{row.Entry.IdConflictSources.Count}）";
             ConflictSourcesLabel.Foreground = row.Entry.HasIdConflict
                 ? new SolidColorBrush(Color.FromRgb(255, 138, 128))
                 : new SolidColorBrush(Color.FromRgb(168, 168, 168));
@@ -422,7 +471,7 @@ namespace DivaModManager.UI
                 ? Visibility.Visible
                 : Visibility.Collapsed;
 
-            if (hasSelection && !isOrphanResourceEntry)
+            if (hasSelection && !isOrphanResourceEntry && ArtTab.IsChecked == true)
                 _ = LoadArtworkPreviewAsync(row);
             else if (isOrphanResourceEntry)
                 ClearArtworkPreview("废案资源不参与歌曲图片预览");
@@ -432,7 +481,8 @@ namespace DivaModManager.UI
 
         private async void RefreshButton_Click(object sender, RoutedEventArgs e)
         {
-            await RefreshSongsAsync();
+            await RefreshSongsAsync(forceArtwork:
+                System.Windows.Input.Keyboard.Modifiers.HasFlag(System.Windows.Input.ModifierKeys.Control));
         }
 
         private void SaveRunStatusOverrideButton_Click(object sender, RoutedEventArgs e)
@@ -712,6 +762,44 @@ namespace DivaModManager.UI
             if (dialog.ShowDialog(this) != true)
                 return;
 
+            SetBusyState(true);
+            try
+            {
+                scanCancellation?.Cancel();
+                scanCancellation?.Dispose();
+                scanCancellation = new CancellationTokenSource();
+                var token = scanCancellation.Token;
+                CancelScanButton.Visibility = Visibility.Visible;
+                StatusText.Text = "正在读取曲包，尚未安装…";
+                await AudioBar.StopAsync();
+                using var playlist = await Task.Run(() => PackPlaylist.Open(dialog.FileName, modsFolder, null, token), token);
+                token.ThrowIfCancellationRequested();
+                CancelScanButton.Visibility = Visibility.Collapsed;
+                var window = new PackPlaylistWindow(this, playlist, "本地曲包  ·  " + Path.GetFileName(dialog.FileName), "安装此包", false);
+                if (!await window.ShowPreviewAsync())
+                {
+                    StatusText.Text = "已退出试听，未安装曲包。";
+                    return;
+                }
+                token.ThrowIfCancellationRequested();
+            }
+            catch (OperationCanceledException)
+            {
+                StatusText.Text = "已取消读取。";
+                return;
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, UserErrorMessage.From(ex), "无法读取曲包", MessageBoxButton.OK, MessageBoxImage.Warning);
+                StatusText.Text = "未安装曲包。";
+                return;
+            }
+            finally
+            {
+                CancelScanButton.Visibility = Visibility.Collapsed;
+                SetBusyState(false);
+            }
+            ResetFilter(null);
             await RunEditAsync(
                 cancellationToken => ImportSongPackageAsync(dialog.FileName, cancellationToken),
                 "正在验证并导入歌曲包…",
@@ -741,6 +829,7 @@ namespace DivaModManager.UI
                 writeOperationInProgress = true;
                 try
                 {
+                    await AudioBar.StopAsync();
                     result = await operation(cancellationToken);
                 }
                 finally
@@ -905,12 +994,17 @@ namespace DivaModManager.UI
             DifficultyFilterBox.IsEnabled = enabled;
             LevelFilterBox.IsEnabled = enabled;
             RunStatusFilterBox.IsEnabled = enabled;
+            SortBox.IsEnabled = enabled;
             ThumbnailArtworkButton.IsEnabled = enabled;
             JacketArtworkButton.IsEnabled = enabled;
             BackgroundArtworkButton.IsEnabled = enabled;
             ClearSearchButton.IsEnabled = enabled;
-            AllModsScopeButton.IsEnabled = enabled;
-            SelectedModScopeButton.IsEnabled = enabled && !String.IsNullOrWhiteSpace(selectedModRoot);
+            PackSearch.IsEnabled = PackList.IsEnabled = ClearPackSearch.IsEnabled = enabled;
+            AllPacksButton.IsEnabled = Concerns.IsEnabled = ClearFilters.IsEnabled = enabled;
+            ReportButton.IsEnabled = enabled && library != null;
+            FeedButton.IsEnabled = enabled && Owner is MainWindow;
+            VerifyButton.IsEnabled = enabled;
+            DetailsPanel.IsEnabled = PackFolder.IsEnabled = enabled;
             SongGrid.IsEnabled = enabled;
             StateActionButton.IsEnabled = enabled;
             UpdateSelectionDetails(SongGrid.SelectedItem as SongRow);
@@ -1178,11 +1272,12 @@ namespace DivaModManager.UI
             public string NewClassicsDatabasePath { get; }
         }
 
-        private sealed class SongRow : INotifyPropertyChanged
+        private sealed partial class SongRow : INotifyPropertyChanged
         {
-            public SongRow(SongEntry entry)
+            public SongRow(LibrarySong track)
             {
-                Entry = entry ?? throw new ArgumentNullException(nameof(entry));
+                Track = track;
+                Entry = track.Entry;
             }
 
             public SongEntry Entry { get; }
@@ -1226,7 +1321,7 @@ namespace DivaModManager.UI
                            "自动诊断：" + automaticDiagnosis;
                 }
             }
-            public bool UsesOriginalSongAssets => Entry.IsSongPatch;
+            public bool UsesOriginalSongAssets => Entry.IsSongPatch || Entry.HasStockExtension;
             public string AudioStatus => Entry.IsOrphanResourceEntry
                 ? Entry.OrphanResources.Any(resource => resource.Kind == SongResourceKind.Audio) ? "废案" : "—"
                 : UsesOriginalSongAssets ? "沿用原曲" : Entry.AudioExists ? "可用" : "缺失";
@@ -1271,22 +1366,15 @@ namespace DivaModManager.UI
                 : String.IsNullOrWhiteSpace(Entry.AssetStatus)
                     ? $"音频：{AudioStatus}　视频：{VideoStatus}　封面：{ArtworkStatus}"
                     : Entry.AssetStatus;
-            public string SearchText => String.Join(
-                " ",
-                Entry.PvId,
-                Entry.RawPvId,
-                Entry.SongName,
-                Entry.SongNameEnglish,
-                Entry.SongNameReading,
-                Entry.AuthorSummary,
-                Entry.ModName,
-                Entry.SearchText);
+            public string SearchText => Track.SearchText;
 
             public void NotifyRunStatusChanged()
             {
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(RunStatus)));
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(RunStatusDisplay)));
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(RunStatusTooltip)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Diagnosis)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(RowHint)));
             }
         }
 

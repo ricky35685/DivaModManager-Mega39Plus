@@ -7,6 +7,7 @@ using MikuMikuLibrary.IO;
 using MikuMikuLibrary.Sprites;
 using MikuMikuLibrary.Textures;
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -18,8 +19,6 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
-using Tomlyn;
-using Tomlyn.Model;
 using BcnPixelFormat = BCnEncoder.Encoder.PixelFormat;
 using DrawingPixelFormat = System.Drawing.Imaging.PixelFormat;
 
@@ -99,7 +98,7 @@ namespace DivaModManager
     /// Reads and edits MEGA39+ sprite atlases. Game atlases are stored upside down;
     /// all crop coordinates are applied after the atlas is vertically corrected.
     /// </summary>
-    public sealed class SongArtworkService
+    public sealed partial class SongArtworkService
     {
         private readonly object cacheLock = new object();
         private readonly Dictionary<string, DatabaseCacheEntry> databaseCache =
@@ -110,13 +109,11 @@ namespace DivaModManager
             new Dictionary<string, ArchiveCacheEntry>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, string[]> thumbnailArchivePathCache =
             new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, string[]> providerContentRootCache =
-            new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+        private readonly Lazy<string[]> mountedRoots;
         private readonly SongEditService editService;
         private readonly string modsFolder;
         private readonly Lazy<GlobalSpriteDatabaseIndex> globalDatabaseIndex;
         private readonly Lazy<GlobalLooseArchiveIndex> globalLooseArchiveIndex;
-        private string[] globalDatabasePaths;
         private int globalDatabaseIndexBuildCount;
         private int archiveSnapshotBuildCount;
 
@@ -124,6 +121,7 @@ namespace DivaModManager
         {
             this.modsFolder = NormalizePath(modsFolder);
             this.editService = editService ?? new SongEditService();
+            mountedRoots = new Lazy<string[]>(() => SongCatalogService.GetMountedContentRoots(this.modsFolder));
             globalDatabaseIndex = new Lazy<GlobalSpriteDatabaseIndex>(
                 BuildGlobalDatabaseIndex,
                 LazyThreadSafetyMode.ExecutionAndPublication);
@@ -159,14 +157,17 @@ namespace DivaModManager
                 if (location == null)
                     return false;
 
-                if (location.SpriteIndex >= 0 || !String.IsNullOrWhiteSpace(location.SpriteName))
-                    return true;
-
-                var archive = ReadArchiveSnapshot(location.ArchivePath);
+                // A sprite database is an index, not proof that a matching
+                // texture and valid rectangle were shipped in the archive.
+                var archive = ReadArchiveSnapshot(location.ArchivePath, cancellationToken);
                 if (!archive.TryGetSpriteSet(location.InternalFileName, out var spriteSet))
                     return false;
                 var sprite = SelectSprite(spriteSet, location, song.PvId, kind);
                 ValidateSprite(spriteSet, sprite);
+                if (location.IndexMismatch)
+                    unmatchedSlots[(song, kind)] = location.ArchivePath;
+                else if (location.IndependentThumbnail)
+                    independentThumbnails[song] = location.ArchivePath;
                 return true;
             }
             catch (Exception exception) when (!(exception is OperationCanceledException))
@@ -190,27 +191,36 @@ namespace DivaModManager
 
         public IReadOnlyDictionary<SongEntry, SongArtworkAvailability> ProbeAvailability(
             IEnumerable<SongEntry> songs,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            IProgress<string> progress = null)
         {
             var entries = (songs ?? Enumerable.Empty<SongEntry>())
                 .Where(song => song != null)
                 .Distinct()
                 .ToArray();
+            progress?.Report("正在读取图片索引…");
             var archivePaths = CollectPotentialArchivePaths(entries, cancellationToken);
+            var processed = 0;
             var parallelOptions = new ParallelOptions
             {
                 CancellationToken = cancellationToken,
-                MaxDegreeOfParallelism = Math.Min(4, Math.Max(1, Environment.ProcessorCount))
+                MaxDegreeOfParallelism = Math.Min(3, Environment.ProcessorCount)
             };
-            Parallel.ForEach(
-                archivePaths,
-                parallelOptions,
-                path => ReadArchiveHeaderSnapshot(path));
+            Parallel.ForEach(archivePaths, parallelOptions, path =>
+            {
+                try { ReadArchiveSnapshot(path, cancellationToken); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                var current = Interlocked.Increment(ref processed);
+                if (current % 25 == 0 || current == archivePaths.Count)
+                    progress?.Report($"正在核对图片档  {current} / {archivePaths.Count}");
+            });
 
             var availability = new Dictionary<SongEntry, SongArtworkAvailability>();
             foreach (var song in entries)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (availability.Count % 100 == 0)
+                    progress?.Report($"正在匹配小图标、封面和背景  {availability.Count} / {entries.Length}");
                 availability.Add(song, ProbeAvailability(song, cancellationToken));
             }
             return availability;
@@ -393,12 +403,12 @@ namespace DivaModManager
             {
                 using var archiveSource = OpenArchiveSource(location.ArchivePath);
                 using var archive = BinaryFile.Load<FarcArchive>(archiveSource, true);
-                using var entryStream = archive.Open(location.InternalFileName, EntryStreamMode.MemoryStream);
-                using var spriteSet = BinaryFile.Load<SpriteSet>(entryStream, true);
+                using var spriteSet = ReadSpriteSet(archive, location.InternalFileName, cancellationToken);
+                using var textureSet = spriteSet.TextureSet;
                 var sprite = SelectSprite(spriteSet, location, song.PvId, kind);
                 ValidateSprite(spriteSet, sprite);
 
-                var texture = spriteSet.TextureSet.Textures[(int)sprite.TextureIndex];
+                var texture = textureSet.Textures[(int)sprite.TextureIndex];
                 using var atlas = DecodeTexture(texture);
                 atlas.RotateFlip(RotateFlipType.Rotate180FlipX);
                 var rectangle = GetSpriteRectangle(sprite, atlas.Width, atlas.Height);
@@ -406,7 +416,9 @@ namespace DivaModManager
                 using var output = new MemoryStream();
                 cropped.Save(output, ImageFormat.Png);
 
-                var message = location.CanReplace
+                var message = location.IndexMismatch
+                    ? $"来源 {location.SourceDescription}。图片编号与索引位置不一致，已按名称匹配，仅供预览。"
+                    : location.CanReplace
                     ? $"来源：{location.SourceDescription}"
                     : $"来源：{location.SourceDescription}。该图片由其他模组提供，只能预览。";
                 return new SongArtworkPreview(
@@ -445,13 +457,15 @@ namespace DivaModManager
             var originalHash = ComputeSha256(location.ArchivePath);
             using var archiveSource = OpenArchiveSource(location.ArchivePath);
             using var archive = BinaryFile.Load<FarcArchive>(archiveSource, true);
-            using var entryStream = archive.Open(location.InternalFileName, EntryStreamMode.MemoryStream);
-            using var spriteSet = BinaryFile.Load<SpriteSet>(entryStream, true);
+            using var spriteSet = ReadSpriteSet(archive, location.InternalFileName, cancellationToken);
+            using var textureSet = spriteSet.TextureSet;
             var sprite = SelectSprite(spriteSet, location, song.PvId, kind);
             ValidateSprite(spriteSet, sprite);
+            if (!location.CanReplace)
+                throw new InvalidOperationException("图片来自共享缓存、外部模组或索引位置不符，仅供预览。");
 
             var textureIndex = (int)sprite.TextureIndex;
-            var originalTexture = spriteSet.TextureSet.Textures[textureIndex];
+            var originalTexture = textureSet.Textures[textureIndex];
             using var atlas = DecodeTexture(originalTexture);
             atlas.RotateFlip(RotateFlipType.Rotate180FlipX);
             var rectangle = GetSpriteRectangle(sprite, atlas.Width, atlas.Height);
@@ -657,7 +671,15 @@ namespace DivaModManager
                     match.Name,
                     contentRoot,
                     GetProviderName(archive),
-                    canReplace);
+                    canReplace)
+                {
+                    // DML 0.0.16 loads non-base sets by the exact registered
+                    // name. A file name alone does not establish a binding.
+                    IndependentThumbnail = kind == SongArtworkKind.Thumbnail && match.SetId != 4527 &&
+                        match.Name.Equals($"SPR_SEL_PVTMB_{song.PvId:D3}", StringComparison.OrdinalIgnoreCase) &&
+                        Path.GetFileName(archive).StartsWith("spr_sel_pvtmb_", StringComparison.OrdinalIgnoreCase) &&
+                        !IsThumbnailManagerPath(archive)
+                };
             }
             return null;
         }
@@ -691,7 +713,7 @@ namespace DivaModManager
                 cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
-                    var archive = ReadArchiveSnapshot(archivePath);
+                    var archive = ReadArchiveSnapshot(archivePath, cancellationToken);
                     foreach (var internalName in archive.FileNames.Where(IsSpriteSetFile))
                     {
                         if (!archive.TryGetSpriteSet(internalName, out var spriteSet))
@@ -710,7 +732,7 @@ namespace DivaModManager
                             return temporary;
                     }
                 }
-                catch
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                 }
             }
@@ -735,7 +757,9 @@ namespace DivaModManager
                 .SelectMany(set => set.Sprites.Select(sprite => new SpriteDatabaseEntry(
                     sprite.Name,
                     set.FileName,
-                    sprite.Index)))
+                    sprite.Index,
+                    sprite.Id,
+                    set.Id)))
                 .ToArray();
             var snapshot = new SpriteDatabaseSnapshot(entries);
             lock (cacheLock)
@@ -748,14 +772,54 @@ namespace DivaModManager
             return snapshot;
         }
 
-        private ArchiveStructureSnapshot ReadArchiveSnapshot(string path)
+        private static SpriteSet ReadSpriteSet(FarcArchive archive, string name, CancellationToken token) =>
+            ReadSpriteEntry(archive, name, token, stream => BinaryFile.Load<SpriteSet>(stream));
+
+        // The library's MemoryStream mode doubles capacity as it inflates a
+        // file. A single merged thumbnail set may be hundreds of MB. FARC
+        // already knows the uncompressed length, and SpriteSet fully loads
+        // its own data, so we can release the scratch space immediately.
+        private static T ReadSpriteEntry<T>(FarcArchive archive, string name, CancellationToken token,
+            Func<MemoryStream, T> read)
+        {
+            token.ThrowIfCancellationRequested();
+            using var entry = archive.Open(name, EntryStreamMode.OriginalStream);
+            using var source = entry.Source;
+            if (source.Length <= 0 || source.Length > 1024L * 1024 * 1024)
+                throw new InvalidDataException("图片档内部文件为空或超过 1 GiB。");
+            var length = (int)source.Length;
+            var pooled = length <= 16 * 1024 * 1024;
+            var buffer = pooled ? ArrayPool<byte>.Shared.Rent(length) : GC.AllocateUninitializedArray<byte>(length);
+            try
+            {
+                var offset = 0;
+                while (offset < length)
+                {
+                    token.ThrowIfCancellationRequested();
+                    // Read the underlying stream directly. The bundled
+                    // EntryStream.Read ignores the destination offset.
+                    var count = source.Read(buffer, offset, Math.Min(256 * 1024, length - offset));
+                    if (count == 0)
+                        throw new EndOfStreamException("图片档内部文件提前结束。");
+                    offset += count;
+                }
+                token.ThrowIfCancellationRequested();
+                using var data = new MemoryStream(buffer, 0, length, writable: false, publiclyVisible: true);
+                return read(data);
+            }
+            finally
+            {
+                if (pooled)
+                    ArrayPool<byte>.Shared.Return(buffer);
+            }
+        }
+
+        private ArchiveStructureSnapshot ReadArchiveSnapshot(string path, CancellationToken token)
         {
             var file = new FileInfo(path);
             lock (cacheLock)
             {
-                if (archiveCache.TryGetValue(path, out var cached) &&
-                    cached.Length == file.Length &&
-                    cached.LastWriteTimeUtc == file.LastWriteTimeUtc)
+                if (TryCachedStructure(path, file, out var cached))
                 {
                     return cached.Snapshot;
                 }
@@ -774,41 +838,22 @@ namespace DivaModManager
                 {
                     try
                     {
-                        using var entryStream = archive.Open(internalName, EntryStreamMode.MemoryStream);
-                        using var spriteSet = BinaryFile.Load<SpriteSet>(entryStream, true);
-                        var sprites = spriteSet.Sprites
-                            .Select(sprite => new SpriteStructureSnapshot(
-                                sprite.Name,
-                                sprite.TextureIndex,
-                                sprite.X,
-                                sprite.Y,
-                                sprite.Width,
-                                sprite.Height))
-                            .ToArray();
-                        var textures = spriteSet.TextureSet.Textures
-                            .Select(texture => new TextureStructureSnapshot(
-                                texture.Width,
-                                texture.Height))
-                            .ToArray();
-                        spriteSets[internalName] = new SpriteSetStructureSnapshot(sprites, textures);
+                        spriteSets[internalName] = ReadSpriteEntry(archive, internalName, token, ReadSpriteStructure);
                     }
-                    catch
+                    catch (Exception ex) when (ex is not OperationCanceledException)
                     {
                     }
                 }
                 snapshot = new ArchiveStructureSnapshot(fileNames, spriteSets);
             }
-            catch
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 snapshot = ArchiveStructureSnapshot.Empty;
             }
 
             lock (cacheLock)
             {
-                archiveCache[path] = new ArchiveCacheEntry(
-                    file.Length,
-                    file.LastWriteTimeUtc,
-                    snapshot);
+                archiveCache[path] = new ArchiveCacheEntry(file, snapshot);
             }
             return snapshot;
         }
@@ -818,9 +863,8 @@ namespace DivaModManager
             var file = new FileInfo(path);
             lock (cacheLock)
             {
-                if (archiveHeaderCache.TryGetValue(path, out var cached) &&
-                    cached.Length == file.Length &&
-                    cached.LastWriteTimeUtc == file.LastWriteTimeUtc)
+                if (TryCachedStructure(path, file, out var cached) ||
+                    archiveHeaderCache.TryGetValue(path, out cached) && cached.Matches(file))
                 {
                     return cached.Snapshot;
                 }
@@ -846,10 +890,7 @@ namespace DivaModManager
 
             lock (cacheLock)
             {
-                archiveHeaderCache[path] = new ArchiveCacheEntry(
-                    file.Length,
-                    file.LastWriteTimeUtc,
-                    snapshot);
+                archiveHeaderCache[path] = new ArchiveCacheEntry(file, snapshot);
             }
             return snapshot;
         }
@@ -890,116 +931,9 @@ namespace DivaModManager
 
         private IReadOnlyList<string> GetGlobalDatabasePaths()
         {
-            lock (cacheLock)
-            {
-                if (globalDatabasePaths != null)
-                    return globalDatabasePaths;
-            }
-
-            string[] paths;
-            try
-            {
-                paths = Directory
-                    .EnumerateFiles(modsFolder, "mod_spr_db.bin", SearchOption.AllDirectories)
-                    .Where(path => path.IndexOf(
-                        Path.DirectorySeparatorChar + "Backups" + Path.DirectorySeparatorChar,
-                        StringComparison.OrdinalIgnoreCase) < 0)
-                    .Where(IsProviderEnabled)
-                    .OrderBy(path => IsThumbnailManagerPath(path) ? 1 : 0)
-                    .ThenBy(path => path, StringComparer.OrdinalIgnoreCase)
-                    .ToArray();
-            }
-            catch
-            {
-                paths = Array.Empty<string>();
-            }
-
-            lock (cacheLock)
-            {
-                globalDatabasePaths ??= paths;
-                return globalDatabasePaths;
-            }
-        }
-
-        private bool IsProviderEnabled(string resourcePath)
-        {
-            if (String.IsNullOrWhiteSpace(modsFolder) || !IsPathUnder(modsFolder, resourcePath))
-                return true;
-
-            try
-            {
-                var relative = Path.GetRelativePath(modsFolder, resourcePath);
-                var providerName = relative
-                    .Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-                    .FirstOrDefault();
-                if (String.IsNullOrWhiteSpace(providerName))
-                    return true;
-                return GetEnabledProviderContentRoots(Path.Combine(modsFolder, providerName))
-                    .Any(root => IsPathUnder(root, resourcePath));
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        private IReadOnlyList<string> GetEnabledProviderContentRoots(string providerRoot)
-        {
-            lock (cacheLock)
-            {
-                if (providerContentRootCache.TryGetValue(providerRoot, out var cached))
-                    return cached;
-            }
-
-            string[] roots;
-            try
-            {
-                var configPath = Path.Combine(providerRoot, "config.toml");
-                if (!File.Exists(configPath))
-                {
-                    roots = new[] { NormalizePath(providerRoot) };
-                }
-                else if (!Toml.TryToModel(
-                    File.ReadAllText(configPath),
-                    out TomlTable config,
-                    out _) ||
-                    (config.TryGetValue("enabled", out var enabledValue) &&
-                        enabledValue is bool enabled && !enabled))
-                {
-                    roots = Array.Empty<string>();
-                }
-                else if (!config.TryGetValue("include", out var includeValue))
-                {
-                    roots = new[] { NormalizePath(providerRoot) };
-                }
-                else if (includeValue is string || includeValue is not System.Collections.IEnumerable includes)
-                {
-                    roots = Array.Empty<string>();
-                }
-                else
-                {
-                    roots = includes
-                        .Cast<object>()
-                        .OfType<string>()
-                        .Select(include => NormalizePath(Path.Combine(
-                            providerRoot,
-                            include.Replace('/', Path.DirectorySeparatorChar)
-                                .Replace('\\', Path.DirectorySeparatorChar))))
-                        .Where(root => IsPathUnder(providerRoot, root))
-                        .Distinct(StringComparer.OrdinalIgnoreCase)
-                        .ToArray();
-                }
-            }
-            catch
-            {
-                roots = Array.Empty<string>();
-            }
-
-            lock (cacheLock)
-            {
-                providerContentRootCache[providerRoot] = roots;
-            }
-            return roots;
+            // Only the loader's active include roots contribute resources.
+            // Recursing the entire Mods tree also picked up backups and unused variants.
+            return mountedRoots.Value.SelectMany(EnumerateSpriteDatabases).ToArray();
         }
 
         private GlobalSpriteDatabaseIndex BuildGlobalDatabaseIndex()
@@ -1040,61 +974,45 @@ namespace DivaModManager
         private GlobalLooseArchiveIndex BuildGlobalLooseArchiveIndex()
         {
             var lookup = new Dictionary<int, List<LooseArchiveLocation>>();
-            IEnumerable<string> providerRoots;
-            try
+            foreach (var contentRoot in mountedRoots.Value)
             {
-                providerRoots = Directory
-                    .EnumerateDirectories(modsFolder, "*", SearchOption.TopDirectoryOnly)
-                    .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
-                    .ToArray();
-            }
-            catch
-            {
-                providerRoots = Array.Empty<string>();
-            }
-
-            foreach (var providerRoot in providerRoots)
-            {
-                foreach (var contentRoot in GetEnabledProviderContentRoots(providerRoot))
+                var twoDDirectory = Path.Combine(contentRoot, "rom", "2d");
+                if (!Directory.Exists(twoDDirectory))
+                    continue;
+                IEnumerable<string> archivePaths;
+                try
                 {
-                    var twoDDirectory = Path.Combine(contentRoot, "rom", "2d");
-                    if (!Directory.Exists(twoDDirectory))
-                        continue;
-                    IEnumerable<string> archivePaths;
-                    try
-                    {
-                        archivePaths = Directory
-                            .EnumerateFiles(
-                                twoDDirectory,
-                                "spr_sel_pv*.farc",
-                                SearchOption.TopDirectoryOnly)
-                            .ToArray();
-                    }
-                    catch
-                    {
-                        continue;
-                    }
+                    archivePaths = Directory
+                        .EnumerateFiles(
+                            twoDDirectory,
+                            "spr_sel_pv*.farc",
+                            SearchOption.TopDirectoryOnly)
+                        .ToArray();
+                }
+                catch
+                {
+                    continue;
+                }
 
-                    foreach (var archivePath in archivePaths)
+                foreach (var archivePath in archivePaths)
+                {
+                    var stem = Path.GetFileNameWithoutExtension(archivePath);
+                    const string prefix = "spr_sel_pv";
+                    if (!stem.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ||
+                        !Int32.TryParse(
+                            stem.Substring(prefix.Length),
+                            NumberStyles.None,
+                            CultureInfo.InvariantCulture,
+                            out var pvId))
                     {
-                        var stem = Path.GetFileNameWithoutExtension(archivePath);
-                        const string prefix = "spr_sel_pv";
-                        if (!stem.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ||
-                            !Int32.TryParse(
-                                stem.Substring(prefix.Length),
-                                NumberStyles.None,
-                                CultureInfo.InvariantCulture,
-                                out var pvId))
-                        {
-                            continue;
-                        }
-                        if (!lookup.TryGetValue(pvId, out var matches))
-                        {
-                            matches = new List<LooseArchiveLocation>();
-                            lookup.Add(pvId, matches);
-                        }
-                        matches.Add(new LooseArchiveLocation(archivePath, contentRoot));
+                        continue;
                     }
+                    if (!lookup.TryGetValue(pvId, out var matches))
+                    {
+                        matches = new List<LooseArchiveLocation>();
+                        lookup.Add(pvId, matches);
+                    }
+                    matches.Add(new LooseArchiveLocation(archivePath, contentRoot));
                 }
             }
             return new GlobalLooseArchiveIndex(lookup.ToDictionary(
@@ -1272,126 +1190,83 @@ namespace DivaModManager
             return null;
         }
 
-        private static Sprite SelectSprite(
-            SpriteSet spriteSet,
-            ArtworkLocation location,
-            int pvId,
-            SongArtworkKind kind,
-            bool throwWhenMissing = true)
+        private static Sprite SelectSprite(SpriteSet set, ArtworkLocation location, int pvId, SongArtworkKind kind) =>
+            SelectSprite(set.Sprites, s => s.Name, location, pvId, kind, true);
+
+        private static SpriteStructureSnapshot SelectSprite(SpriteSetStructureSnapshot set, ArtworkLocation location,
+            int pvId, SongArtworkKind kind, bool throwWhenMissing = true) =>
+            SelectSprite(set.Sprites, s => s.Name, location, pvId, kind, throwWhenMissing);
+
+        // Keep the probe and the full preview on exactly the same rules.
+        private static T SelectSprite<T>(IReadOnlyList<T> sprites, Func<T, string> name, ArtworkLocation location,
+            int pvId, SongArtworkKind kind, bool throwWhenMissing) where T : class
         {
-            var expectedName = location.SpriteName;
-            var byName = spriteSet.Sprites.FirstOrDefault(sprite =>
-                !String.IsNullOrWhiteSpace(sprite.Name) &&
-                !String.IsNullOrWhiteSpace(expectedName) &&
-                sprite.Name.Equals(expectedName, StringComparison.OrdinalIgnoreCase));
-            if (byName != null)
-                return byName;
-
-            var hasDatabaseIdentity = location.SpriteIndex >= 0 ||
-                !String.IsNullOrWhiteSpace(expectedName);
-            if (hasDatabaseIdentity)
+            var index = location.SpriteIndex;
+            var expected = location.SpriteName;
+            bool indexed = index >= 0 || !String.IsNullOrWhiteSpace(expected);
+            if (indexed && index >= 0 && index < sprites.Count)
             {
-                if (location.SpriteIndex >= 0 && location.SpriteIndex < spriteSet.Sprites.Count)
+                var label = name(sprites[index]);
+                if (IsCompatibleSpriteName(label, expected, pvId, kind) ||
+                    IsTemplateSprite(label, location, pvId, kind))
+                    return sprites[index];
+            }
+
+            // Some thumbnail databases were produced for an earlier atlas.
+            // Accept a unique PV label in this same internal file for a
+            // read-only preview. Never redirect writes to another slot.
+            var matches = sprites.Where(sprite =>
+            {
+                var label = name(sprite);
+                if (String.IsNullOrWhiteSpace(label))
+                    return false;
+                if (!String.IsNullOrWhiteSpace(expected) && label.Equals(expected, StringComparison.OrdinalIgnoreCase))
+                    return true;
+                if (indexed && kind != SongArtworkKind.Thumbnail)
+                    return false;
+                if (!TryGetTrailingId(label, out var actual) || actual != pvId)
+                    return false;
+                return kind switch
                 {
-                    var indexed = spriteSet.Sprites[location.SpriteIndex];
-                    if (IsCompatibleSpriteName(indexed.Name, expectedName, pvId, kind))
-                        return indexed;
-                }
-
-                if (!throwWhenMissing)
-                    return null;
-                throw new InvalidDataException(
-                    $"数据库指定的 SpriteSet 中没有找到 PV {pvId} 的 {GetKindDisplayName(kind)}。");
-            }
-
-            var marker = kind switch
+                    SongArtworkKind.Thumbnail => IsThumbnailLabel(label),
+                    SongArtworkKind.Jacket => label.Contains("SONG_JK", StringComparison.OrdinalIgnoreCase),
+                    SongArtworkKind.Background => label.Contains("SONG_BG", StringComparison.OrdinalIgnoreCase),
+                    _ => false
+                };
+            }).Take(2).ToArray();
+            if (matches.Length == 1)
             {
-                SongArtworkKind.Jacket => "SONG_JK",
-                SongArtworkKind.Background => "SONG_BG",
-                _ => String.Empty
-            };
-            if (!String.IsNullOrWhiteSpace(marker))
-            {
-                byName = spriteSet.Sprites.FirstOrDefault(sprite =>
-                    !String.IsNullOrWhiteSpace(sprite.Name) &&
-                    sprite.Name.IndexOf(marker, StringComparison.OrdinalIgnoreCase) >= 0 &&
-                    TryGetTrailingId(sprite.Name, out var id) &&
-                    id == pvId);
-                if (byName != null)
-                    return byName;
+                location.IndexMismatch = indexed;
+                return matches[0];
             }
-            else
-            {
-                byName = spriteSet.Sprites.FirstOrDefault(sprite =>
-                    TryGetTrailingId(sprite.Name, out var id) && id == pvId);
-                if (byName != null)
-                    return byName;
-            }
-
             if (!throwWhenMissing)
                 return null;
-            throw new InvalidDataException($"SpriteSet 中没有找到 PV {pvId} 的 {GetKindDisplayName(kind)}。");
+            throw new InvalidDataException($"SpriteSet 中找不到能唯一对应 PV {pvId} 的{GetKindDisplayName(kind)}。");
         }
 
-        private static SpriteStructureSnapshot SelectSprite(
-            SpriteSetStructureSnapshot spriteSet,
-            ArtworkLocation location,
-            int pvId,
-            SongArtworkKind kind,
-            bool throwWhenMissing = true)
+        private static bool IsThumbnailLabel(string label)
         {
-            var expectedName = location.SpriteName;
-            var byName = spriteSet.Sprites.FirstOrDefault(sprite =>
-                !String.IsNullOrWhiteSpace(sprite.Name) &&
-                !String.IsNullOrWhiteSpace(expectedName) &&
-                sprite.Name.Equals(expectedName, StringComparison.OrdinalIgnoreCase));
-            if (byName != null)
-                return byName;
+            const string prefix = "SPR_SEL_PVTMB_";
+            return label.All(Char.IsDigit) || label.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
+                label[prefix.Length..].All(Char.IsDigit);
+        }
 
-            var hasDatabaseIdentity = location.SpriteIndex >= 0 ||
-                !String.IsNullOrWhiteSpace(expectedName);
-            if (hasDatabaseIdentity)
-            {
-                if (location.SpriteIndex >= 0 && location.SpriteIndex < spriteSet.Sprites.Count)
-                {
-                    var indexed = spriteSet.Sprites[location.SpriteIndex];
-                    if (IsCompatibleSpriteName(indexed.Name, expectedName, pvId, kind))
-                        return indexed;
-                }
-
-                if (!throwWhenMissing)
-                    return null;
-                throw new InvalidDataException(
-                    $"数据库指定的 SpriteSet 中没有找到 PV {pvId} 的 {GetKindDisplayName(kind)}。");
-            }
-
-            var marker = kind switch
-            {
-                SongArtworkKind.Jacket => "SONG_JK",
-                SongArtworkKind.Background => "SONG_BG",
-                _ => String.Empty
-            };
-            if (!String.IsNullOrWhiteSpace(marker))
-            {
-                byName = spriteSet.Sprites.FirstOrDefault(sprite =>
-                    !String.IsNullOrWhiteSpace(sprite.Name) &&
-                    sprite.Name.IndexOf(marker, StringComparison.OrdinalIgnoreCase) >= 0 &&
-                    TryGetTrailingId(sprite.Name, out var id) &&
-                    id == pvId);
-                if (byName != null)
-                    return byName;
-            }
-            else
-            {
-                byName = spriteSet.Sprites.FirstOrDefault(sprite =>
-                    TryGetTrailingId(sprite.Name, out var id) && id == pvId);
-                if (byName != null)
-                    return byName;
-            }
-
-            if (!throwWhenMissing)
-                return null;
-            throw new InvalidDataException($"SpriteSet 中没有找到 PV {pvId} 的 {GetKindDisplayName(kind)}。");
+        private static bool IsTemplateSprite(string label, ArtworkLocation location, int pvId, SongArtworkKind kind)
+        {
+            // Template sets often retain SONG_JK001 / SONG_BG001. Require
+            // the exact per-song set, database identity, kind and slot.
+            if (kind == SongArtworkKind.Thumbnail || String.IsNullOrWhiteSpace(label))
+                return false;
+            var marker = kind == SongArtworkKind.Jacket ? "SONG_JK" : "SONG_BG";
+            if (!label.Equals(marker + "001", StringComparison.OrdinalIgnoreCase))
+                return false;
+            var stem = Path.GetFileNameWithoutExtension(location.InternalFileName);
+            const string prefix = "spr_sel_pv";
+            if (!stem.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ||
+                !Int32.TryParse(stem[prefix.Length..], NumberStyles.None, CultureInfo.InvariantCulture, out var id) || id != pvId)
+                return false;
+            var raw = stem[prefix.Length..];
+            return location.SpriteName.Equals($"SPR_SEL_PV{raw}_{marker}{raw}", StringComparison.OrdinalIgnoreCase);
         }
 
         private static bool IsCompatibleSpriteName(
@@ -1412,7 +1287,7 @@ namespace DivaModManager
                 return false;
             return kind switch
             {
-                SongArtworkKind.Thumbnail => true,
+                SongArtworkKind.Thumbnail => IsThumbnailLabel(actualName),
                 SongArtworkKind.Jacket => actualName.IndexOf(
                     "SONG_JK", StringComparison.OrdinalIgnoreCase) >= 0,
                 SongArtworkKind.Background => actualName.IndexOf(
@@ -2518,9 +2393,9 @@ namespace DivaModManager
             return Convert.ToHexString(sha256.ComputeHash(stream));
         }
 
-        private static MemoryStream OpenArchiveSource(string path)
+        private static FileStream OpenArchiveSource(string path)
         {
-            return new MemoryStream(File.ReadAllBytes(path), false);
+            return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         }
 
         private static void AddUnique(ICollection<string> values, string value)
@@ -2548,7 +2423,7 @@ namespace DivaModManager
                 SpriteName = spriteName;
                 OwnerContentRoot = ownerContentRoot;
                 SourceDescription = sourceDescription;
-                CanReplace = canReplace;
+                editable = canReplace;
             }
 
             public SongArtworkKind Kind { get; }
@@ -2558,7 +2433,10 @@ namespace DivaModManager
             public string SpriteName { get; }
             public string OwnerContentRoot { get; }
             public string SourceDescription { get; }
-            public bool CanReplace { get; }
+            private readonly bool editable;
+            public bool IndexMismatch { get; set; }
+            public bool IndependentThumbnail { get; init; }
+            public bool CanReplace => editable && !IndexMismatch;
         }
 
         private sealed class PreparedReplacement
@@ -2577,13 +2455,17 @@ namespace DivaModManager
 
         private sealed class SpriteDatabaseEntry
         {
-            public SpriteDatabaseEntry(string name, string setFileName, int index)
+            public SpriteDatabaseEntry(string name, string setFileName, int index, uint id, uint setId)
             {
                 Name = name ?? String.Empty;
                 SetFileName = setFileName ?? String.Empty;
                 Index = index;
+                Id = id;
+                SetId = setId;
             }
 
+            public uint Id { get; }
+            public uint SetId { get; }
             public string Name { get; }
             public string SetFileName { get; }
             public int Index { get; }
@@ -2720,21 +2602,22 @@ namespace DivaModManager
                 Array.Empty<string>(),
                 new Dictionary<string, SpriteSetStructureSnapshot>(StringComparer.OrdinalIgnoreCase));
 
-            private readonly IReadOnlyDictionary<string, SpriteSetStructureSnapshot> spriteSets;
+            public IReadOnlyDictionary<string, SpriteSetStructureSnapshot> SpriteSets { get; }
 
             public ArchiveStructureSnapshot(
                 IReadOnlyList<string> fileNames,
                 IReadOnlyDictionary<string, SpriteSetStructureSnapshot> spriteSets)
             {
                 FileNames = fileNames;
-                this.spriteSets = spriteSets;
+                SpriteSets = new Dictionary<string, SpriteSetStructureSnapshot>(spriteSets, StringComparer.OrdinalIgnoreCase);
             }
 
             public IReadOnlyList<string> FileNames { get; }
+            public bool Complete => SpriteSets.Count > 0 && FileNames.Where(IsSpriteSetFile).All(SpriteSets.ContainsKey);
 
             public bool TryGetSpriteSet(string internalName, out SpriteSetStructureSnapshot spriteSet)
             {
-                return spriteSets.TryGetValue(internalName, out spriteSet);
+                return SpriteSets.TryGetValue(internalName, out spriteSet);
             }
         }
 
@@ -2792,16 +2675,17 @@ namespace DivaModManager
 
         private sealed class ArchiveCacheEntry
         {
-            public ArchiveCacheEntry(
-                long length,
-                DateTime lastWriteTimeUtc,
-                ArchiveStructureSnapshot snapshot)
+            public ArchiveCacheEntry(FileInfo file, ArchiveStructureSnapshot snapshot)
             {
-                Length = length;
-                LastWriteTimeUtc = lastWriteTimeUtc;
+                Length = file.Length;
+                LastWriteTimeUtc = file.LastWriteTimeUtc;
+                Created = file.CreationTimeUtc;
                 Snapshot = snapshot;
             }
 
+            public bool Matches(FileInfo file) => Length == file.Length && LastWriteTimeUtc == file.LastWriteTimeUtc &&
+                Created == file.CreationTimeUtc;
+            public DateTime Created { get; }
             public long Length { get; }
             public DateTime LastWriteTimeUtc { get; }
             public ArchiveStructureSnapshot Snapshot { get; }
