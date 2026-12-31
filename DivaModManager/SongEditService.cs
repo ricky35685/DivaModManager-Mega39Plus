@@ -53,7 +53,7 @@ namespace DivaModManager
     /// Performs conservative, reversible edits to Mega Mix+ song mods.
     /// It intentionally does not interpret AFT/PPD databases or synthesize sprite archives.
     /// </summary>
-    public sealed class SongEditService
+    public sealed partial class SongEditService
     {
         private static readonly SemaphoreSlim WriteLock = new SemaphoreSlim(1, 1);
         private static readonly Regex NewClassicsSongHeaderRegex = new Regex(
@@ -401,33 +401,41 @@ namespace DivaModManager
         private SongEditResult ImportSongPackage(
             string sourcePath,
             string modsFolder,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            SongPacks.PackImportRequest request = null)
         {
             if (String.IsNullOrWhiteSpace(sourcePath) || (!Directory.Exists(sourcePath) && !File.Exists(sourcePath)))
-                return SongEditResult.Failed("请选择 MEGA39+ 歌曲包目录或 ZIP 文件。");
+                return SongEditResult.Failed("请选择 MEGA39+ 歌曲包目录或 ZIP、7z、RAR 文件。");
             if (String.IsNullOrWhiteSpace(modsFolder) || !Directory.Exists(modsFolder))
                 return SongEditResult.Failed("Mod 目录不存在，请先完成管理器设置。");
 
             var fullModsFolder = Path.GetFullPath(modsFolder)
                 .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            var importWorkspace = Path.Combine(_backupRoot, ".import-" + Guid.NewGuid().ToString("N"));
-            string packageRoot = null;
-            string stagingPath = null;
+            var parent = Path.GetDirectoryName(fullModsFolder);
+            if (String.IsNullOrWhiteSpace(parent))
+                return SongEditResult.Failed("不能将驱动器根目录用作 Mods 目录。");
+            // Extract on the same volume as Mods. Large packs only need one temporary copy.
+            var importWorkspace = Path.Combine(parent, ".dmm-song-import-" + Guid.NewGuid().ToString("N"));
+            var stagingPath = Path.Combine(importWorkspace, "ready", "pack");
 
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                Directory.CreateDirectory(importWorkspace);
+                ValidateDirectoryChain(fullModsFolder, fullModsFolder);
+                string packageRoot;
+                var archive = File.Exists(sourcePath);
 
-                if (File.Exists(sourcePath))
+                if (archive)
                 {
                     var extension = Path.GetExtension(sourcePath);
                     if (!extension.Equals(".zip", StringComparison.OrdinalIgnoreCase) &&
                         !extension.Equals(".7z", StringComparison.OrdinalIgnoreCase) &&
                         !extension.Equals(".rar", StringComparison.OrdinalIgnoreCase))
                         return SongEditResult.Failed("歌曲包文件必须是 ZIP、7z 或 RAR。");
-                    ExtractArchiveSafely(sourcePath, importWorkspace, cancellationToken);
-                    packageRoot = FindPackageRoot(importWorkspace);
+                    var contents = Path.Combine(importWorkspace, "unpacked");
+                    Directory.CreateDirectory(contents);
+                    ExtractArchiveSafely(sourcePath, contents, cancellationToken);
+                    packageRoot = FindPackageRoot(contents);
                 }
                 else
                 {
@@ -435,28 +443,34 @@ namespace DivaModManager
                 }
 
                 if (packageRoot == null)
-                    return SongEditResult.Failed("未找到 config.toml 和 rom/mod_pv_db.txt（或 mod_nc_pv_db.txt）。这不是完整的 MEGA39+ 歌曲包。");
-                if (IsUnderRoot(fullModsFolder, packageRoot))
-                    return SongEditResult.Failed("所选歌曲包已位于当前 Mods 目录中。");
+                    return SongEditResult.Failed("请提供一个含 config.toml 和歌曲数据库的完整 MEGA39+ 曲包。若压缩包内有多个模组，请解压后单独拖入曲包目录。");
+                if (IsUnderRoot(fullModsFolder, packageRoot) || IsUnderRoot(packageRoot, fullModsFolder))
+                    return SongEditResult.Failed("请选择当前 Mods 目录以外的独立歌曲包。");
 
-                ValidatePackageIncludes(packageRoot);
-                var importedSongs = ValidateSongPackage(packageRoot);
-                ValidateImportConflicts(importedSongs, fullModsFolder, cancellationToken);
-                cancellationToken.ThrowIfCancellationRequested();
-
-                var fallbackName = File.Exists(sourcePath)
+                var fallbackName = archive
                     ? Path.GetFileNameWithoutExtension(sourcePath)
                     : new DirectoryInfo(packageRoot).Name;
-                var desiredName = SanitizeFileName(ReadPackageName(packageRoot) ?? fallbackName);
+                var desiredName = SanitizeFileName(ReadPackageName(packageRoot));
+                if (String.IsNullOrWhiteSpace(desiredName))
+                    desiredName = SanitizeFileName(fallbackName);
                 if (String.IsNullOrWhiteSpace(desiredName))
                     desiredName = "Imported Song";
-                var targetPath = GetUniqueDirectoryPath(Path.Combine(fullModsFolder, desiredName));
-                var stagingParent = Path.GetDirectoryName(fullModsFolder);
-                stagingPath = Path.Combine(stagingParent, ".dmm-song-import-" + Guid.NewGuid().ToString("N"));
-                CopyDirectorySafely(packageRoot, stagingPath, cancellationToken);
+                Directory.CreateDirectory(Path.GetDirectoryName(stagingPath));
+                if (archive)
+                    Directory.Move(packageRoot, stagingPath);
+                else
+                    CopyDirectorySafely(packageRoot, stagingPath, cancellationToken);
+
+                // Validate the isolated, final copy so sibling folders cannot supply missing assets.
+                ValidatePackageIncludes(stagingPath);
+                var importedSongs = ValidateSongPackage(stagingPath, cancellationToken);
+                var replacing = request?.Target == null ? null : ValidatePackTarget(fullModsFolder, request);
+                var oldSongs = ValidateImportConflicts(importedSongs, fullModsFolder, cancellationToken, replacing);
+                var targetPath = replacing ?? GetUniqueDirectoryPath(Path.Combine(fullModsFolder, desiredName));
                 cancellationToken.ThrowIfCancellationRequested();
+                if (request != null)
+                    return InstallTrackedPackage(request, stagingPath, targetPath, oldSongs, importedSongs, cancellationToken);
                 Directory.Move(stagingPath, targetPath);
-                stagingPath = null;
 
                 return SongEditResult.Succeeded(
                     $"歌曲包已作为独立 Mod 导入：{Path.GetFileName(targetPath)}",
@@ -472,7 +486,6 @@ namespace DivaModManager
             }
             finally
             {
-                TryDeleteDirectory(stagingPath);
                 TryDeleteDirectory(importWorkspace);
             }
         }
@@ -722,19 +735,21 @@ namespace DivaModManager
                 throw new InvalidDataException($"FARC 内部资源不是 {expectedInternalName}，可能属于另一首歌曲。");
         }
 
-        private static IReadOnlyList<SongEntry> ValidateSongPackage(string packageRoot)
+        private static IReadOnlyList<SongEntry> ValidateSongPackage(string packageRoot, CancellationToken cancellationToken)
         {
             var parent = Path.GetDirectoryName(Path.GetFullPath(packageRoot));
             if (String.IsNullOrWhiteSpace(parent))
                 throw new InvalidDataException("歌曲包根目录无效。");
-            var songs = SongCatalogService.ScanModsWithoutArtwork(parent)
+            var songs = SongCatalogService.ScanModsWithoutArtwork(parent, cancellationToken)
                 .Where(song => PathEquals(song.ModRoot, packageRoot))
+                .Where(song => !song.IsOrphanResourceEntry || song.HasInvalidOfficialChartOverride)
                 .ToArray();
             if (songs.Length == 0)
                 throw new InvalidDataException("歌曲包中没有可识别的 MEGA39+ 歌曲或追加难度。");
 
             foreach (var song in songs)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var missingCharts = song.Difficulties
                     .Where(difficulty =>
                         !difficulty.ScriptExists &&
@@ -968,13 +983,15 @@ namespace DivaModManager
             }
         }
 
-        private static void ValidateImportConflicts(
+        private static IReadOnlyList<SongEntry> ValidateImportConflicts(
             IReadOnlyCollection<SongEntry> importedSongs,
             string modsFolder,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            string replacingRoot = null)
         {
-            var installedIds = new HashSet<int>(SongCatalogService.ScanModsWithoutArtwork(modsFolder, cancellationToken)
-                .Where(song => song.Format != SongFormat.AdditionalDifficulty)
+            var installed = SongCatalogService.ScanModsWithoutArtwork(modsFolder, cancellationToken);
+            var installedIds = new HashSet<int>(installed
+                .Where(song => song.Format != SongFormat.AdditionalDifficulty && !PathEquals(song.ModRoot, replacingRoot))
                 .Select(song => song.PvId));
             var conflicts = importedSongs
                 .Where(song => song.Format != SongFormat.AdditionalDifficulty && installedIds.Contains(song.PvId))
@@ -986,6 +1003,7 @@ namespace DivaModManager
                 throw new InvalidDataException(
                     $"以下 PV ID 已被安装的歌曲占用：{String.Join(", ", conflicts.Take(20))}" +
                     (conflicts.Length > 20 ? " ..." : String.Empty));
+            return installed.Where(song => !song.IsOrphanResourceEntry && PathEquals(song.ModRoot, replacingRoot)).ToArray();
         }
 
         private static string FindPackageRoot(string root)
@@ -1016,7 +1034,7 @@ namespace DivaModManager
             return candidates.Count == 1 ? candidates[0] : null;
         }
 
-        private static bool IsPackageRoot(string root)
+        internal static bool IsPackageRoot(string root)
         {
             var configPath = Path.Combine(root, "config.toml");
             if (!File.Exists(configPath))
@@ -1145,6 +1163,9 @@ namespace DivaModManager
                 cancellationToken.ThrowIfCancellationRequested();
                 if (String.IsNullOrEmpty(entry.FullName))
                     continue;
+                if (((entry.ExternalAttributes >> 16) & 0xF000) == 0xA000 ||
+                    (entry.ExternalAttributes & (int)FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidDataException("歌曲包包含符号链接，拒绝导入。");
                 var destination = GetSafeArchiveDestination(destinationRoot, entry.FullName);
                 if (String.IsNullOrEmpty(entry.Name))
                 {
@@ -1162,7 +1183,7 @@ namespace DivaModManager
 
         private static string GetSafeArchiveDestination(string destinationRoot, string entryPath)
         {
-            if (String.IsNullOrWhiteSpace(entryPath) || Path.IsPathRooted(entryPath))
+            if (String.IsNullOrWhiteSpace(entryPath) || Path.IsPathRooted(entryPath) || entryPath.Contains(':'))
                 throw new InvalidDataException("歌曲包包含无效的绝对路径。");
             var normalized = entryPath.Replace('/', Path.DirectorySeparatorChar)
                 .Replace('\\', Path.DirectorySeparatorChar);

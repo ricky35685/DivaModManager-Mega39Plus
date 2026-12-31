@@ -813,6 +813,7 @@ namespace DivaModManager
 
         private void Window_Closing(object sender, CancelEventArgs e)
         {
+            packSession?.CancelRefresh();
             if (WindowState == WindowState.Maximized)
             {
                 Global.config.Height = RestoreBounds.Height;
@@ -867,8 +868,15 @@ namespace DivaModManager
             foreach (var row in temp)
                 if (row != null)
                 {
-                    EditWindow ew = new EditWindow(row.name, true);
+                    var previous = row.name;
+                    EditWindow ew = new EditWindow(previous, true);
                     ew.ShowDialog();
+                    if (packSession != null && String.Equals(packSession.ModsFolder,
+                        Global.config.Configs[Global.config.CurrentGame].ModsFolder, StringComparison.OrdinalIgnoreCase))
+                    {
+                        try { packSession.RenameFolder(previous, row.name); }
+                        catch (Exception ex) { Global.logger.WriteLine($"曲包关联未更新。{UserErrorMessage.From(ex)}", LoggerType.Warning); }
+                    }
                 }
             ModsWatcher.EnableRaisingEvents = true;
             Global.UpdateConfig();
@@ -1604,11 +1612,12 @@ namespace DivaModManager
             HomepageButton.Content = $"{(TypeBox.SelectedValue as ComboBoxItem).Content.ToString().Trim().TrimEnd('s')} Page";
             Button button = sender as Button;
             var item = button.DataContext as GameBananaRecord;
+            TrackPackButton.Visibility = item.IsSongPack ? Visibility.Visible : Visibility.Collapsed;
             if (item.Compatible)
                 DownloadButton.Visibility = Visibility.Visible;
             else
                 DownloadButton.Visibility = Visibility.Collapsed;
-            if (item.HasAltLinks)
+            if (item.HasAltLinks && !item.IsSongPack)
                 AltButton.Visibility = Visibility.Visible;
             else
                 AltButton.Visibility = Visibility.Collapsed;

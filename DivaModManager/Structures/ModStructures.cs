@@ -22,6 +22,7 @@ namespace DivaModManager
         public string description { get; set; }
         public Uri homepage { get; set; }
         public DateTime? lastupdate { get; set; }
+        public DateTime? skippedupdate { get; set; }
     }
     public class Config
     {

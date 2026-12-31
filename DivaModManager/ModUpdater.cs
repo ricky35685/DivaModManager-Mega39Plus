@@ -39,6 +39,7 @@ namespace DivaModManager
                 main.Activate();
                 return;
             }
+            var trackedPacks = await main.BeginPackCheckAsync(path);
             var cancellationToken = new CancellationTokenSource();
             var requestUrls = new Dictionary<string, List<string>>();
 
@@ -66,8 +67,11 @@ namespace DivaModManager
                     continue;
                 }
                 Uri url = null;
-                if (metadata.homepage != null)
+                if (metadata?.homepage != null)
                 {
+                    if (SongPacks.SongPackRelease.TryGetId(metadata.homepage.ToString(), out var packId) &&
+                        trackedPacks.Contains(packId))
+                        continue;
                     url = CreateUri(metadata.homepage.ToString());
                     if (url != null)
                     {
@@ -185,7 +189,10 @@ namespace DivaModManager
                         Global.logger.WriteLine($"Error occurred while getting metadata for {convertedModList[i]} ({e.Message})", LoggerType.Error);
                         continue;
                     }
-                    await ModUpdate(response[i], convertedModList[i], metadata, new Progress<DownloadProgress>(ReportUpdateProgress), CancellationTokenSource.CreateLinkedTokenSource(cancellationToken.Token));
+                    var match = response.FirstOrDefault(item => item?.Link?.IsAbsoluteUri == true && metadata?.homepage?.IsAbsoluteUri == true &&
+                        item.Link.AbsolutePath.TrimEnd('/').Equals(metadata.homepage.AbsolutePath.TrimEnd('/'), StringComparison.OrdinalIgnoreCase));
+                    if (match != null)
+                        await ModUpdate(match, convertedModList[i], metadata, new Progress<DownloadProgress>(ReportUpdateProgress), CancellationTokenSource.CreateLinkedTokenSource(cancellationToken.Token));
                 }
 
                 if (DMAresponse.Count > 0)
@@ -257,7 +264,7 @@ namespace DivaModManager
             {
                 var update = item.Updates[0];
                 // Compares dates of last update to current
-                if (DateTime.Compare((DateTime)metadata.lastupdate, update.DateAdded) < 0)
+                if (DateTime.Compare((DateTime)metadata.lastupdate, update.DateAdded) < 0 && metadata.skippedupdate != update.DateAdded)
                 {
                     ++updateCounter;
                     // Display the changelog and confirm they want to update
@@ -270,7 +277,7 @@ namespace DivaModManager
                         if (File.Exists($@"{mod}{Global.s}mod.json"))
                         {
                             Global.logger.WriteLine($"Skipped update for {Path.GetFileName(mod)}...", LoggerType.Info);
-                            metadata.lastupdate = update.DateAdded;
+                            metadata.skippedupdate = update.DateAdded;
                             string metadataString = JsonSerializer.Serialize(metadata, new JsonSerializerOptions { WriteIndented = true });
                             File.WriteAllText($@"{mod}{Global.s}mod.json", metadataString);
                         }

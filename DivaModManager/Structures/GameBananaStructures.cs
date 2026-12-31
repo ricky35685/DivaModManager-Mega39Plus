@@ -186,7 +186,11 @@ namespace DivaModManager
         [JsonPropertyName("_aAlternateFileSources")]
         public List<GameBananaAlternateFileSource> AlternateFileSources { get; set; }
         [JsonIgnore]
-        public bool HasAltLinks => AlternateFileSources != null;
+        public bool HasAltLinks => AlternateFileSources?.Count > 0;
+        [JsonIgnore]
+        public bool IsSongPack => (RootCategory?.ID == SongPacks.SongPackRelease.CategoryId ||
+            Category?.ID == SongPacks.SongPackRelease.CategoryId) &&
+            SongPacks.SongPackRelease.TryGetId(Link?.ToString(), out _);
         [JsonIgnore]
         public Uri Image => Media.Where(x => x.Type == "image").ToList().Count > 0 ? new Uri($"{Media[0].Base}/{Media[0].File}") 
             : new Uri("https://images.gamebanana.com/static/img/DefaultEmbeddables/Sound.jpg");
@@ -225,7 +229,7 @@ namespace DivaModManager
         [JsonIgnore]
         public bool HasLongCategoryName => CategoryName.Length > 30;
         [JsonIgnore]
-        public bool Compatible => AllFiles.Count > 0;
+        public bool Compatible => AllFiles?.Count > 0;
 
         [JsonPropertyName("_tsDateUpdated")]
         public long DateUpdatedLong { get; set; }

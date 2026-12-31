@@ -339,7 +339,24 @@
                             <ColumnDefinition/>
                         </Grid.ColumnDefinitions>
                         <Button Grid.Column="0" Foreground="#f2f2f2" FontFamily="{StaticResource AnekLatin}" FontWeight="Medium" Height="30" Width="95" Background="#303030" BorderBrush="#353535" VerticalAlignment="Bottom" Content="More Info" Click="MoreInfo_Click"/>
-                        <Button Grid.Column="1" Foreground="#f2f2f2" FontFamily="{StaticResource AnekLatin}" FontWeight="Medium" Height="30" Width="95" Background="#303030" BorderBrush="#353535" VerticalAlignment="Top" Content="Download" IsEnabled="{Binding Path=Compatible}" Click="Download_Click"/>
+                        <Button Grid.Column="1" Foreground="#f2f2f2" FontWeight="Medium" Height="30" Width="95"
+                                Background="#303030" BorderBrush="#353535" VerticalAlignment="Top" Click="FeedAction_Click">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                    <Setter Property="Content" Value="Download"/>
+                                    <Setter Property="FontFamily" Value="{StaticResource AnekLatin}"/>
+                                    <Setter Property="IsEnabled" Value="{Binding Compatible}"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsSongPack}" Value="True">
+                                            <Setter Property="FontFamily" Value="Microsoft YaHei UI"/>
+                                            <Setter Property="Content" Value="曲包动态"/>
+                                            <Setter Property="IsEnabled" Value="True"/>
+                                            <Setter Property="ToolTip" Value="选择作者网盘或站内文件，关注或导入此曲包"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
                     </Grid>
                 </Grid>
             </Border>
@@ -592,14 +609,14 @@
                         </Grid.RowDefinitions>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="45"/>
+                            <ColumnDefinition Width="1.02*"/>
+                            <ColumnDefinition Width="1.20*"/>
+                            <ColumnDefinition Width="0.77*"/>
+                            <ColumnDefinition Width="0.80*"/>
+                            <ColumnDefinition Width="1.22*"/>
+                            <ColumnDefinition Width="1.10*"/>
+                            <ColumnDefinition Width="0.89*"/>
+                            <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <ComboBox Margin="10,0,0,0" Name="GameBox" Height="35" MinWidth="55" Width="65" FontSize="20" FontWeight="Medium" SelectionChanged="GameBox_SelectionChanged" DropDownClosed="GameBox_DropDownClosed"
                                   VerticalContentAlignment="Center" HorizontalAlignment="Stretch" VerticalAlignment="Center">
@@ -623,13 +640,25 @@
                         <Button FontWeight="Medium" Name="UpdateButton" Margin="0,0,10,0"  Height="34" VerticalAlignment="Center" Grid.Column="7" Background="#181818" BorderBrush="#252525"  Click="Update_Click">
                             <TextBlock Text="Update" TextTrimming="CharacterEllipsis" Foreground="#f2f2f2" FontFamily="{StaticResource AnekLatin}" FontSize="20" FontWeight="Medium"/>
                         </Button>
-                        <Button Name="SongsButton" Grid.Column="8" Width="35" Height="35" Margin="0,0,10,0"
-                                HorizontalAlignment="Right" VerticalAlignment="Center"
-                                Background="#181818" BorderBrush="#252525" Click="ManageSongsItem_Click"
-                                IsEnabled="{Binding IsEnabled, ElementName=UpdateButton}"
-                                ToolTip="管理 MEGA39+ 自定义歌曲">
-                            <fa5:ImageAwesome Icon="Solid_Music" Width="17" Height="17" Foreground="#f2f2f2"/>
-                        </Button>
+                        <StackPanel Grid.Column="8" Orientation="Horizontal" VerticalAlignment="Center"
+                                    IsEnabled="{Binding IsEnabled, ElementName=UpdateButton}">
+                            <Button Name="SongsButton" Width="35" Height="35" Margin="0,0,6,0"
+                                    HorizontalAlignment="Right" VerticalAlignment="Center"
+                                    Background="#181818" BorderBrush="#252525" Click="ManageSongsItem_Click"
+                                    ToolTip="管理 MEGA39+ 自定义歌曲">
+                                <fa5:ImageAwesome Icon="Solid_Music" Width="17" Height="17" Foreground="#f2f2f2"/>
+                            </Button>
+                            <Button Name="SongPacksButton" Click="SongPacks_Click" Margin="0,0,10,0" Padding="10,0" Height="35"
+                                    ToolTip="发现新曲包，检查已安装的版本，从网盘导入完整包">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="曲包动态" Foreground="#F2F2F2" FontFamily="Microsoft YaHei UI" FontSize="14" VerticalAlignment="Center"/>
+                                    <Border x:Name="PackBadge" Background="#176E66" CornerRadius="8" Margin="6,0,0,0"
+                                            Padding="5,0" VerticalAlignment="Center" Visibility="Collapsed">
+                                        <TextBlock x:Name="PackBadgeText" Foreground="White" FontSize="12"/>
+                                    </Border>
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
 
                         <ComboBox Grid.Column="5" Margin="0,0,10,0" Height="35" FontSize="20" FontFamily="{StaticResource AnekLatin}" FontWeight="Medium" Name="LauncherOptionsBox" SelectionChanged="LauncherOptionsBox_SelectionChanged"/>
                         <ComboBox Grid.Column="1" Margin="10,0,10,0" Height="35" FontSize="20" FontFamily="{StaticResource AnekLatin}" FontWeight="Medium" Name="LoadoutBox" SelectionChanged="LoadoutsBox_SelectionChanged"/>
@@ -677,6 +706,7 @@
                                 <DataGrid.ContextMenu>
                                     <ContextMenu>
                                         <MenuItem Header="管理自定义歌曲" IsCheckable="False" Click="ManageSongsItem_Click"/>
+                                        <MenuItem Header="曲包动态与版本关联" Click="SongPacksForMod_Click"/>
                                         <Separator/>
                                         <MenuItem Header="Configure Mod" IsCheckable="False" Click="ConfigureModItem_Click"/>
                                         <MenuItem Header="Rename Mod Folder" IsCheckable="False" Click="EditItem_Click"/>
@@ -829,7 +859,10 @@
                         <Border Grid.Row="1" Grid.ColumnSpan="2" Background="#404040"/>
                         <RichTextBox Margin="5" Name="DescText" Grid.Row="2" FontFamily="{StaticResource AnekLatin}" Background="Transparent" BorderThickness="0" IsDocumentEnabled="True" VerticalScrollBarVisibility="Auto" IsReadOnly="True" Foreground="#f2f2f2" Padding="10,0,10,10" FontSize="20"/>
                         <StackPanel Grid.ColumnSpan="2" Margin="20" Orientation="Horizontal" Grid.Row="3" HorizontalAlignment="Right" VerticalAlignment="Center">
-                            <Button Name="AltButton" FontFamily="{StaticResource AnekLatin}" Click="AltDownload_Click" Content="Alt. Downloads" IsEnabled="{Binding Path=Compatible}" Margin="0,0,20,0" Height="50" Width="200" FontSize="25" FontWeight="SemiBold" Foreground="#f2f2f2">
+                            <Button Name="TrackPackButton" Click="TrackPack_Click" Content="曲包动态" Visibility="Collapsed"
+                                    IsEnabled="{Binding IsEnabled, ElementName=UpdateButton}" Margin="0,0,16,0"
+                                    Height="50" Width="130" FontSize="19" FontFamily="Microsoft YaHei UI"/>
+                            <Button Name="AltButton" FontFamily="{StaticResource AnekLatin}" Click="AltDownload_Click" Content="Alt. Downloads" IsEnabled="{Binding Path=HasAltLinks}" Margin="0,0,20,0" Height="50" Width="200" FontSize="25" FontWeight="SemiBold" Foreground="#f2f2f2">
                                 <Button.Resources>
                                     <Style TargetType="{x:Type Border}">
                                         <Setter Property="CornerRadius" Value="2"/>
