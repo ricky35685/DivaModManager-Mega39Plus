@@ -461,7 +461,7 @@ public sealed class ModBatchUpdateTests
     }
 
     [Fact]
-    public void ABlockedFinalGuardRunsUnderTheCommitLockAndLeavesOriginalFilesUntouched()
+    public async Task ABlockedFinalGuardReleasesTheCommitLockAndLeavesOriginalFilesUntouched()
     {
         using var s = new Scenario();
         var root = s.Local();
@@ -473,12 +473,16 @@ public sealed class ModBatchUpdateTests
         {
             Assert.Throws<IOException>(() => stage.ReplaceChecked(root, local.Original, local.Metadata, stamp, default, () =>
             {
-                Assert.True(Monitor.IsEntered(ModTransferInstaller.CommitGate));
+                Assert.True(ModTransferInstaller.CommitGate.IsHeldByCurrentThread);
                 blocked = true;
                 throw new IOException("模拟游戏已启动。");
             }));
         }
         Assert.True(blocked);
+        Assert.False(ModTransferInstaller.CommitGate.IsHeldByCurrentThread);
+        var installed = await Task.Run(() => ModTransferInstaller.Install([zip], s.Temp.Mods))
+            .WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.Equal("new", File.ReadAllText(Path.Combine(Assert.Single(installed), Payload)));
         s.CheckUnchanged(root);
     }
 

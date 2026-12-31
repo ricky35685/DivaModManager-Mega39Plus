@@ -37,7 +37,12 @@ jobs:
           -p:WarningsAsErrors=NU1901%3BNU1902%3BNU1903%3BNU1904
 
       - name: Test
-        run: dotnet test DivaModManager.sln -c Release --no-restore
+        timeout-minutes: 8
+        # Report a stalled test by name, without exporting memory dumps.
+        run: >-
+          dotnet test DivaModManager.sln -c Release --no-restore
+          --blame-hang-timeout 90s --blame-hang-dump-type none
+          --logger "console;verbosity=normal"
 
       - name: Check Chinese interface text
         shell: pwsh

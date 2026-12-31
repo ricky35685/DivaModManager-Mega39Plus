@@ -16,7 +16,7 @@ namespace DivaModManager
     internal sealed class ModTransferInstaller : IDisposable
     {
         private static readonly StringComparer Names = StringComparer.OrdinalIgnoreCase;
-        internal static readonly object CommitGate = new();
+        internal static readonly Lock CommitGate = new();
         private static readonly HashSet<string> ProgramExtensions = new(Names)
         {
             ".dll", ".asi", ".exe", ".com", ".bat", ".cmd", ".ps1", ".psm1", ".psd1", ".vbs", ".vbe",

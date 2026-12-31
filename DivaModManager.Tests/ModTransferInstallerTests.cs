@@ -158,6 +158,34 @@ public sealed class ModTransferInstallerTests
     }
 
     [Fact]
+    public async Task ConcurrentInstallsOfSameNameKeepEveryPayloadAndRegisterEachFolderOnce()
+    {
+        using var temp = new PackWorkspace();
+        var existing = temp.CreatePack("Mods/A", "1");
+        var loader = Path.Combine(temp.Root, "config.toml");
+        File.WriteAllText(loader, "priority=['A']\nenabled=true\n");
+        var original = File.ReadAllBytes(Path.Combine(existing, "config.toml"));
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var installs = Enumerable.Range(0, 4).Select(async index =>
+        {
+            var zip = CreateZip(temp, ("A/config.toml", Config), ("A/source.txt", $"copy-{index}"));
+            using var stage = ModTransferInstaller.Prepare([zip], temp.Mods, null, default);
+            await start.Task.ConfigureAwait(false);
+            return Assert.Single(stage.InstallNew(null, default));
+        }).ToArray();
+
+        // All packages are staged before any can choose its destination.
+        start.SetResult();
+        var paths = await Task.WhenAll(installs).WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.Equal(["A (2)", "A (3)", "A (4)", "A (5)"], paths.Select(Path.GetFileName).Order());
+        for (var i = 0; i < paths.Length; i++)
+            Assert.Equal($"copy-{i}", File.ReadAllText(Path.Combine(paths[i], "source.txt")));
+        Assert.Equal(original, File.ReadAllBytes(Path.Combine(existing, "config.toml")));
+        Assert.Equal(["A", "A (2)", "A (3)", "A (4)", "A (5)"], new ModConfiguration(loader).Priority);
+        NoStaging(temp);
+    }
+
+    [Fact]
     public void CancelAfterUnpackingLeavesNoNewFolders()
     {
         using var temp = new PackWorkspace();
