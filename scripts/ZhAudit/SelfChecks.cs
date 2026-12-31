@@ -173,6 +173,7 @@ internal static class SelfChecks
         CheckMetadata("Audio/CloudSongPlayer.cs", "Command", "Call:JsonSerializer.SerializeToUtf8Bytes", "play");
         CheckMetadata("SongPacks/PublishedSong.cs", "Heading", "Call:Pattern", @"^\s*Song List");
         CheckMetadata("SongPacks/PublishedSong.cs", "From", "Set:stem", "Remix");
+        CheckMetadata("SongPacks/TrackSheetClient.cs", "ReadAsync", "Var:query", "/gviz/tq?tqx=out:csv&headers=0&range=A1:L1001");
         void Expect(string level, params string[] samples)
         {
             foreach (string sample in samples)

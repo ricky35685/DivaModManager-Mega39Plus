@@ -46,7 +46,7 @@ namespace DivaModManager.UI
                     (local > 0 ? $"   ·   本地音轨 {local} 首" : "") +
                     (online > 0 ? $"   ·   在线匹配 {online} 首" : "") +
                     (added > 0 ? $"   ·   新增 PV {added} 个" : "");
-                Notice.Text = online == 0 ? "已找到全部列出歌曲的本地音轨。公开曲目可能不完整。" :
+                Notice.Text = online == 0 ? "以下歌曲均可用本地音轨试听。公开曲目可能不完整。" :
                     "公开曲目可能不完整。网易云音乐上的版本可能与游戏内剪辑不同。";
                 Notice.Visibility = Visibility.Visible;
                 if (playlist.Tracks.Count == 1)

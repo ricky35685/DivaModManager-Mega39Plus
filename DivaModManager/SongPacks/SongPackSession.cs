@@ -18,7 +18,9 @@ namespace DivaModManager.SongPacks
         private bool fullScan;
         private CancellationTokenSource refreshCancellation;
         private PackPvIndex pvIndex;
+        private DateTimeOffset retryPreviewIndex;
         private readonly Dictionary<int, SongPackRelease> previewPosts = new();
+        internal TrackSheetClient TrackSheets { get; init; } = new();
         internal string PvNote { get; private set; }
 
         internal SongPackSession(string modsFolder, SongPackStore store, SongPackClient client = null, DivaPackClient diva = null)
@@ -157,13 +159,22 @@ namespace DivaModManager.SongPacks
             var release = row.Release ?? throw new InvalidOperationException("当前曲包没有可用的发布页。");
             var installed = row.Local is { ManifestOnly: false } local ? Path.Combine(ModsFolder, local.Folder) : null;
             var mirror = Catalog.Releases.GetValueOrDefault(release.MirrorId);
-            await UpdatePvIndexAsync(null, token, needTitles: true);
+            // Repeated clicks should still work from a cached index or the
+            // public post if the optional PV directory is temporarily offline.
+            if (DateTimeOffset.UtcNow >= retryPreviewIndex)
+            {
+                var issue = await UpdatePvIndexAsync(null, token, needTitles: true);
+                if (issue != null)
+                    retryPreviewIndex = DateTimeOffset.UtcNow.AddMinutes(2);
+            }
             var index = pvIndex;
             var songs = await Task.Run(() => PublishedSong.From(release, index, mirror), token);
+            var sheet = release.TrackSheet ?? mirror?.TrackSheet ?? TrackSheetClient.Find(release.Description)
+                ?? TrackSheetClient.Find(mirror?.Description);
             // Older GB caches stored only the short description. Try the public
-            // post body once for incomplete listings. Never follow its links.
+            // post body once for incomplete listings. Never open download links.
             var banana = release.Id > 0 ? Catalog.Releases.GetValueOrDefault(release.Id) ?? release : mirror;
-            if (banana is { Id: > 0, TrackNotes: null } && !row.Unavailable &&
+            if (banana is { Id: > 0, TrackNotes: null } && !row.Unavailable && sheet == null &&
                 (songs.Count == 0 || songs.Count == 1 && PublishedSong.IsCollection(banana.Title) ||
                  banana.Description?.EndsWith('…') == true))
             {
@@ -182,10 +193,15 @@ namespace DivaModManager.SongPacks
                     {
                         var other = release.Id == banana.Id ? mirror : release;
                         var page = updated with { MirrorId = other?.Id ?? release.MirrorId };
+                        sheet = updated.TrackSheet;
                         var expanded = await Task.Run(() => PublishedSong.From(page, index, other), token);
                         if (expanded.Count > songs.Count || expanded.Count == songs.Count &&
                             expanded.Count(s => s.Pv > 0) > songs.Count(s => s.Pv > 0))
+                        {
                             songs = expanded;
+                            release = page;
+                            mirror = other;
+                        }
                     }
                 }
                 catch (Exception ex) when (SongPackClient.IsRemoteError(ex, token))
@@ -194,7 +210,26 @@ namespace DivaModManager.SongPacks
                         throw new InvalidDataException("未能读取发布页曲名，请稍后重试。未下载曲包。");
                 }
             }
-            return await Task.Run(() => PackPlaylist.FromPublication(release, songs, installed, token), token);
+            if (sheet != null && !row.Unavailable && songs.All(s => s.Pv == 0))
+            {
+                try
+                {
+                    var rows = await TrackSheets.ReadAsync(sheet, token);
+                    if (rows.Length > 0)
+                    {
+                        var expanded = await Task.Run(() => PublishedSong.From(release, index, mirror, rows), token);
+                        var names = expanded.Where(s => s.Pv > 0).SelectMany(s => s.Names).Select(PublishedSong.Key).ToHashSet();
+                        if (songs.All(s => s.Names.Any(n => names.Contains(PublishedSong.Key(n)))))
+                            songs = expanded;
+                    }
+                }
+                catch (Exception ex) when (SongPackClient.IsRemoteError(ex, token))
+                {
+                    if (songs.Count == 0)
+                        throw new InvalidDataException("暂时无法读取作者的公开曲目表，请稍后重试。未下载曲包。");
+                }
+            }
+            return await Task.Run(() => PackPlaylist.FromPublication(row.Release, songs, installed, token), token);
         }
 
         private async Task<string> UpdatePvIndexAsync(IProgress<string> progress, CancellationToken token, bool needTitles = false)

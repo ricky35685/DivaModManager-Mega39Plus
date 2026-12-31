@@ -268,6 +268,7 @@ namespace DivaModManager.SongPacks
                     ? new PackRevision(null, Text(previous, "_sVersion"), Time(previous, "_tsDateAdded")) : null,
                 Description = PackSource.PlainText(String.IsNullOrWhiteSpace(description) ? body : description),
                 TrackNotes = PublishedSong.TrackListText(body, description),
+                TrackSheet = TrackSheetClient.Find(body),
                 UpdateTitle = PackSource.PlainText(Text(update, "_sTitle"), 260),
                 Changes = PackSource.PlainText(changeText),
                 Sources = sources.DistinctBy(source => source.Url).OrderByDescending(source => source.IsDrive)

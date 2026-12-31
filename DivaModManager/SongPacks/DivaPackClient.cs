@@ -149,6 +149,7 @@ namespace DivaModManager.SongPacks
                 Description = (dependencies.Length > 0 ? $"作者列出的依赖：{dependencies}\n\n" : "") +
                     PackSource.PlainText(text),
                 TrackNotes = PublishedSong.TrackListText(text, null),
+                TrackSheet = TrackSheetClient.Find(text),
                 LinkedGameBananaId = banana.Length == 1 ? banana[0] : 0,
                 Sources = sources.DistinctBy(s => s.Url).ToArray()
             };

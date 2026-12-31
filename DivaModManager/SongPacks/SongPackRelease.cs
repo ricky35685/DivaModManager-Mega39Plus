@@ -26,6 +26,8 @@ namespace DivaModManager.SongPacks
         public string Description { get; init; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string TrackNotes { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string TrackSheet { get; init; }
         public string UpdateTitle { get; init; }
         public string Changes { get; init; }
         public PackRevision Previous { get; init; }

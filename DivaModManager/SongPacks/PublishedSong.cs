@@ -113,7 +113,7 @@ namespace DivaModManager.SongPacks
         }
 
         internal static IReadOnlyList<PublishedSong> From(SongPackRelease page, PackPvIndex index,
-            SongPackRelease mirror = null)
+            SongPackRelease mirror = null, IReadOnlyList<TrackSheetClient.Row> sheet = null)
         {
             var result = new List<PublishedSong>();
             var byPv = new Dictionary<int, int>();
@@ -174,6 +174,9 @@ namespace DivaModManager.SongPacks
                 foreach (var (pv, names) in table.OrderBy(pair => pair.Key))
                     Add(pv, names, "", id < 0 ? "Diva 云盘登记" : "香蕉网登记线索");
             }
+            if (sheet != null)
+                foreach (var row in sheet)
+                    Add(row.Pv, row.Titles, row.Artist, "作者公开表格");
             foreach (var post in new[] { page, mirror }.Where(p => p != null && page.MatchesId(p.Id)))
             {
                 // A new display name does not imply a new song. Only accept an
