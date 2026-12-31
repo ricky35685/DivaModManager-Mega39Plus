@@ -137,9 +137,27 @@ try {
     Copy-Item -LiteralPath (Join-Path $publishRoot 'x64/7z.dll') -Destination (Join-Path $packageRoot 'x64/7z.dll')
     Copy-Item -LiteralPath (Join-Path $publishRoot 'x86/7z.dll') -Destination (Join-Path $packageRoot 'x86/7z.dll')
     Copy-Item -LiteralPath (Join-Path $repositoryRoot 'LICENSE') -Destination $packageRoot
-    Copy-Item -LiteralPath (Join-Path $repositoryRoot 'README.md') -Destination $packageRoot
-    Copy-Item -LiteralPath (Join-Path $repositoryRoot 'THIRD-PARTY-NOTICES.md') -Destination $packageRoot
-    Copy-Item -LiteralPath $releaseNotesPath -Destination (Join-Path $packageRoot 'RELEASE-NOTES.md')
+    $commit = (git rev-parse HEAD).Trim()
+    $repo = if ($UpdateOwner) { "$UpdateOwner/$UpdateRepository" } else { 'ricky35685/DivaModManager-Mega39Plus' }
+    # Top-level guides are read from the extracted directory, not the source tree.
+    $baseUrl = "https://github.com/$repo"
+    $guideFiles = @{
+        'README.md' = (Join-Path $repositoryRoot 'README.md')
+        'THIRD-PARTY-NOTICES.md' = (Join-Path $repositoryRoot 'THIRD-PARTY-NOTICES.md')
+        'RELEASE-NOTES.md' = $releaseNotesPath
+    }
+    foreach ($guideName in $guideFiles.Keys) {
+        $guideBody = [IO.File]::ReadAllText($guideFiles[$guideName])
+        $guideBody = $guideBody.Replace('](../../releases)', "]($baseUrl/releases)")
+        $guideBody = $guideBody.Replace('](SongLibrary.md)', '](docs/SongLibrary.md)')
+        $guideBody = $guideBody.Replace("](docs/RELEASE_NOTES_$Version.md)", '](RELEASE-NOTES.md)')
+        $guideBody = $guideBody.Replace('](DivaModManager/ThirdParty/MikuMikuLibrary)', '](licenses/MikuMikuLibrary/README.md)')
+        $guideBody = $guideBody.Replace('](DivaModManager/ThirdParty/MikuMikuLibrary/', '](licenses/MikuMikuLibrary/')
+        foreach ($webOnly in @('scripts/ZhAudit/README.md', 'CHANGELOG.md', 'docs/RELEASE_NOTES_1.5.0.md')) {
+            $guideBody = $guideBody.Replace("]($webOnly)", "]($baseUrl/blob/$commit/$webOnly)")
+        }
+        [IO.File]::WriteAllText((Join-Path $packageRoot $guideName), $guideBody)
+    }
     $guides = Join-Path $packageRoot 'docs'
     New-Item -ItemType Directory -Path $guides -Force | Out-Null
     foreach ($guide in @('SongLibrary.md', 'ModClassification.md')) {
@@ -172,16 +190,8 @@ try {
     Copy-Item -LiteralPath (Join-Path $desktop.PackageDirectory 'LICENSE') `
         -Destination (Join-Path $dotnetLicenses 'WINDOWS-DESKTOP-LICENSE.TXT')
 
-    $commit = (git rev-parse HEAD).Trim()
-    $buildInfo = @(
-        "Diva Mod Manager $Version",
-        "Commit: $commit",
-        'Target: net10.0-windows / win-x64',
-        'Deployment: self-contained single-file application',
-        "Runtime: Microsoft .NET Desktop Runtime $($desktop.NuGetPackageVersion) (x64, included)",
-        '',
-        'Keep the x64 and x86 directories beside DivaModManager.exe.'
-    )
+    $template = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'build-info.zh-CN.txt'))
+    $buildInfo = $template.TrimEnd() -f $Version, $commit, $desktop.NuGetPackageVersion
     # Windows PowerShell 5.1 does not expose the utf8NoBOM encoding name.
     # UTF-8 with a BOM is valid for this plain-text metadata file and keeps the
     # release script usable from both Windows PowerShell and PowerShell 7.
@@ -194,7 +204,7 @@ try {
         throw 'The packaged application timed out during startup verification.'
     }
     if ($verify.ExitCode -ne 0) {
-        throw "Failed to verify the bundled runtime, preview image or 7-Zip. Exit code $($verify.ExitCode)."
+        throw "Failed to verify the bundled runtime, main window, logo or 7-Zip. Exit code $($verify.ExitCode)."
     }
     Write-Host "Verified Windows x64 application with .NET Desktop Runtime $($desktop.NuGetPackageVersion)."
 

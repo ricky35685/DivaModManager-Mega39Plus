@@ -29,6 +29,8 @@ MikuMikuLibrary 的本地来源说明、许可证和程序集哈希位于 [`Diva
 
 ## 字体与资源
 
+下表的 Anek Latin 和 Roboto Mono 随上游源码保留。简体中文界面使用 Windows 字体，当前发布包未嵌入这两套字体。
+
 | 资源 | 来源/许可证 |
 | --- | --- |
 | Anek Latin | [Google Fonts / OFL-1.1](https://github.com/google/fonts/tree/main/ofl/aneklatin) |

@@ -1,0 +1,8 @@
+DIVA 模组管理器 {0}
+
+提交版本    {1}
+目标平台    net10.0-windows / win-x64
+运行环境    已内置 Microsoft .NET Desktop Runtime {2}（x64）
+
+请完整解压后启动 DivaModManager.exe，保留程序旁的 x64 和 x86 文件夹。
+升级时请先关闭旧程序。要沿用已有设置，可在首次运行前复制原目录中的 Config.json。
