@@ -70,12 +70,22 @@ namespace DivaModManager.SongPacks
                 error = "曲包目录获取失败，仍会检查已关注的条目。";
             }
 
+            return await FetchTrackedAsync(ids, progress, token, complete, error).ConfigureAwait(false);
+        }
+
+        // Batch updates only need the selected publication IDs. Do not move
+        // the discovery watermark when no discovery pages were requested.
+        internal async Task<PackSyncResult> FetchTrackedAsync(IReadOnlyCollection<int> ids,
+            IProgress<string> progress, CancellationToken token, bool complete = false, string error = "",
+            bool continueAfterError = false)
+        {
             var releases = new List<SongPackRelease>();
             var missing = new List<int>();
+            int checkedCount = 0;
             foreach (var batch in ids.Chunk(PageSize))
             {
                 token.ThrowIfCancellationRequested();
-                progress?.Report($"正在核对版本和下载来源 · {releases.Count + missing.Count} / {ids.Count}");
+                progress?.Report($"正在核对版本和下载来源 · {checkedCount} / {ids.Count}");
                 try
                 {
                     var records = await FetchAsync(batch, token).ConfigureAwait(false);
@@ -87,8 +97,10 @@ namespace DivaModManager.SongPacks
                     // Avoid advancing the new-release watermark over an interrupted batch.
                     complete = false;
                     error = "部分曲包未能刷新，已保留上次记录。请检查网络后重试。";
-                    break;
+                    if (!continueAfterError || ex is HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests })
+                        break;
                 }
+                checkedCount += batch.Length;
             }
             token.ThrowIfCancellationRequested();
             return new PackSyncResult(releases, missing, error, complete);

@@ -1,7 +1,7 @@
 ﻿<Window x:Class="DivaModManager.UI.EditWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Background="#1B2125" Foreground="#F2F6F7" FontFamily="Microsoft YaHei UI" FontSize="14"
+        Background="{DynamicResource PanelFill}" Foreground="{DynamicResource MainInk}" FontFamily="Microsoft YaHei UI" FontSize="14"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Width="500" Height="260" MinWidth="375" MinHeight="228"
         FocusManager.FocusedElement="{Binding ElementName=NameBox}">
     <Window.Resources>

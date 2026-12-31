@@ -53,7 +53,10 @@ namespace DivaModManager.SongPacks
 
     // Resolve the revision after validation. Null cancels before any change to Mods.
     internal sealed record PackImportRequest(SongPackRelease Release, LocalSongPack Target,
-        Func<PackInspection, PackRevision> Confirm);
+        Func<PackInspection, PackRevision> Confirm)
+    {
+        internal Action<CancellationToken> VerifyBeforeCommit { get; init; }
+    }
 }
 
 namespace DivaModManager
@@ -139,8 +142,7 @@ namespace DivaModManager
                 LocalSongPack.Value(config, "author"), LocalSongPack.Value(config, "version"), folder,
                 newIds.Count, newIds.Except(oldIds).Count(), oldIds.Except(newIds).Count(), backup,
                 config.Keys.Any(key => key.Equals("dll", StringComparison.OrdinalIgnoreCase)) ||
-                Directory.EnumerateFiles(staging, "*", SearchOption.AllDirectories).Any(path =>
-                    Path.GetExtension(path).ToLowerInvariant() is ".dll" or ".asi" or ".exe" or ".bat" or ".cmd" or ".ps1" or ".vbs" or ".lnk"),
+                Directory.EnumerateFiles(staging, "*", SearchOption.AllDirectories).Any(ModTransferInstaller.IsProgram),
                 incoming?.PageId ?? 0, name != null, String.Join("\n", checks));
             token.ThrowIfCancellationRequested();
             var revision = request.Confirm(inspection);
@@ -151,6 +153,7 @@ namespace DivaModManager
 
             if (replacing)
                 ValidatePackTarget(modsFolder, request);
+            request.VerifyBeforeCommit?.Invoke(token);
             return CommitPack(staging, destination, backup, token);
         }
 

@@ -42,8 +42,23 @@ namespace DivaModManager.UI
                 "没有忽略的曲包。")
         };
 
-        private sealed record ListItem(SongPackRow Row, PackView View)
+        private sealed class ListItem(SongPackRow row, PackView view, bool isChecked, Action checkedChanged) : INotifyPropertyChanged
         {
+            public SongPackRow Row { get; } = row;
+            public bool Checked
+            {
+                get => field;
+                set
+                {
+                    if (field == value)
+                        return;
+                    field = value;
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Checked)));
+                    checkedChanged();
+                }
+            } = isChecked;
+            public event PropertyChangedEventHandler PropertyChanged;
+
             public string Line
             {
                 get
@@ -54,17 +69,17 @@ namespace DivaModManager.UI
                     return String.Join("   ·   ", new[] { version, Row.Author, site, provider }.Where(s => !String.IsNullOrWhiteSpace(s)));
                 }
             }
-            public string Date => View switch
+            public string Date => view switch
             {
                 PackView.Pending => Row.Preference.Pending.Opened.ToLocalTime().ToString("MM-dd HH:mm"),
                 PackView.Diva when Row.Release != null => SongPackRelease.FormatDate(Row.Release.DivaTime),
                 PackView.New or PackView.All when Row.Release?.Published > 0 => Row.PublishedText,
                 _ => Row.Release != null ? Row.UpdatedText : ""
             };
-            public string BadgeBackground => Row.UpdateAvailable ? "#4F3B21" : Row.IsNew ? "#174A42" :
-                Row.Preference.Pending != null ? "#23455E" : "#344046";
-            public string BadgeText => Row.UpdateAvailable ? "#FFD69B" : Row.IsNew ? "#93EEDC" :
-                Row.Preference.Pending != null ? "#B5E1FA" : "#CBD8DD";
+            public string BadgeBackground => Row.UpdateAvailable ? "#4A3424" : Row.IsNew ? "#164641" :
+                Row.Preference.Pending != null ? "#34305C" : "#27394D";
+            public string BadgeText => Row.UpdateAvailable ? "#FFCF91" : Row.IsNew ? "#85EFDD" :
+                Row.Preference.Pending != null ? "#CBC5FF" : "#C1D1E6";
         }
 
         private readonly SongPackSession session;
@@ -158,6 +173,11 @@ namespace DivaModManager.UI
 
         private void Window_Closing(object sender, CancelEventArgs e)
         {
+            if (batchOpen)
+            {
+                e.Cancel = true;
+                return;
+            }
             if (operation != null)
             {
                 closeAfterOperation = true;
@@ -213,11 +233,11 @@ namespace DivaModManager.UI
                         Packs.SelectedItem = item ?? visible[Math.Clamp(oldIndex, 0, visible.Length - 1)];
                         Packs.ScrollIntoView(Packs.SelectedItem);
                     }
+                    ReconcileChecks(visible);
                 }
                 ViewTitle.Text = query.Empty ? section.Title : $"{section.Title}  ·  {visible.Length}";
                 SearchHint.Visibility = Show(query.Empty);
                 ClearButton.Visibility = Show(!query.Empty);
-                ReadAllButton.Visibility = Show(view == PackView.New && visible.Length > 0);
                 ReadAllButton.Content = query.Empty ? "全部标为已读" : "筛选结果标为已读";
                 EmptyList.Visibility = Show(visible.Length == 0);
                 EmptyText.Text = !query.Empty ? "当前列表中没有符合条件的曲包。" :
@@ -247,7 +267,15 @@ namespace DivaModManager.UI
             var section = Navigation.Items.Cast<Section>().Single(s => s.View == view);
             Navigation.SelectedItem = section;
             ViewHint.Text = section.Hint;
-            orderedItems = SongPackLibrary.Filter(rows, view, null).Select(row => new ListItem(row, view)).ToArray();
+            // Keep checks across a rescan in this category. Switching categories
+            // starts a new selection, even if both views contain the same pack.
+            var previouslyChecked = displayedView == view && orderedItems != null
+                ? orderedItems.Where(i => i.Checked).Select(i => i.Row.Key).ToHashSet(StringComparer.OrdinalIgnoreCase)
+                : null;
+            Action changed = RefreshBatchBar;
+            orderedItems = SongPackLibrary.Filter(rows, view, null)
+                .Select(row => new ListItem(row, view, previouslyChecked is { Count: > 0 } && previouslyChecked.Contains(row.Key), changed))
+                .ToArray();
             displayedRows = rows;
             displayedView = view;
         }
@@ -407,6 +435,8 @@ namespace DivaModManager.UI
 
         private async void Refresh_Click(object sender, RoutedEventArgs e)
         {
+            if (batchOpen)
+                return;
             if (operation != null)
                 CancelOperation();
             else if (session.Refreshing)
@@ -476,8 +506,9 @@ namespace DivaModManager.UI
             FullButton.IsEnabled = MatchButton.IsEnabled = AddPageButton.IsEnabled = !busy && !loading;
             PlaylistButton.IsEnabled = PreviewArchiveButton.IsEnabled = operation == null && (!loading || initialId == 0);
             PreviewImportButton.IsEnabled = !busy && !loading;
-            RefreshButton.Content = cancelling ? "正在取消…" : busy ? "取消" : "刷新动态";
-            RefreshButton.IsEnabled = !cancelling && (busy || !loading);
+            RefreshButton.Content = batchOpen ? "批量处理中" : cancelling ? "正在取消…" : busy ? "取消" : "刷新动态";
+            RefreshButton.IsEnabled = !batchOpen && !cancelling && (busy || !loading);
+            BatchBar.IsEnabled = ReadAllButton.IsEnabled = !busy && !loading;
             Body.IsEnabled = operation == null;
             LinkButton.IsEnabled = RecordButton.IsEnabled = ImportButton.IsEnabled =
                 Sources.IsEnabled = !busy && !loading;

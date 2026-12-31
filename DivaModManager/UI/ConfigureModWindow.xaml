@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="编辑模组配置" Width="680" Height="530" MinWidth="420" MinHeight="310"
-        Background="#1B2125" Foreground="#F2F6F7" FontFamily="Microsoft YaHei UI" FontSize="14"
+        Background="{DynamicResource PanelFill}" Foreground="{DynamicResource MainInk}" FontFamily="Microsoft YaHei UI" FontSize="14"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         FocusManager.FocusedElement="{Binding ElementName=ConfigBox}">
     <Window.Resources>
@@ -27,8 +27,8 @@
         <TextBox Grid.Row="1" x:Name="ConfigBox" TextChanged="ConfigBox_TextChanged" Style="{x:Null}"
                  AutomationProperties.Name="模组配置内容" AcceptsReturn="True"
                  TextWrapping="NoWrap" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
-                 FontFamily="Consolas, Microsoft YaHei UI" Background="#161C20" Foreground="#F3F9F9"
-                 BorderBrush="#43545A" SelectionBrush="#218C80" CaretBrush="White" Padding="10,8"/>
+                 FontFamily="Consolas, Microsoft YaHei UI" Background="{StaticResource InputFill}" Foreground="{StaticResource MainInk}"
+                 BorderBrush="{StaticResource InputLine}" SelectionBrush="{StaticResource SelectionHighlight}" CaretBrush="White" Padding="10,8"/>
         <TextBlock Grid.Row="2" x:Name="Status" Style="{StaticResource Note}" AutomationProperties.LiveSetting="Polite"
                    Margin="0,10,0,0" Text="按 Ctrl+S 保存。保存前会检查配置格式。"/>
         <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">

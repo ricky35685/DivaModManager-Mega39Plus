@@ -268,9 +268,7 @@ namespace DivaModManager
         {
             var config = Toml.ToModel(File.ReadAllText(Path.Combine(staging, "config.toml")));
             return config.Keys.Any(k => k.Equals("dll", StringComparison.OrdinalIgnoreCase)) ||
-                Directory.EnumerateFiles(staging, "*", SearchOption.AllDirectories).Any(path =>
-                    Path.GetExtension(path).ToLowerInvariant() is ".dll" or ".asi" or ".exe" or ".bat" or
-                    ".cmd" or ".ps1" or ".vbs" or ".lnk" or ".com" or ".scr" or ".msi" or ".js");
+                Directory.EnumerateFiles(staging, "*", SearchOption.AllDirectories).Any(ModTransferInstaller.IsProgram);
         }
 
         private static void CheckRepairConflicts(RepairComparison review, IReadOnlyList<SongEntry> songs,

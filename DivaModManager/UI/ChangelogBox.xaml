@@ -4,7 +4,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="更新说明" WindowStartupLocation="CenterScreen"
         Width="634" MinWidth="418" MaxHeight="648" MinHeight="202" SizeToContent="Height"
-        Background="#1B2125" Foreground="#F2F6F7" FontFamily="Microsoft YaHei UI" FontSize="14">
+        Background="{DynamicResource PanelFill}" Foreground="{DynamicResource MainInk}" FontFamily="Microsoft YaHei UI" FontSize="14">
     <Window.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -21,7 +21,7 @@
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel>
                 <TextBlock x:Name="Text" FontWeight="SemiBold" FontSize="19" TextWrapping="Wrap"/>
-                <Label x:Name="VersionLabel" Foreground="#72E1CC" Padding="0" Margin="0,6,0,0">
+                <Label x:Name="VersionLabel" Foreground="{StaticResource Accent}" Padding="0" Margin="0,6,0,0">
                     <Label.ContentTemplate>
                         <DataTemplate>
                             <TextBlock Text="{Binding}" TextWrapping="Wrap"/>
@@ -46,7 +46,7 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
                 <TextBlock x:Name="UpdateText" TextWrapping="Wrap" Margin="0,14,0,0"
-                           LineHeight="22" Foreground="#D2DCDF"/>
+                           LineHeight="22" Foreground="{StaticResource DetailInk}"/>
             </StackPanel>
         </ScrollViewer>
         <DockPanel Grid.Row="1" Margin="0,20,0,0" LastChildFill="False">

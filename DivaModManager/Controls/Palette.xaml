@@ -1,0 +1,22 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <SolidColorBrush x:Key="WindowSurface" Color="#0D141E"/>
+    <SolidColorBrush x:Key="PanelFill" Color="#151F2C"/>
+    <SolidColorBrush x:Key="Surface" Color="#1D2B3B"/>
+    <SolidColorBrush x:Key="InputFill" Color="#0F1926"/>
+    <SolidColorBrush x:Key="Rule" Color="#2A3A4C"/>
+    <SolidColorBrush x:Key="InputLine" Color="#34495F"/>
+    <SolidColorBrush x:Key="MainInk" Color="#ECF4FC"/>
+    <SolidColorBrush x:Key="Muted" Color="#A4B6CA"/>
+    <SolidColorBrush x:Key="DetailInk" Color="#C1D1E4"/>
+    <SolidColorBrush x:Key="Accent" Color="#63E4D0"/>
+    <SolidColorBrush x:Key="OnAccent" Color="#072D2C"/>
+    <SolidColorBrush x:Key="SelectedRow" Color="#173D40"/>
+    <SolidColorBrush x:Key="RepairInk" Color="#B9B2FF"/>
+    <SolidColorBrush x:Key="RepairFill" Color="#312F46"/>
+    <SolidColorBrush x:Key="WarningInk" Color="#FFD295"/>
+    <SolidColorBrush x:Key="WarningFill" Color="#403326"/>
+    <SolidColorBrush x:Key="ErrorInk" Color="#FFAFB3"/>
+    <SolidColorBrush x:Key="ErrorFill" Color="#472D39"/>
+    <SolidColorBrush x:Key="SelectionHighlight" Color="#238F84"/>
+</ResourceDictionary>

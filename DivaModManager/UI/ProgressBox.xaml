@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="下载进度" WindowStartupLocation="CenterScreen" ResizeMode="CanMinimize"
         Width="508" SizeToContent="Height" Closing="Window_Closing"
-        Background="#1B2125" Foreground="#F2F6F7" FontFamily="Microsoft YaHei UI" FontSize="14">
+        Background="{DynamicResource PanelFill}" Foreground="{DynamicResource MainInk}" FontFamily="Microsoft YaHei UI" FontSize="14">
     <Window.Resources>
         <ResourceDictionary Source="SongPackResources.xaml"/>
     </Window.Resources>
@@ -15,7 +15,7 @@
                    TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="72" LineHeight="24"
                    ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
         <ProgressBar x:Name="progressBar" IsIndeterminate="True" Height="9" Margin="0,16,0,12"
-                     Foreground="#72E1CC" Background="#303A40" BorderThickness="0"
+                     Foreground="{StaticResource Accent}" Background="{StaticResource Surface}" BorderThickness="0"
                      AutomationProperties.LabeledBy="{Binding ElementName=progressTitle}"/>
         <DockPanel LastChildFill="True">
             <Button x:Name="CancelButton" DockPanel.Dock="Right" Content="取消" IsCancel="True"
@@ -23,7 +23,7 @@
             <TextBlock x:Name="progressText" Text="正在连接…" TextWrapping="Wrap" VerticalAlignment="Center"
                        TextTrimming="CharacterEllipsis" MaxHeight="66" LineHeight="22"
                        ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
-                       Foreground="#C2CFD3" AutomationProperties.LiveSetting="Polite"/>
+                       Foreground="{StaticResource DetailInk}" AutomationProperties.LiveSetting="Polite"/>
         </DockPanel>
     </StackPanel>
 </Window>

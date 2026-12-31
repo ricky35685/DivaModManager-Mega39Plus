@@ -18,7 +18,7 @@ DivaModManager 是《初音未来 Project DIVA MEGA39+ / Project DIVA Mega Mix+�
 
 ## 下载与安装
 
-当前源码为 **1.6.0-preview.6**。Windows x64 包内置 **.NET 10 LTS 桌面运行时**，无需另外安装 .NET。升级不会主动修改游戏或曲包。详细用法见[曲包动态](#曲包动态)和[曲包排查指南](docs/SongLibrary.md)。
+当前源码为 **1.6.0-preview.7**。Windows x64 包内置 **.NET 10 LTS 桌面运行时**，无需另外安装 .NET。升级不会主动修改游戏或曲包。详细用法见[批量管理](#批量管理)、[曲包动态](#曲包动态)和[曲包排查指南](docs/SongLibrary.md)。
 
 1. 预览版可登录 GitHub，在 [Build and test](https://github.com/ricky35685/DivaModManager-Mega39Plus/actions/workflows/build-singlefile.yml?query=branch%3Afeature%2Fsong-pack-tracker) 打开该分支最近一次成功的构建，下载页面底部 Artifacts 里的 `DivaModManager-win-x64-…`。如需正式发布版，请看 [Releases](../../releases)。旧版 1.5.0 没有这些新功能。
 2. 关闭游戏和旧管理器。将 ZIP **完整解压**到一个可写目录，让 `x64`、`x86` 两个解压库目录与 `DivaModManager.exe` 保持在一起。
@@ -37,13 +37,27 @@ DivaModManager 是《初音未来 Project DIVA MEGA39+ / Project DIVA Mega Mix+�
 | --- | --- |
 | 查找某个模组 | 按 `Ctrl+F`，用空格组合名称、作者、版本。可筛选已启用、已停用或配置异常的目录。 |
 | 导入本地文件 | 点“本地导入”或按 `Ctrl+O`，也可拖入目录、ZIP、7z 或 RAR。重名新装会另建目录。想替换旧曲包时请从“曲包动态”进入。 |
-| 启用或停用 | 点行内开关，或按住 `Ctrl`、`Shift` 多选后使用下方按钮。空格反转所选模组的状态。缺少配置时会先询问是否补建。 |
+| 启用或停用 | 点行内开关，或勾选左侧复选框后使用下方按钮。仍可按住 `Ctrl`、`Shift` 多选。空格反转所选模组的状态。缺少配置时会先询问是否补建。 |
 | 调整加载顺序 | 清除搜索和状态筛选后拖动，或按 `Ctrl+↑`、`Ctrl+↓` 成组移动。点击“启用”或“模组名称”列头会重排并保存顺序。 |
 | 保留不同搭配 | 点“加载方案”旁的铅笔，新建方案会复制当前开关和顺序。切换时将目标方案应用到加载器。旧配置中的 `Default` 显示为“默认方案”。 |
 | 查看或调整资料 | 选中一行看预览图、作者版本和本地识别结果。右键可配置、获取资料、改名（`F2`）或打开目录（`Enter`）。 |
 | 移除与撤销 | `Del` 或右键“移除模组”会先询问。文件移到 `Mods` 同级的 `.DivaModManager-Backups\RemovedMods`。本次会话可在“操作记录”栏撤销最近一次移除。目标目录已被占用时会停止。 |
 
 启动和刷新按现有加载配置读取，保留 TOML 注释、嵌套挂载和其他选项。配置损坏或意外变动时会提示复核。模组类别根据本地资源辅助判断，详见[识别依据](docs/ModClassification.md)。
+
+### 批量管理
+
+退出游戏，在 **本地模组、曲包管理或曲包动态** 使用“一键更新”和“一键修复”。
+
+1. **选范围。** 本地模组的左侧方框与行选择同步，“启用”开关单独控制是否加载。曲包管理和曲包动态里，点行查看详情，勾选方框才计入批量操作。表头方框全选当前列表。筛选掉的项目会取消勾选。
+2. **开始。** 已选项目会直接进入任务。未勾选时先预览当前列表中的本地目录，曲包管理中若正查看单个曲包，则只预览该包。可搜索版本或名称、取消不想处理的项目，再点右下角的按钮。批量更新只处理已安装目录，新包请在曲包动态里选择“下载并安装”。
+3. **核对。** 结果可按状态筛选，选中一行查看原因。网络中断可以重试，已成功的项目会保留。来源不清、版本无法确认、补丁、带脚本或会移除歌曲的更新会留待核对。取消时，已完成的更改和备份都会保留。
+
+一键更新会重新查询 GameBanana 和 Diva 云盘。支持唯一可识别的完整包和公开 Google Drive 链接。遇到大文件扫描提示，请核对文件名后再决定是否继续。替换前备份原目录并保留启用状态与加载顺序。需要逐个选择文件或更新加载器时，仍可用原来的“检查更新”。
+
+一键修复优先使用同版备份。曲包可以从已关联的同版本完整包补齐明确缺损的文件，也会检查可安全调整的选歌起点和基础曲库挂载。普通模组只从匹配的本地备份补齐缺失或空白的受支持资源。选中结果可打开备份或**逐项撤销修复**。详见[曲包排查指南](docs/SongLibrary.md)。
+
+更新结果中有未关联的旧曲包时，点“批量关联”可直接核对当前筛选结果的候选。确认后点“更新已关联”，只重新检查刚关联的目录。找不到候选时可以先同步完整目录，或在“曲包动态”中粘贴发布页地址。曲包动态还可批量关注、标为已读、忽略，或在“已忽略”中恢复。
 
 ### 在线模组
 
@@ -121,7 +135,7 @@ DivaModManager 是《初音未来 Project DIVA MEGA39+ / Project DIVA Mega Mix+�
 ```powershell
 dotnet test DivaModManager.sln -c Release
 dotnet run --project scripts/ZhAudit/ZhAudit.csproj -c Release -- --check
-./scripts/pack-release.ps1 -Version 1.6.0-preview.6
+./scripts/pack-release.ps1 -Version 1.6.0-preview.7
 ```
 
 打包脚本会重新生成 `artifacts/publish` 与 `artifacts/release`，执行依赖审计、测试和[中文界面检查](scripts/ZhAudit/README.md)，并启动打包后的 EXE 验证主窗口资源、图片和解压库。可在刚完成测试后加 `-SkipTests` 跳过重复测试。`artifacts/release` 下的 `*-win-x64.zip` 可直接分发，另有调试符号和 `SHA256SUMS.txt`。`BUILD-INFO.txt` 记录提交和实际内置的运行时版本。
@@ -135,7 +149,7 @@ dotnet run --project scripts/ZhAudit/ZhAudit.csproj -c Release -- --check
 社区 fork 可以在打包时指定自己的 GitHub Release 仓库。
 
 ```powershell
-./scripts/pack-release.ps1 -Version 1.6.0-preview.6 `
+./scripts/pack-release.ps1 -Version 1.6.0-preview.7 `
   -UpdateOwner YOUR_GITHUB_OWNER -UpdateRepository YOUR_REPOSITORY
 ```
 
@@ -144,6 +158,7 @@ dotnet run --project scripts/ZhAudit/ZhAudit.csproj -c Release -- --check
 ## 发布与许可
 
 - 版本记录：[CHANGELOG.md](CHANGELOG.md)
+- 1.6.0-preview.7 [多选、一键更新与一键修复](docs/RELEASE_NOTES_1.6.0-preview.7.md)
 - 1.6.0-preview.6 [简体中文界面与升级说明](docs/RELEASE_NOTES_1.6.0-preview.6.md)
 - 1.5.0 发布说明：[docs/RELEASE_NOTES_1.5.0.md](docs/RELEASE_NOTES_1.5.0.md)
 - 第三方组件：[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)

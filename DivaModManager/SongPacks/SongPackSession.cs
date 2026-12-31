@@ -8,7 +8,7 @@ using System.Threading.Tasks;
 namespace DivaModManager.SongPacks
 {
     // Shared by the startup check and the window. Only metadata is refreshed in the background.
-    internal sealed class SongPackSession
+    internal sealed partial class SongPackSession
     {
         private readonly SongPackClient client;
         private readonly DivaPackClient diva;
@@ -57,7 +57,12 @@ namespace DivaModManager.SongPacks
 
         internal void Change(int id, Func<PackPreference, PackPreference> update) => Change(new[] { id }, update);
 
-        internal void Change(IEnumerable<int> ids, Func<PackPreference, PackPreference> update)
+        internal void Change(IEnumerable<int> ids, Func<PackPreference, PackPreference> update) =>
+            Change(ids, (_, previous) => update(previous));
+
+        // Following multiple releases must capture each page's own revision
+        // while publishing a single, completely saved preference snapshot.
+        internal void Change(IEnumerable<int> ids, Func<int, PackPreference, PackPreference> update)
         {
             var next = Preferences.Change(ids, update);
             store.Save(next);

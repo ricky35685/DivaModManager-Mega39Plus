@@ -1,9 +1,10 @@
 <Window x:Class="DivaModManager.UI.PackLinkWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:fa="http://schemas.fontawesome.com/icons/"
         Title="批量关联发布页 · MEGA39+" Width="1060" Height="714" MinWidth="850" MinHeight="510"
         WindowStartupLocation="CenterOwner" UseLayoutRounding="True"
-        Background="#1A2024" Foreground="#EFF4F5" FontFamily="Microsoft YaHei UI" FontSize="13">
+        Background="{DynamicResource WindowSurface}" Foreground="{DynamicResource MainInk}" FontFamily="Microsoft YaHei UI" FontSize="13">
     <Window.Resources>
         <ResourceDictionary Source="SongPackResources.xaml"/>
     </Window.Resources>
@@ -15,35 +16,71 @@
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-        <Border Background="#151A1D" Padding="22,18">
+        <Border Background="{StaticResource PanelFill}" BorderBrush="{StaticResource Rule}" BorderThickness="0,0,0,1" Padding="20,14">
             <StackPanel>
                 <DockPanel>
-                    <TextBlock x:Name="Summary" DockPanel.Dock="Right" Foreground="{StaticResource Accent}" VerticalAlignment="Center"/>
-                    <TextBlock Text="批量关联发布页" FontSize="20" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="Summary" DockPanel.Dock="Right" Foreground="{StaticResource Accent}" VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" MaxWidth="440" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                    <Border Background="{StaticResource SelectedRow}" Width="34" Height="34" CornerRadius="9" Margin="0,0,11,0">
+                        <fa:ImageAwesome Icon="Solid_Link" Width="16" Height="16" Foreground="{StaticResource Accent}"/>
+                    </Border>
+                    <TextBlock Text="批量关联发布页" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
                 </DockPanel>
-                <TextBlock Style="{StaticResource Note}" Margin="0,9,0,0"
+                <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0"
                            Text="核对目录、作者和版本。每个目录只选一个来源，点击站点名称可查看发布页。关联仅用于跟踪更新，保留原文件和已装版本。"/>
-                <TextBlock x:Name="PvNote" Style="{StaticResource Note}" Margin="0,5,0,0"/>
+                <TextBlock x:Name="PvNote" Style="{StaticResource Note}" Foreground="{StaticResource RepairInk}" Margin="0,4,0,0"/>
             </StackPanel>
         </Border>
-        <DockPanel Grid.Row="1" Margin="20,14">
+        <DockPanel Grid.Row="1" Margin="20,12">
             <Button x:Name="ClearButton" DockPanel.Dock="Right" Click="Clear_Click" Content="清空勾选" Margin="8,0,0,0"/>
             <Button x:Name="SuggestButton" DockPanel.Dock="Right" Click="Suggest_Click" Margin="10,0,0,0"
                     ToolTip="仅勾选当前筛选结果里名称和作者一致，且目录和发布页都只有一个候选的条目。"/>
-            <CheckBox x:Name="OnlySelected" DockPanel.Dock="Right" Margin="14,0,5,0" VerticalAlignment="Center"
-                      Foreground="#E0E9E9" Content="只看勾选" Click="Filter_Click"/>
+            <CheckBox x:Name="OnlySelected" DockPanel.Dock="Right" Margin="9,0,0,0" VerticalAlignment="Center"
+                      Foreground="{StaticResource MainInk}" Content="只看勾选" Click="Filter_Click" Cursor="Hand">
+                <CheckBox.Template>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Border x:Name="Filter" Background="Transparent" CornerRadius="6" Padding="6" BorderThickness="1">
+                            <StackPanel Orientation="Horizontal">
+                                <Grid Width="18" Height="18" Margin="0,0,6,0">
+                                    <Border x:Name="Box" Margin="1" Background="#101B28" CornerRadius="4"
+                                            BorderThickness="1" BorderBrush="#647E94"/>
+                                    <Path x:Name="Tick" Data="M5,9 L8,12 L13,6" Stroke="{StaticResource OnAccent}" StrokeThickness="2"
+                                          StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Visibility="Collapsed"/>
+                                </Grid>
+                                <ContentPresenter VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Box" Property="Background" Value="{StaticResource Accent}"/>
+                                <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                                <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Filter" Property="Background" Value="{StaticResource Surface}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Filter" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </CheckBox.Template>
+            </CheckBox>
             <Grid>
-                <TextBox x:Name="Query" TextChanged="Query_Changed" Padding="9,6,32,6"
+                <TextBox x:Name="Query" TextChanged="Query_Changed" Padding="33,6,32,6"
                          ToolTip="按 Ctrl+F 搜索，按 Esc 清空。也可粘贴发布页地址或输入站点编号。"
                          AutomationProperties.Name="筛选本地目录、曲包、作者或站点"/>
-                <TextBlock x:Name="Placeholder" IsHitTestVisible="False" Foreground="#87979F"
-                           VerticalAlignment="Center" Text="搜索目录、曲包、作者或站点" Margin="11,0"/>
+                <fa:ImageAwesome Icon="Solid_Search" Width="13" Height="13" Foreground="{StaticResource Muted}"
+                                 HorizontalAlignment="Left" Margin="12,0,0,0" IsHitTestVisible="False"/>
+                <TextBlock x:Name="Placeholder" IsHitTestVisible="False" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center" Text="搜索目录、曲包、作者或站点" Margin="35,0,8,0"/>
                 <Button x:Name="ClearQuery" Style="{StaticResource Link}" HorizontalAlignment="Right" Margin="2"
                         Content="×" Padding="6,0" FontSize="17" Click="ClearQuery_Click" Visibility="Collapsed"
                         ToolTip="清除搜索（Esc）" AutomationProperties.Name="清除搜索"/>
             </Grid>
         </DockPanel>
-        <Border Grid.Row="2" Background="#232B30" Padding="56,9,32,9">
+        <Border Grid.Row="2" Background="{StaticResource Surface}" Padding="56,9,32,9"
+                BorderBrush="{StaticResource Rule}" BorderThickness="0,1">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="2.1*"/>
@@ -57,10 +94,17 @@
                 <TextBlock Grid.Column="3" HorizontalAlignment="Center" Text="匹配依据" Style="{StaticResource Note}"/>
             </Grid>
         </Border>
-        <ListBox x:Name="Rows" Grid.Row="3" AutomationProperties.Name="待确认的关联" KeyboardNavigation.TabNavigation="Continue">
+        <ListBox x:Name="Rows" Grid.Row="3" Background="{StaticResource PanelFill}" VirtualizingPanel.ScrollUnit="Pixel"
+                 AutomationProperties.Name="待确认的关联" KeyboardNavigation.TabNavigation="Continue">
+            <ListBox.ItemContainerStyle>
+                <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                    <Setter Property="Padding" Value="14,0"/>
+                    <Setter Property="AutomationProperties.Name" Value="{Binding Label}"/>
+                </Style>
+            </ListBox.ItemContainerStyle>
             <ListBox.ItemTemplate>
                 <DataTemplate>
-                    <Grid MinHeight="46">
+                    <Grid MinHeight="68">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="39"/>
                             <ColumnDefinition Width="2.1*"/>
@@ -68,10 +112,11 @@
                             <ColumnDefinition Width="146"/>
                             <ColumnDefinition Width="126"/>
                         </Grid.ColumnDefinitions>
-                        <CheckBox IsChecked="{Binding Chosen, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" VerticalAlignment="Center"
-                                  HorizontalAlignment="Center" Click="Choice_Click" Padding="4,6" AutomationProperties.Name="{Binding Label}"/>
+                        <Border Grid.ColumnSpan="5" BorderBrush="#202F40" BorderThickness="0,0,0,1" IsHitTestVisible="False"/>
+                        <CheckBox IsChecked="{Binding Chosen, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                  Style="{StaticResource BatchCheck}" Click="Choice_Click" AutomationProperties.Name="{Binding Label}"/>
                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0" ToolTip="{Binding LocalHint}">
-                            <TextBlock Text="{Binding Folder}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock x:Name="Folder" Text="{Binding Folder}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                             <TextBlock Text="{Binding LocalInfo}" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,5,0,0" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
                         <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,8,0" ToolTip="{Binding RemoteHint}">
@@ -79,16 +124,29 @@
                             <TextBlock Text="{Binding RemoteInfo}" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,5,0,0" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
                         <StackPanel Grid.Column="3" VerticalAlignment="Center">
-                            <Button Content="{Binding Site}" Style="{StaticResource Link}" Click="Page_Click" FontSize="12" ToolTip="{Binding Address}" Padding="3,0"/>
+                            <Button Content="{Binding Site}" Style="{StaticResource Link}" Click="Page_Click" FontSize="12" ToolTip="{Binding Address}" Padding="3,1">
+                                <Button.ContentTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis"/>
+                                    </DataTemplate>
+                                </Button.ContentTemplate>
+                            </Button>
                             <TextBlock Text="{Binding Date}" Style="{StaticResource Note}" Margin="0,4,0,0" HorizontalAlignment="Center"/>
                         </StackPanel>
                         <StackPanel Grid.Column="4" VerticalAlignment="Center">
-                            <Border HorizontalAlignment="Center" Padding="9,5" Background="{Binding Background}" CornerRadius="5">
-                                <TextBlock Text="{Binding Reason}" Foreground="{Binding Color}" FontSize="12"/>
+                            <Border HorizontalAlignment="Center" Padding="9,4" Background="{Binding Background}" CornerRadius="5">
+                                <TextBlock Text="{Binding Reason}" Foreground="{Binding Color}" FontSize="12"
+                                           TextTrimming="CharacterEllipsis" ToolTip="{Binding Reason}"/>
                             </Border>
-                            <TextBlock Text="{Binding Evidence}" HorizontalAlignment="Center" FontSize="11" Foreground="{StaticResource Muted}"/>
+                            <TextBlock Text="{Binding Evidence}" TextAlignment="Center" FontSize="11" Foreground="{StaticResource Muted}"
+                                       Margin="0,3,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Evidence}"/>
                         </StackPanel>
                     </Grid>
+                    <DataTemplate.Triggers>
+                        <DataTrigger Binding="{Binding Chosen}" Value="True">
+                            <Setter TargetName="Folder" Property="Foreground" Value="#8AF4DD"/>
+                        </DataTrigger>
+                    </DataTemplate.Triggers>
                 </DataTemplate>
             </ListBox.ItemTemplate>
         </ListBox>
@@ -96,7 +154,7 @@
             <TextBlock Text="没有符合条件的候选" Style="{StaticResource Heading}" HorizontalAlignment="Center"/>
             <TextBlock Text="可返回曲包动态同步完整目录，或在已安装列表中手动关联。" Style="{StaticResource Note}" Margin="0,9"/>
         </StackPanel>
-        <Border Grid.Row="4" Background="#151A1D" BorderBrush="{StaticResource Rule}" BorderThickness="0,1,0,0" Padding="20,15">
+        <Border Grid.Row="4" Background="#111B29" BorderBrush="{StaticResource Rule}" BorderThickness="0,1,0,0" Padding="20,14">
             <DockPanel>
                 <Button x:Name="Confirm" MinWidth="128" DockPanel.Dock="Right" Style="{StaticResource Primary}" Click="Confirm_Click"/>
                 <Button DockPanel.Dock="Right" Content="取消" IsCancel="True" Margin="0,0,10,0" MinWidth="72"/>

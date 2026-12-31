@@ -16,6 +16,15 @@ namespace DivaModManager.SongPacks
         private readonly HttpClient http;
         private readonly TimeSpan timeout;
 
+        // Keep the validation exception contract used by the single-file
+        // dialogs. Tag transient transport errors without retaining a request
+        // URL, cookie, or untrusted HTTP exception body in the user log.
+        internal static InvalidDataException TransferFailure(string message) =>
+            new(message) { Data = { [nameof(TransferFailure)] = true } };
+
+        internal static bool CanRetry(Exception error) =>
+            error is InvalidDataException && error.Data[nameof(TransferFailure)] is true;
+
         internal PackDownloadClient(HttpMessageHandler handler = null, TimeSpan? timeout = null)
         {
             this.timeout = timeout ?? TimeSpan.FromSeconds(60);
@@ -87,12 +96,12 @@ namespace DivaModManager.SongPacks
                 }
                 catch (OperationCanceledException) when (!token.IsCancellationRequested)
                 {
-                    throw new InvalidDataException($"连接 {item.Provider} 超时，请检查网络后重试。");
+                    throw TransferFailure($"连接 {item.Provider} 超时，请检查网络后重试。");
                 }
                 catch (HttpRequestException)
                 {
                     token.ThrowIfCancellationRequested();
-                    throw new InvalidDataException($"无法连接 {item.Provider}，请检查网络或代理设置后重试。");
+                    throw TransferFailure($"无法连接 {item.Provider}，请检查网络或代理设置后重试。");
                 }
                 if (response.StatusCode == HttpStatusCode.OK && response.Content.Headers.ContentRange == null)
                     return response;
@@ -115,6 +124,9 @@ namespace DivaModManager.SongPacks
                     };
                     if (item.Drive != null && response.StatusCode == HttpStatusCode.Forbidden && IsPage(response))
                         error = DrivePage.Failure(await ReadPageAsync(response, 512 * 1024, token).ConfigureAwait(false)) ?? error;
+                    if (response.StatusCode is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests ||
+                        (int)response.StatusCode >= 500)
+                        throw TransferFailure(error);
                     throw new InvalidDataException(error);
                 }
             }
@@ -148,12 +160,12 @@ namespace DivaModManager.SongPacks
             }
             catch (OperationCanceledException) when (!token.IsCancellationRequested)
             {
-                throw new InvalidDataException("长时间未收到数据，下载超时。请检查网络后重试。");
+                throw TransferFailure("长时间未收到数据，下载超时。请检查网络后重试。");
             }
             catch (Exception ex) when (ex is IOException or HttpRequestException)
             {
                 token.ThrowIfCancellationRequested();
-                throw new InvalidDataException("下载中断，未收到完整文件。请检查网络后重试。");
+                throw TransferFailure("下载中断，未收到完整文件。请检查网络后重试。");
             }
             finally { idle.CancelAfter(Timeout.InfiniteTimeSpan); }
         }

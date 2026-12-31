@@ -14,7 +14,7 @@ using Xunit;
 
 namespace DivaModManager.WpfTests;
 
-public sealed class WorkspaceFlow
+public sealed partial class WorkspaceFlow
 {
     private string stage = "creating the dispatcher";
 
@@ -147,6 +147,9 @@ public sealed class WorkspaceFlow
             Assert.Equal("乙", Global.ModList[0].name);
             Assert.False(Global.ModList[2].enabled);
             Assert.True(grid.Columns.Sum(c => c.ActualWidth) <= grid.ActualWidth + 1);
+            await ExerciseBatchAsync(window, root, prompts);
+            Assert.Equal(priority, File.ReadAllText(loader));
+            Assert.Equal(0, catalog.Requests);
             window.ModSearch.Text = "风 1.20 甲";
             Assert.Single(grid.Items.Cast<Mod>());
             grid.SelectedIndex = 0;

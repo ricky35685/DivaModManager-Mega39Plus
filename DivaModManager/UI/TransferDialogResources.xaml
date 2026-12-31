@@ -52,9 +52,9 @@
         <StackPanel>
             <TextBlock Text="{Binding FileName}" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="15"/>
             <TextBlock Text="{Binding Info}" Style="{StaticResource TransferDetail}"/>
-            <TextBlock Text="{Binding Description}" Style="{StaticResource TransferDetail}" Foreground="#D2DCDF"/>
+            <TextBlock Text="{Binding Description}" Style="{StaticResource TransferDetail}" Foreground="{StaticResource DetailInk}"/>
             <TextBlock x:Name="Caution" Text="包含可执行文件，请核对来源后再下载。" TextWrapping="Wrap"
-                       Margin="0,4,0,0" Foreground="#FFD18D" Visibility="Collapsed"/>
+                       Margin="0,4,0,0" Foreground="{StaticResource WarningInk}" Visibility="Collapsed"/>
         </StackPanel>
         <DataTemplate.Triggers>
             <DataTrigger Binding="{Binding ContainsExe}" Value="True">

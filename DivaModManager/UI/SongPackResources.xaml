@@ -1,36 +1,35 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <SolidColorBrush x:Key="Muted" Color="#A9B5B9"/>
-    <SolidColorBrush x:Key="Accent" Color="#65DCCA"/>
-    <SolidColorBrush x:Key="Rule" Color="#333B40"/>
-    <SolidColorBrush x:Key="Surface" Color="#242B30"/>
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="BatchResources.xaml"/>
+    </ResourceDictionary.MergedDictionaries>
     <Style TargetType="Button">
         <Setter Property="Padding" Value="12,7"/>
-        <Setter Property="Foreground" Value="#EFF3F5"/>
-        <Setter Property="Background" Value="#303A40"/>
-        <Setter Property="BorderBrush" Value="#414C52"/>
+        <Setter Property="Foreground" Value="{StaticResource MainInk}"/>
+        <Setter Property="Background" Value="{StaticResource Surface}"/>
+        <Setter Property="BorderBrush" Value="#33465B"/>
         <Setter Property="BorderThickness" Value="1"/>
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="HorizontalContentAlignment" Value="Center"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="Body" CornerRadius="5" Padding="{TemplateBinding Padding}"
+                    <Border x:Name="Body" CornerRadius="7" Padding="{TemplateBinding Padding}"
                             BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
                             Background="{TemplateBinding Background}">
                         <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Body" Property="BorderBrush" Value="#63C8BD"/>
-                            <Setter TargetName="Body" Property="Background" Value="#28514E"/>
+                            <Setter TargetName="Body" Property="BorderBrush" Value="#46ACAC"/>
+                            <Setter TargetName="Body" Property="Background" Value="#1A4548"/>
                             <Setter Property="Foreground" Value="White"/>
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="Body" Property="BorderBrush" Value="#8AF9E9"/>
+                            <Setter TargetName="Body" Property="BorderBrush" Value="#94F5E7"/>
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="Body" Property="Background" Value="#126D65"/>
+                            <Setter TargetName="Body" Property="Background" Value="#116D67"/>
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter TargetName="Body" Property="Opacity" Value="0.42"/>
@@ -41,8 +40,8 @@
         </Setter>
     </Style>
     <Style TargetType="Button" x:Key="Primary" BasedOn="{StaticResource {x:Type Button}}">
-        <Setter Property="Background" Value="#147A70"/>
-        <Setter Property="BorderBrush" Value="#24968A"/>
+        <Setter Property="Background" Value="#11766E"/>
+        <Setter Property="BorderBrush" Value="{StaticResource SelectionHighlight}"/>
         <Setter Property="FontWeight" Value="SemiBold"/>
         <Setter Property="Foreground" Value="#FFFFFF"/>
     </Style>
@@ -59,16 +58,16 @@
     <Style TargetType="TextBox">
         <Setter Property="Padding" Value="9,6"/>
         <Setter Property="FontSize" Value="13"/>
-        <Setter Property="Foreground" Value="#F3F9F9"/>
+        <Setter Property="Foreground" Value="#EEF5FC"/>
         <Setter Property="CaretBrush" Value="White"/>
-        <Setter Property="Background" Value="#161C20"/>
-        <Setter Property="BorderBrush" Value="#3F4B51"/>
-        <Setter Property="SelectionBrush" Value="#218C80"/>
+        <Setter Property="Background" Value="{StaticResource InputFill}"/>
+        <Setter Property="BorderBrush" Value="{StaticResource InputLine}"/>
+        <Setter Property="SelectionBrush" Value="{StaticResource SelectionHighlight}"/>
         <Setter Property="VerticalContentAlignment" Value="Center"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="TextBox">
-                    <Border x:Name="Field" BorderThickness="1" CornerRadius="5" Background="{TemplateBinding Background}"
+                    <Border x:Name="Field" BorderThickness="1" CornerRadius="7" Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}">
                         <ScrollViewer x:Name="PART_ContentHost" Focusable="False" VerticalAlignment="Center"/>
                     </Border>
@@ -87,7 +86,7 @@
         <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling"/>
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="BorderThickness" Value="0"/>
-        <Setter Property="Foreground" Value="#F1F6F6"/>
+        <Setter Property="Foreground" Value="#E8F2FE"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ListBox">
@@ -115,12 +114,15 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Row" Property="Background" Value="#283137"/>
+                            <Setter TargetName="Row" Property="Background" Value="#203246"/>
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
-                            <Setter TargetName="Row" Property="Background" Value="#1C3C3B"/>
+                            <Setter TargetName="Row" Property="Background" Value="{StaticResource SelectedRow}"/>
                             <Setter TargetName="Row" Property="BorderBrush" Value="{StaticResource Accent}"/>
                             <Setter Property="Foreground" Value="#FFFFFF"/>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Row" Property="BorderBrush" Value="#9CF7E9"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

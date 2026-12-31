@@ -1,7 +1,7 @@
 <Window x:Class="DivaModManager.ManagerPrompt" x:ClassModifier="internal"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Background="#1D2428" Foreground="#EFF4F5" FontFamily="Microsoft YaHei UI"
+        Background="{DynamicResource PanelFill}" Foreground="{DynamicResource MainInk}" FontFamily="Microsoft YaHei UI"
         FontSize="14" Width="478" MinHeight="182" SizeToContent="Height"
         WindowStartupLocation="CenterOwner" ResizeMode="NoResize" ShowInTaskbar="False">
     <Window.Resources>

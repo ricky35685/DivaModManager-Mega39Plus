@@ -268,17 +268,26 @@ namespace DivaModManager
             }
         }
 
-        // Retry only Windows sharing/lock violations. Validation conflicts,
-        // permissions, missing inputs and insufficient disk space are final.
-        private static void RetrySharing(Action action)
+        // ReplaceFileW leaves both names intact on 1175. With no backup requested,
+        // 1176/1177 can leave the original path empty and the source still in place.
+        private const int UnableToRemoveReplaced = unchecked((int)0x80070497);
+        private const int UnableToMoveReplacement = unchecked((int)0x80070498);
+        private const int UnableToMoveReplacement2 = unchecked((int)0x80070499);
+
+        private static void RetrySharing(Action action, bool replacing = false)
         {
             for (int attempt = 0; ; attempt++)
             {
                 try { action(); return; }
-                catch (IOException ex) when (ex.HResult is unchecked((int)0x80070020) or unchecked((int)0x80070021))
+                catch (IOException ex) when (ex.HResult is unchecked((int)0x80070020) or unchecked((int)0x80070021)
+                    || replacing && ex.HResult == UnableToRemoveReplaced)
                 {
                     if (attempt == 4)
+                    {
+                        if (ex.HResult == UnableToRemoveReplaced)
+                            throw new IOException("仍无法替换配置文件，请检查文件占用和删除权限后重试。", ex);
                         throw new IOException("配置文件仍被占用，请关闭正在使用该文件的程序后重试。", ex);
+                    }
                     Thread.Sleep(20 << attempt);
                 }
             }
@@ -295,22 +304,28 @@ namespace DivaModManager
             return true;
         }
 
-        // Keep the read handle open through Replace/Delete. Other programs can
-        // read the file but cannot start writing between verification and commit.
+        private static bool Matches(FileStream file, ReadOnlySpan<byte> expected)
+        {
+            if (file.Length != expected.Length)
+                return false;
+            Span<byte> buffer = stackalloc byte[4096];
+            while (!expected.IsEmpty)
+            {
+                var next = buffer[..Math.Min(buffer.Length, expected.Length)];
+                file.ReadExactly(next);
+                if (!next.SequenceEqual(expected[..next.Length]))
+                    return false;
+                expected = expected[next.Length..];
+            }
+            return true;
+        }
+
+        // Keep the target read handle open through Replace/Delete to block in-place writes.
         private static void IfUnchanged(string path, byte[] expected, Action commit)
         {
             using var file = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-            const string conflict = "配置已被其他程序修改，请刷新后重试。";
-            if (file.Length != expected.Length)
-                throw new IOException(conflict);
-            Span<byte> buffer = stackalloc byte[4096];
-            for (int offset = 0; offset < expected.Length; offset += buffer.Length)
-            {
-                var next = buffer[..Math.Min(buffer.Length, expected.Length - offset)];
-                file.ReadExactly(next);
-                if (!next.SequenceEqual(expected.AsSpan(offset, next.Length)))
-                    throw new IOException(conflict);
-            }
+            if (!Matches(file, expected))
+                throw new IOException("配置已被其他程序修改，请刷新后重试。");
             commit();
         }
 
@@ -326,9 +341,14 @@ namespace DivaModManager
         }
 
         internal static void WriteAtomic(string path, byte[] content, byte[] expected = null, bool createOnly = false,
-            string guardRoot = null)
+            string guardRoot = null) =>
+            WriteAtomic(path, content, expected, createOnly, guardRoot, File.Replace);
+
+        internal static void WriteAtomic(string path, byte[] content, byte[] expected, bool createOnly,
+            string guardRoot, Action<string, string, string> replace)
         {
             ArgumentNullException.ThrowIfNull(content);
+            ArgumentNullException.ThrowIfNull(replace);
             if (createOnly && expected != null)
                 throw new InvalidDataException("新建文件不能同时替换现有配置。");
             path = Path.GetFullPath(path);
@@ -343,6 +363,7 @@ namespace DivaModManager
 
                 var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
                 var staged = false;
+                var written = false;
                 try
                 {
                     using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
@@ -350,32 +371,59 @@ namespace DivaModManager
                         staged = true;
                         output.Write(content);
                     }
-                    RetrySharing(() =>
+                    written = true;
+
+                    void CommitTemporary()
                     {
                         if (!ExistsForWrite(temporary, guardRoot))
                             throw new IOException("临时配置文件已被移动，请刷新后重试。");
+                        // ReplaceFileW requires exclusive access to its source.
+                        using (var file = File.OpenRead(temporary))
+                            if (!Matches(file, content))
+                                throw new IOException("临时配置文件已被其他程序修改，请刷新后重试。");
+                        if (createOnly)
+                        {
+                            File.Move(temporary, path);
+                            return;
+                        }
+                        try { replace(temporary, path, null); }
+                        catch (IOException ex) when (ex.HResult is UnableToMoveReplacement or UnableToMoveReplacement2
+                            && !File.Exists(path) && File.Exists(temporary))
+                        {
+                            staged = false;
+                            throw new IOException($"原配置已不在原处，替换未完成。请手动核对保留的临时文件：{temporary}", ex);
+                        }
+                    }
+
+                    RetrySharing(() =>
+                    {
                         var exists = ExistsForWrite(path, guardRoot);
                         if (createOnly)
                         {
                             if (exists)
                                 throw new IOException("配置文件已存在，未覆盖新文件。请刷新后重试。");
-                            File.Move(temporary, path);
+                            CommitTemporary();
                         }
                         else
                         {
                             if (!exists)
                                 throw new IOException("配置已被移动，请刷新后重试。");
-                            IfUnchanged(path, expected, () => File.Replace(temporary, path, null));
+                            IfUnchanged(path, expected, CommitTemporary);
                         }
                         staged = false;
-                    });
+                    }, replacing: !createOnly);
                 }
                 finally
                 {
                     if (staged)
                         RetrySharing(() =>
                         {
-                            if (ExistsForWrite(temporary, guardRoot))
+                            if (!ExistsForWrite(temporary, guardRoot))
+                                return;
+                            using var file = File.Open(temporary, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+                            // A failed write can leave a prefix. Never delete unrelated data.
+                            var length = written ? content.Length : (int)Math.Min(file.Length, content.Length);
+                            if (Matches(file, content.AsSpan(0, length)))
                                 File.Delete(temporary);
                         });
                 }

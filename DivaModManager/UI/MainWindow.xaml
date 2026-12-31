@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:dd="urn:gong-wpf-dragdrop" xmlns:fa="http://schemas.fontawesome.com/icons/"
         xmlns:ui="clr-namespace:DivaModManager.UI"
-        Background="#11191E" Foreground="#EFF5F7" FontSize="13" FontFamily="Microsoft YaHei UI"
+        Background="{DynamicResource WindowSurface}" Foreground="#F0F6FF" FontSize="13" FontFamily="Microsoft YaHei UI"
         Title="DIVA 模组管理器 · MEGA39+"
         Loaded="WindowLoaded" Closing="Window_Closing" PreviewKeyDown="Window_KeyDown"
         WindowStartupLocation="CenterScreen" Height="790" Width="1290" MinHeight="616" MinWidth="980"
@@ -20,8 +20,8 @@
                 <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}"/>
             </Style>
             <Style x:Key="Column" TargetType="DataGridColumnHeader">
-                <Setter Property="Foreground" Value="#D0DEE5"/>
-                <Setter Property="Background" Value="#24333D"/>
+                <Setter Property="Foreground" Value="#B8CCDF"/>
+                <Setter Property="Background" Value="{StaticResource Surface}"/>
                 <Setter Property="FontWeight" Value="SemiBold"/>
                 <Setter Property="FontSize" Value="13"/>
                 <Setter Property="Padding" Value="9,0"/>
@@ -44,7 +44,7 @@
                 <Style.Triggers>
                     <Trigger Property="IsMouseOver" Value="True">
                         <Setter Property="Foreground" Value="{StaticResource Accent}"/>
-                        <Setter Property="Background" Value="#31444F"/>
+                        <Setter Property="Background" Value="#273950"/>
                     </Trigger>
                 </Style.Triggers>
             </Style>
@@ -61,18 +61,25 @@
             </Style>
         </ResourceDictionary>
     </Window.Resources>
-    <Grid>
+    <Grid Background="{StaticResource WindowSurface}">
         <Grid.RowDefinitions>
             <RowDefinition Height="62"/>
             <RowDefinition/>
             <RowDefinition Height="33"/>
         </Grid.RowDefinitions>
         <TabControl x:Name="Navigation" Grid.RowSpan="2" SelectionChanged="Navigation_Changed"
-                    Background="Transparent" BorderThickness="0" Foreground="#EFF5F7">
+                    Background="Transparent" BorderThickness="0" Foreground="#F0F6FF">
             <TabControl.Template>
                 <ControlTemplate TargetType="TabControl">
                     <DockPanel>
-                        <Border DockPanel.Dock="Top" Background="#182127" BorderBrush="#2B383F" BorderThickness="0,0,0,1" Height="62">
+                        <Border DockPanel.Dock="Top" BorderBrush="#29384C" BorderThickness="0,0,0,1" Height="62">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                    <GradientStop Color="#132A35" Offset="0"/>
+                                    <GradientStop Color="#131E2B" Offset=".45"/>
+                                    <GradientStop Color="#191F33" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Border.Background>
                             <StackPanel IsItemsHost="True" Orientation="Horizontal" Margin="191,0,0,0" HorizontalAlignment="Left"/>
                         </Border>
                         <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent"/>
@@ -80,7 +87,7 @@
                 </ControlTemplate>
             </TabControl.Template>
             <TabItem x:Name="ModManager" Header="本地模组">
-                <Grid x:Name="MainGrid" Margin="18,0,18,0" TextElement.Foreground="#E7EFF2">
+                <Grid x:Name="MainGrid" Margin="18,0,18,0" TextElement.Foreground="#E4EFF9">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="62"/>
                         <RowDefinition Height="4*" MinHeight="286"/>
@@ -89,7 +96,7 @@
                     </Grid.RowDefinitions>
                     <DockPanel x:Name="LocalToolbar" LastChildFill="False">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="加载方案" Foreground="#AFC1CA" VerticalAlignment="Center" Margin="1,0,10,0"/>
+                            <TextBlock Text="加载方案" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="1,0,10,0"/>
                             <ComboBox x:Name="LoadoutBox" Width="144" SelectionChanged="LoadoutsBox_SelectionChanged"
                                       AutomationProperties.Name="选择加载方案" ToolTip="切换时应用该方案的开关和加载顺序">
                                 <ComboBox.ItemTemplate>
@@ -109,7 +116,7 @@
                             </ComboBox>
                             <Button x:Name="EditLoadoutsButton" Style="{StaticResource Tool}" Click="EditLoadouts_Click"
                                     ToolTip="新建、重命名或删除加载方案" AutomationProperties.Name="编辑加载方案">
-                                <fa:ImageAwesome Icon="Solid_Pen" Height="12" Width="12" Foreground="#C3D4DD"/>
+                                <fa:ImageAwesome Icon="Solid_Pen" Height="12" Width="12" Foreground="#B6CBE2"/>
                             </Button>
                         </StackPanel>
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
@@ -121,17 +128,17 @@
                             </Button>
                             <Button Style="{StaticResource Tool}" Click="Import_Click" ToolTip="从压缩包安装，也可以将文件或目录拖到列表（Ctrl+O）" AutomationProperties.Name="本地导入">
                                 <StackPanel Orientation="Horizontal">
-                                    <fa:ImageAwesome Icon="Solid_FileImport" Height="13" Width="13" Foreground="#C3D4DD"/>
+                                    <fa:ImageAwesome Icon="Solid_FileImport" Height="13" Width="13" Foreground="#B6CBE2"/>
                                     <TextBlock Text="本地导入" Margin="7,0,0,0"/>
                                 </StackPanel>
                             </Button>
                             <Button x:Name="UpdateButton" Style="{StaticResource Tool}" Click="Update_Click" ToolTip="检查已安装的模组、曲包和加载器">
                                 <StackPanel Orientation="Horizontal">
-                                    <fa:ImageAwesome Icon="Solid_Sync" Height="12" Width="12" Foreground="#C3D4DD"/>
+                                    <fa:ImageAwesome Icon="Solid_Sync" Height="12" Width="12" Foreground="#B6CBE2"/>
                                     <TextBlock Text="检查更新" Margin="7,0,0,0"/>
                                 </StackPanel>
                             </Button>
-                            <Border Background="#33434C" Width="1" Height="21" Margin="15,0,9,0"/>
+                            <Border Background="#32475F" Width="1" Height="21" Margin="15,0,9,0"/>
                             <Button x:Name="SongsButton" Style="{StaticResource Highlight}" Click="ManageSongsItem_Click"
                                     ToolTip="查看歌曲、试听、检查选歌风险和修复曲包">
                                 <StackPanel Orientation="Horizontal">
@@ -142,8 +149,9 @@
                             <Button x:Name="SongPacksButton" Style="{StaticResource Highlight}" Click="SongPacks_Click"
                                     ToolTip="发现新曲包，检查已装版本，下载并更新">
                                 <StackPanel Orientation="Horizontal">
+                                    <fa:ImageAwesome Icon="Solid_Stream" Height="12" Width="13" Margin="0,0,7,0" Foreground="#83EEDA"/>
                                     <TextBlock Text="曲包动态" VerticalAlignment="Center"/>
-                                    <Border x:Name="PackBadge" Visibility="Collapsed" Margin="7,0,0,0" CornerRadius="8" Background="#6EE4D1" Padding="6,0">
+                                    <Border x:Name="PackBadge" Visibility="Collapsed" Margin="7,0,0,0" CornerRadius="8" Background="{StaticResource Accent}" Padding="6,0">
                                         <TextBlock x:Name="PackBadgeText" Foreground="#103031" VerticalAlignment="Center" FontSize="12"/>
                                     </Border>
                                 </StackPanel>
@@ -161,7 +169,7 @@
                                 PreviewDragLeave="Add_Leave" PreviewDrop="Add_Drop">
                             <Grid x:Name="ListArea">
                                 <Grid.RowDefinitions>
-                                    <RowDefinition Height="58"/><RowDefinition/><RowDefinition Height="44"/>
+                                    <RowDefinition Height="58"/><RowDefinition/><RowDefinition Height="52"/>
                                 </Grid.RowDefinitions>
                                 <DockPanel Margin="14,0,12,0">
                                     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
@@ -171,17 +179,17 @@
                                             <ComboBoxItem>已停用</ComboBoxItem><ComboBoxItem>配置异常</ComboBoxItem>
                                         </ComboBox>
                                         <Button Style="{StaticResource IconTool}" Click="Refresh_Click" ToolTip="重新读取模组目录（F5）" AutomationProperties.Name="刷新模组列表">
-                                            <fa:ImageAwesome Icon="Solid_Sync" Width="14" Foreground="#B9CED7"/>
+                                            <fa:ImageAwesome Icon="Solid_Sync" Width="14" Foreground="#A8C0DC"/>
                                         </Button>
                                         <Button Style="{StaticResource IconTool}" Click="OpenFolder_Click" ToolTip="打开模组目录" AutomationProperties.Name="打开模组目录">
-                                            <fa:ImageAwesome Icon="Regular_FolderOpen" Width="16" Foreground="#B9CED7"/>
+                                            <fa:ImageAwesome Icon="Regular_FolderOpen" Width="16" Foreground="#A8C0DC"/>
                                         </Button>
                                     </StackPanel>
                                     <Grid VerticalAlignment="Center">
                                         <TextBox x:Name="ModSearch" Style="{StaticResource SearchField}" Height="34" Padding="32,5,33,5" TextChanged="ModFilter_Changed"
                                                  AutomationProperties.Name="搜索本地模组" ToolTip="按名称、作者或版本搜索，按 Esc 清空"/>
                                         <fa:ImageAwesome IsHitTestVisible="False" HorizontalAlignment="Left" Margin="11,0,0,0"
-                                                         Icon="Solid_Search" Foreground="#8AA3B0" Width="13"/>
+                                                         Icon="Solid_Search" Foreground="#87A2C1" Width="13"/>
                                         <TextBlock x:Name="SearchHint" Text="搜索模组、作者或版本   Ctrl+F" Margin="33,0,30,0"
                                                    Style="{StaticResource Caption}" IsHitTestVisible="False"/>
                                         <Button x:Name="ResetSearch" Style="{StaticResource IconTool}" Visibility="Collapsed"
@@ -193,7 +201,7 @@
                                           CanUserAddRows="False" CanUserDeleteRows="False" CanUserReorderColumns="False" CanUserResizeColumns="False"
                                           CanUserResizeRows="False" CanUserSortColumns="False" RowHeight="40" HeadersVisibility="Column"
                                           dd:DragDrop.IsDragSource="True" dd:DragDrop.IsDropTarget="True"
-                                          Background="Transparent" BorderThickness="0" Foreground="#E7EFF2"
+                                          Background="Transparent" BorderThickness="0" Foreground="#E4EFF9"
                                           IsTextSearchEnabled="True" TextSearch.TextPath="name" IsReadOnly="True" SelectionMode="Extended"
                                           ColumnHeaderStyle="{StaticResource Column}" HorizontalScrollBarVisibility="Disabled"
                                           PreviewKeyDown="ModGrid_PreviewKeyDown" SelectionChanged="ModGrid_SelectionChanged"
@@ -207,20 +215,23 @@
                                         </Style>
                                         <Style TargetType="DataGridRow">
                                             <Setter Property="Background" Value="Transparent"/>
-                                            <Setter Property="Foreground" Value="#E7EFF2"/>
-                                            <Setter Property="BorderBrush" Value="#28353D"/>
+                                            <Setter Property="Foreground" Value="#E4EFF9"/>
+                                            <Setter Property="BorderBrush" Value="#243244"/>
                                             <Setter Property="BorderThickness" Value="0,0,0,1"/>
                                             <Style.Triggers>
-                                                <DataTrigger Binding="{Binding enabled}" Value="False"><Setter Property="Foreground" Value="#99ADB8"/></DataTrigger>
-                                                <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#293A45"/></Trigger>
+                                                <DataTrigger Binding="{Binding enabled}" Value="False"><Setter Property="Foreground" Value="#90A5BC"/></DataTrigger>
+                                                <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#1C2E42"/></Trigger>
                                                 <Trigger Property="IsSelected" Value="True">
-                                                    <Setter Property="Foreground" Value="#E8FFFB"/><Setter Property="Background" Value="#1B4344"/>
+                                                    <Setter Property="Foreground" Value="#E8FFFB"/><Setter Property="Background" Value="{StaticResource SelectedRow}"/>
                                                 </Trigger>
                                             </Style.Triggers>
                                         </Style>
                                     </DataGrid.Resources>
                                     <DataGrid.ContextMenu>
                                         <ContextMenu FontFamily="Microsoft YaHei UI" FontSize="13">
+                                            <MenuItem Header="一键更新所选模组" Click="Batch_Click"/>
+                                            <MenuItem x:Name="BatchRepairMenu" Header="一键修复所选模组" Click="Batch_Click"/>
+                                            <Separator/>
                                             <MenuItem Header="启用所选模组" Click="Enable_Click"/>
                                             <MenuItem Header="停用所选模组" Click="Disable_Click"/>
                                             <Separator/>
@@ -236,6 +247,21 @@
                                         </ContextMenu>
                                     </DataGrid.ContextMenu>
                                     <DataGrid.Columns>
+                                        <DataGridTemplateColumn Width="40">
+                                            <DataGridTemplateColumn.Header>
+                                                <CheckBox x:Name="SelectAllMods" Style="{StaticResource BatchCheck}" Margin="2,0,0,0"
+                                                          Checked="SelectAllMods_Click" Unchecked="SelectAllMods_Click" ToolTip="全选或取消选择当前列表"
+                                                          AutomationProperties.Name="全选当前列表"/>
+                                            </DataGridTemplateColumn.Header>
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <CheckBox x:Name="ModCheck" Style="{StaticResource BatchCheck}" Focusable="False"
+                                                              IsChecked="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=DataGridRow}, Mode=TwoWay}"
+                                                              PreviewMouseLeftButtonDown="ModCheck_MouseDown"
+                                                              ToolTip="选择此模组，可连续勾选多个" AutomationProperties.Name="{Binding name, StringFormat=选择 {0}}"/>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
                                         <DataGridTextColumn Header="顺序" Width="52" Binding="{Binding LoadIndex}" ElementStyle="{StaticResource CellLabel}"/>
                                         <DataGridTemplateColumn Header="启用" SortMemberPath="enabled" HeaderStyle="{StaticResource StatusColumn}" Width="56">
                                             <DataGridTemplateColumn.CellTemplate>
@@ -261,7 +287,17 @@
                                             </DataGridTemplateColumn.CellTemplate>
                                         </DataGridTemplateColumn>
                                         <DataGridTextColumn Header="作者" Width="*" MinWidth="87" Binding="{Binding Author,TargetNullValue=—}" ElementStyle="{StaticResource CellLabel}"/>
-                                        <DataGridTextColumn Header="版本" Width="95" Binding="{Binding Version,TargetNullValue=—}" ElementStyle="{StaticResource CellLabel}"/>
+                                        <DataGridTemplateColumn Header="版本" Width="90">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <Border Background="#203349" CornerRadius="5" Padding="7,2" Margin="4,0,8,0"
+                                                            VerticalAlignment="Center" HorizontalAlignment="Left">
+                                                        <TextBlock Text="{Binding Version,TargetNullValue=—}" Foreground="#C2D9F5"
+                                                                   FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding Version}"/>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
                                     </DataGrid.Columns>
                                 </DataGrid>
                                 <StackPanel x:Name="EmptyMods" Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed">
@@ -269,10 +305,10 @@
                                     <TextBlock x:Name="EmptyHint" TextAlignment="Center" Style="{StaticResource Caption}" Margin="0,0,0,13"/>
                                     <Button x:Name="EmptyAction" Style="{StaticResource Highlight}" Click="EmptyAction_Click" HorizontalAlignment="Center" Margin="0"/>
                                 </StackPanel>
-                                <Border Grid.Row="2" BorderBrush="{StaticResource PanelLine}" BorderThickness="0,1,0,0" CornerRadius="0,0,8,8" Padding="14,0,8,0">
+                                <Border Grid.Row="2" BorderBrush="{StaticResource Rule}" BorderThickness="0,1,0,0" CornerRadius="0,0,8,8" Padding="14,0,8,0">
                                     <Border.Style>
                                         <Style TargetType="Border">
-                                            <Setter Property="Background" Value="#1C3137"/>
+                                            <Setter Property="Background" Value="#182C39"/>
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding SelectedItems.Count, ElementName=ModGrid}" Value="0">
                                                     <Setter Property="Background" Value="Transparent"/>
@@ -282,9 +318,24 @@
                                     </Border.Style>
                                     <DockPanel>
                                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" x:Name="SelectionTools">
+                                            <Button x:Name="BatchUpdateButton" Style="{StaticResource Highlight}" Padding="11,0" Click="Batch_Click"
+                                                    AutomationProperties.Name="一键更新">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <fa:ImageAwesome Icon="Solid_Download" Width="12" Foreground="#74EBD7"/>
+                                                    <TextBlock Text="一键更新" Margin="7,0,0,0"/>
+                                                </StackPanel>
+                                            </Button>
+                                            <Button x:Name="BatchRepairButton" Style="{StaticResource Highlight}" Padding="11,0" Click="Batch_Click"
+                                                    Background="#2C2D4C" Foreground="#CEC7FF" BorderBrush="#504C78" AutomationProperties.Name="一键修复">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <fa:ImageAwesome Icon="Solid_Wrench" Width="12" Foreground="#C3BCFF"/>
+                                                    <TextBlock Text="一键修复" Margin="7,0,0,0"/>
+                                                </StackPanel>
+                                            </Button>
+                                            <Border Width="1" Height="17" Background="#354962" Margin="11,0,6,0"/>
                                             <Button x:Name="EnableSelection" Style="{StaticResource Quiet}" Content="启用" Click="Enable_Click" ToolTip="启用所选模组"/>
                                             <Button x:Name="DisableSelection" Style="{StaticResource Quiet}" Content="停用" Click="Disable_Click" ToolTip="停用所选模组"/>
-                                            <Border Width="1" Height="16" Background="#394B56" Margin="6,0"/>
+                                            <Border Width="1" Height="16" Background="#354962" Margin="6,0"/>
                                             <Button x:Name="MoveUp" Style="{StaticResource IconTool}" Click="MoveUp_Click" ToolTip="上移（Ctrl+↑）" AutomationProperties.Name="上移">
                                                 <fa:ImageAwesome Icon="Solid_ArrowUp" Width="12" Foreground="#C4D7DE"/>
                                             </Button>
@@ -303,7 +354,7 @@
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="1.05*"/><RowDefinition Height="Auto"/><RowDefinition Height="1.22*"/><RowDefinition Height="Auto"/>
                                 </Grid.RowDefinitions>
-                                <Border Margin="10,10,10,3" CornerRadius="6" ClipToBounds="True" Background="#121C22">
+                                <Border Margin="10,10,10,3" CornerRadius="6" ClipToBounds="True" Background="#101927">
                                     <Grid ClipToBounds="True">
                                         <Image x:Name="PreviewBG" Stretch="UniformToFill" Opacity=".35">
                                             <Image.Effect><BlurEffect Radius="24"/></Image.Effect>
@@ -312,8 +363,9 @@
                                         <Grid x:Name="NoPreview" ClipToBounds="True">
                                             <Grid.Background>
                                                 <LinearGradientBrush StartPoint="0,1" EndPoint="1,0">
-                                                    <GradientStop Offset="0" Color="#18343A"/>
-                                                    <GradientStop Offset="1" Color="#1D2B41"/>
+                                                    <GradientStop Offset="0" Color="#10393D"/>
+                                                    <GradientStop Offset=".53" Color="#19344B"/>
+                                                    <GradientStop Offset="1" Color="#332D59"/>
                                                 </LinearGradientBrush>
                                             </Grid.Background>
                                             <Viewbox Stretch="UniformToFill">
@@ -338,7 +390,7 @@
                                 <TextBlock x:Name="DetailName" Text="模组详情" Grid.Row="1" FontSize="17" Margin="16,10,16,6"
                                            FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                                 <RichTextBox x:Name="DescriptionWindow" Grid.Row="2" Background="Transparent" BorderThickness="0" IsReadOnly="True"
-                                             Foreground="#C7D6DE" FontSize="13" IsDocumentEnabled="True" IsUndoEnabled="False"
+                                             Foreground="{StaticResource DetailInk}" FontSize="13" IsDocumentEnabled="True" IsUndoEnabled="False"
                                              VerticalScrollBarVisibility="Auto" Margin="11,0,6,9" AutomationProperties.Name="模组详细资料"/>
                                 <UniformGrid Grid.Row="3" x:Name="DetailTools" Columns="3" Margin="6,0,12,12">
                                     <Button Style="{StaticResource Tool}" Content="配置" Click="ConfigureModItem_Click"/>
@@ -348,7 +400,7 @@
                             </Grid>
                         </Border>
                         <Border x:Name="DropBox" Grid.ColumnSpan="3" Visibility="Collapsed" IsHitTestVisible="False"
-                                Background="#E31B3A3C" BorderBrush="{StaticResource Accent}" BorderThickness="2" CornerRadius="9">
+                                Background="#EA163C43" BorderBrush="{StaticResource Accent}" BorderThickness="2" CornerRadius="9">
                             <TextBlock FontSize="20" Text="松开鼠标导入模组 · 保留原文件" VerticalAlignment="Center" HorizontalAlignment="Center"/>
                         </Border>
                     </Grid>
@@ -383,15 +435,23 @@
         </TabControl>
 
         <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="20,0,0,0">
-            <Image Source="../Assets/Icons/mmplus.png" Width="33" Height="33" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
+            <Border Width="36" Height="36" CornerRadius="10" BorderThickness="1" BorderBrush="#7387A7">
+                <Border.Background>
+                    <ImageBrush ImageSource="../Assets/Icons/mmplus.png" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                </Border.Background>
+            </Border>
             <StackPanel Margin="10,0,0,0">
                 <TextBlock Text="DIVA 模组管理器" FontSize="15" FontWeight="Bold"/>
-                <TextBlock Text="MEGA39+" FontSize="10" Foreground="{StaticResource SecondaryInk}" Margin="0,1,0,0"/>
+                <StackPanel Orientation="Horizontal" Margin="0,1,0,0">
+                    <TextBlock Text="MEGA39+" FontFamily="Segoe UI" FontWeight="SemiBold" FontSize="10" Foreground="#9CB8CF"/>
+                    <Path Stroke="{StaticResource Accent}" Margin="6,0,0,0" VerticalAlignment="Center" StrokeThickness="1.6"
+                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M1 4 V7 M4 2 V9 M7 4 V7 M10 0 V10 M13 2 V8 M16 5 V6"/>
+                </StackPanel>
             </StackPanel>
         </StackPanel>
         <StackPanel x:Name="GameTools" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,18,0">
             <Button x:Name="ConfigButton" Style="{StaticResource Quiet}" Click="Setup_Click" ToolTip="配置游戏路径与模组加载器">
-                <StackPanel Orientation="Horizontal"><fa:ImageAwesome Icon="Solid_Cog" Width="14" Foreground="#B0C6D2"/>
+                <StackPanel Orientation="Horizontal"><fa:ImageAwesome Icon="Solid_Cog" Width="14" Foreground="#B7CADE"/>
                     <TextBlock Margin="6,0,0,0" Text="游戏设置"/></StackPanel>
             </Button>
             <ComboBox x:Name="LauncherOptionsBox" Width="105" Margin="11,0,0,0" SelectionChanged="LauncherOptionsBox_SelectionChanged"
@@ -410,7 +470,7 @@
         </DockPanel>
         <Border x:Name="WorkingPanel" Grid.RowSpan="2" VerticalAlignment="Top" Margin="0,62,0,0"
                 Visibility="Collapsed" IsHitTestVisible="False">
-            <ProgressBar IsIndeterminate="True" Foreground="#66E3CB" Background="#223334" Height="3" BorderThickness="0"/>
+            <ProgressBar IsIndeterminate="True" Foreground="{StaticResource Accent}" Background="#223334" Height="3" BorderThickness="0"/>
         </Border>
     </Grid>
 </Window>

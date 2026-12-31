@@ -78,6 +78,12 @@ namespace DivaModManager.SongPacks
 
         private static string Key(Asset a) => a.Slot + "|" + a.Reference.Replace('\\', '/');
 
+        // The batch preflight uses the same declaration and containment
+        // rules as the final comparison, including video extension fallback.
+        internal static IEnumerable<string> LocalPaths(SongEntry song, bool artworkOnly = false) => Assets(song)
+            .Where(asset => (!artworkOnly || asset.Kind == Kind.Artwork) && LocalDeclaration(song, asset))
+            .Select(asset => asset.Path).Distinct(Names);
+
         private static IEnumerable<Asset> Assets(SongEntry song)
         {
             foreach (var chart in song.Difficulties.Where(d => !d.IsAvailableFromGame && !d.UsesInheritedScript &&
@@ -190,7 +196,7 @@ namespace DivaModManager.SongPacks
             return true;
         }
 
-        private static bool IsDamaged(string path, CancellationToken token)
+        internal static bool IsDamaged(string path, CancellationToken token)
         {
             using var stream = File.OpenRead(path);
             if (stream.Length < 8)
@@ -236,6 +242,30 @@ namespace DivaModManager
 {
     public sealed partial class SongArtworkService
     {
+        // Build once per index. A shared set or a set with unrecognised
+        // labels has no single owner and cannot be repaired unattended.
+        internal IReadOnlyDictionary<string, int> SingleArchiveOwners(string root, string database, CancellationToken token)
+        {
+            SongEditService.ValidatePathUnderRoot(root, database);
+            var owners = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            SpriteDatabaseSnapshot index;
+            try { index = ReadDatabase(database); }
+            catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+            {
+                return owners;
+            }
+            foreach (var sprite in index.Entries)
+            {
+                token.ThrowIfCancellationRequested();
+                var stem = Path.GetFileNameWithoutExtension(sprite.SetFileName);
+                var pv = TryCreateArtworkLookupKey(sprite, out var key) && key.Kind != SongArtworkKind.Thumbnail
+                    ? key.PvId : 0;
+                if (!owners.TryAdd(stem, pv) && owners[stem] != pv)
+                    owners[stem] = 0;
+            }
+            return owners;
+        }
+
         private static bool IndividualSprite(SpriteStructureSnapshot sprite, int pv)
         {
             const string prefix = "SPR_SEL_PV";

@@ -93,7 +93,7 @@ namespace DivaModManager.SongPacks
             catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
             {
                 token.ThrowIfCancellationRequested();
-                throw new InvalidDataException("连接中断，无法继续下载，请检查网络后重试。");
+                throw TransferFailure("连接中断，无法继续下载，请检查网络后重试。");
             }
 
             var range = response.Content.Headers.ContentRange;

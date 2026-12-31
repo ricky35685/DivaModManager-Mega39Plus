@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="备用下载地址" WindowStartupLocation="CenterScreen"
         Width="656" MinWidth="392" MaxHeight="690" MinHeight="410" SizeToContent="Height"
-        Background="#1B2125" Foreground="#F2F6F7" FontFamily="Microsoft YaHei UI" FontSize="14">
+        Background="{DynamicResource PanelFill}" Foreground="{DynamicResource MainInk}" FontFamily="Microsoft YaHei UI" FontSize="14">
     <Window.Resources>
         <ResourceDictionary Source="TransferDialogResources.xaml"/>
     </Window.Resources>
@@ -25,7 +25,7 @@
                     <StackPanel>
                         <TextBlock Text="{Binding DisplayDescription}" TextWrapping="Wrap"
                                    FontWeight="SemiBold" FontSize="15"/>
-                        <TextBlock Text="{Binding Url.IdnHost}" Style="{StaticResource TransferDetail}" Foreground="#72E1CC"/>
+                        <TextBlock Text="{Binding Url.IdnHost}" Style="{StaticResource TransferDetail}" Foreground="{StaticResource Accent}"/>
                         <TextBlock Text="{Binding Url.AbsoluteUri}" TextTrimming="CharacterEllipsis"
                                    ToolTip="{Binding Url.AbsoluteUri}" Style="{StaticResource TransferDetail}"
                                    TextWrapping="NoWrap"/>

@@ -157,7 +157,7 @@ namespace DivaModManager.SongPacks
             Path.Combine(BasePath(target), DateTime.UtcNow.ToString("yyyyMMdd-HHmmssfff", CultureInfo.InvariantCulture) +
                 "-" + Guid.NewGuid().ToString("N")[..10]);
 
-        internal static RepairJournal Latest(RepairTarget target)
+        internal static RepairJournal Latest(RepairTarget target, bool wholeOnly = false)
         {
             var root = BasePath(target);
             if (!Directory.Exists(root))
@@ -173,7 +173,7 @@ namespace DivaModManager.SongPacks
                 try
                 {
                     var receipt = JsonSerializer.Deserialize<RepairRecord>(File.ReadAllBytes(file.FullName));
-                    if (receipt?.Folder == target.Folder && receipt.Files != null &&
+                    if (receipt?.Folder == target.Folder && receipt.Files != null && (!wholeOnly || receipt.Whole) &&
                         String.Equals(receipt.Library, Path.GetFileName(target.Mods), StringComparison.OrdinalIgnoreCase) &&
                         (receipt.Whole && receipt.After != null || !receipt.Whole && receipt.Files.Length > 0))
                         return new RepairJournal(target, folder.FullName, receipt);

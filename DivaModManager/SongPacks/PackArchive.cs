@@ -108,7 +108,7 @@ namespace DivaModManager.SongPacks
             {
                 var bytes = await read(buffer.AsMemory(count)).ConfigureAwait(false);
                 if (bytes == 0)
-                    throw new InvalidDataException("下载的文件过短或下载中断。");
+                    throw PackDownloadClient.TransferFailure("下载的文件过短或下载中断。");
                 count += bytes;
             }
             var extension = Extension(buffer.AsSpan(0, count));
@@ -141,9 +141,9 @@ namespace DivaModManager.SongPacks
                         count = await read(buffer).ConfigureAwait(false);
                     }
                     if (length.HasValue && received != length.Value)
-                        throw new InvalidDataException("下载未完成，文件长度不符合预期。请重试。");
+                        throw PackDownloadClient.TransferFailure("下载未完成，文件长度不符合预期。请重试。");
                     if (expected != null && !expected.SequenceEqual(hash.GetHashAndReset()))
-                        throw new InvalidDataException("下载校验失败，文件可能损坏。请重试。");
+                        throw PackDownloadClient.TransferFailure("下载校验失败，文件可能损坏。请重试。");
                     token.ThrowIfCancellationRequested();
                     await output.FlushAsync(token).ConfigureAwait(false);
                     progress?.Report(new PackTransferProgress(name, received, length, received / Math.Max(0.25, watch.Elapsed.TotalSeconds)));

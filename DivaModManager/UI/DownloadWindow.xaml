@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="安装模组" WindowStartupLocation="CenterScreen"
         Width="496" MinWidth="350" MaxHeight="624" MinHeight="202" SizeToContent="Height"
-        Background="#1B2125" Foreground="#F2F6F7" FontFamily="Microsoft YaHei UI" FontSize="14">
+        Background="{DynamicResource PanelFill}" Foreground="{DynamicResource MainInk}" FontFamily="Microsoft YaHei UI" FontSize="14">
     <Window.Resources>
         <ResourceDictionary Source="TransferDialogResources.xaml"/>
     </Window.Resources>
@@ -19,7 +19,7 @@
                 <Image x:Name="Preview" MaxHeight="230" Stretch="Uniform" AutomationProperties.Name="模组预览图"
                        HorizontalAlignment="Center" Margin="0,2,0,12"/>
                 <TextBlock Text="请核对发布者和下载来源，只安装可信的模组。" TextWrapping="Wrap"
-                           Foreground="#D4DEE1" FontSize="13"/>
+                           Foreground="{StaticResource DetailInk}" FontSize="13"/>
             </StackPanel>
         </ScrollViewer>
         <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">

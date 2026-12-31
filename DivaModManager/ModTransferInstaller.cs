@@ -16,9 +16,15 @@ namespace DivaModManager
     internal sealed class ModTransferInstaller : IDisposable
     {
         private static readonly StringComparer Names = StringComparer.OrdinalIgnoreCase;
-        private static readonly object CommitGate = new();
+        internal static readonly object CommitGate = new();
         private static readonly HashSet<string> ProgramExtensions = new(Names)
-            { ".dll", ".asi", ".exe", ".com", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".lnk", ".msi", ".scr" };
+        {
+            ".dll", ".asi", ".exe", ".com", ".bat", ".cmd", ".ps1", ".psm1", ".psd1", ".vbs", ".vbe",
+            ".js", ".jse", ".lnk", ".msi", ".msp", ".scr", ".hta", ".reg", ".url", ".wsh", ".wsf",
+            ".pif", ".cpl", ".ocx", ".sys", ".jar", ".py", ".pyw", ".sh", ".lua", ".ahk"
+        };
+        internal static bool IsProgram(string file) => ProgramExtensions.Contains(Path.GetExtension(file));
+        internal (string Folder, string Name)? SinglePackage => packages.Count == 1 ? packages[0] : null;
         private readonly string mods;
         private readonly string parent;
         private readonly string workspace;
@@ -185,12 +191,15 @@ namespace DivaModManager
             }
         }
 
-        private static TomlTable ValidateConfig(string root)
+        private static TomlTable ValidateConfig(string root) => ValidateConfig(root, out _);
+
+        internal static TomlTable ValidateConfig(string root, out ModConfiguration settings)
         {
             var file = Path.Combine(root, "config.toml");
             if (new FileInfo(file).Length > 16 * 1024 * 1024)
                 throw new InvalidDataException("模组配置文件过大，无法安全读取。");
-            _ = new ModConfiguration(file).Enabled;
+            settings = new ModConfiguration(file);
+            _ = settings.Enabled;
             var config = Toml.ToModel(File.ReadAllText(file));
             foreach (var key in new[] { "include", "dll" })
             {
@@ -223,7 +232,7 @@ namespace DivaModManager
                 foreach (var path in Directory.EnumerateFiles(package.Folder, "*", options))
                 {
                     token.ThrowIfCancellationRequested();
-                    if (ProgramExtensions.Contains(Path.GetExtension(path)))
+                    if (IsProgram(path))
                         return true;
                 }
             }
@@ -292,6 +301,15 @@ namespace DivaModManager
 
         internal string Replace(string target, byte[] expected, Metadata metadata, CancellationToken token)
         {
+            var result = ReplaceChecked(target, expected, metadata, null, token);
+            if (!result.Success)
+                throw new IOException(result.Message);
+            return result.BackupPath;
+        }
+
+        internal SongEditResult ReplaceChecked(string target, byte[] expected, Metadata metadata,
+            string expectedConfigStamp, CancellationToken token, Action beforeCommit = null)
+        {
             token.ThrowIfCancellationRequested();
             var incomingPage = ModTransferPage.From(metadata);
             if (incomingPage == null || expected == null || ModTransferPage.From(ModTransferMetadata.Read(expected)) != incomingPage)
@@ -310,6 +328,8 @@ namespace DivaModManager
             SongEditService.ValidatePathUnderRoot(mods, sidecar);
             SongEditService.ValidatePathUnderRoot(mods, oldFile);
             var old = new ModConfiguration(oldFile);
+            if (expectedConfigStamp != null && expectedConfigStamp != old.ContentStamp)
+                throw new IOException("模组配置已变更，请重新检查更新。");
             var incoming = Path.Combine(staging, "config.toml");
             new ModConfiguration(incoming).SetEnabled(old.Enabled)?.Apply();
             CopySettings(oldFile, incoming);
@@ -339,11 +359,11 @@ namespace DivaModManager
                     !File.ReadAllBytes(sidecar).AsSpan().SequenceEqual(expected) ||
                     old.ContentStamp != new ModConfiguration(oldFile).ContentStamp)
                     throw new IOException("模组资料或配置已变更，请重新检查更新。");
+                beforeCommit?.Invoke();
                 var result = SongEditService.CommitPack(staging, target, backup, token);
-                if (!result.Success)
-                    throw new IOException(result.Message.Replace("旧曲包", "旧模组"));
+                return result.Success ? result :
+                    SongEditResult.Failed(result.Message.Replace("旧曲包", "旧模组"), result.BackupPath);
             }
-            return backup;
         }
 
         // Keep compatible user options in the author's new TOML. Structural

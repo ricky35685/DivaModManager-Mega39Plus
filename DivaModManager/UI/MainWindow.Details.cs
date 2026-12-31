@@ -61,7 +61,11 @@ namespace DivaModManager
                 {
                     Field(doc, "已启用", $"{selection.Count(m => m.enabled)} 个");
                     Field(doc, "已停用", $"{selection.Count(m => !m.enabled)} 个");
-                    Field(doc, null, "使用列表下方的按钮批量启停或调整顺序。按空格可反转所选模组的开关。");
+                    Field(doc, null, "一键更新和修复只处理勾选的目录。按空格反转开关，按 Ctrl + ↑ 或 ↓ 调整顺序。");
+                    foreach (var item in selection.Take(6))
+                        Field(doc, item.enabled ? "已启用" : "已停用", item.name);
+                    if (selection.Length > 6)
+                        Field(doc, null, $"另有 {selection.Length - 6} 个模组");
                 }
                 else
                 {

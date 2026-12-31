@@ -68,7 +68,12 @@ namespace DivaModManager
         private const string Fields = "_idRow,_sName,_aGame,_aSubmitter,_aCategory,_aRootCategory,_aSuperCategory," +
             "_sProfileUrl,_sDescription,_bHasUpdates,_aLatestUpdates,_aFiles,_aPreviewMedia,_aAlternateFileSources,_tsDateUpdated";
         private readonly HttpClient client;
-        internal ModTransferCatalog(HttpClient client = null) => this.client = client ?? SongPackClient.Shared;
+        internal Func<HttpMessageHandler> DownloadHandler { get; }
+        internal ModTransferCatalog(HttpClient client = null, Func<HttpMessageHandler> downloadHandler = null)
+        {
+            this.client = client ?? SongPackClient.Shared;
+            DownloadHandler = downloadHandler;
+        }
 
         internal async Task<IReadOnlyDictionary<ModTransferPage, ModTransferResult>> LookupAsync(
             IEnumerable<ModTransferPage> pages, CancellationToken token)

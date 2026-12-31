@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -12,6 +11,9 @@ namespace DivaModManager.SongPacks
     internal sealed record RepairSelection(RepairComparison Review = null, RepairAsset[] Assets = null,
         RepairCue[] Cues = null, RepairMount[] Mounts = null, bool Whole = false)
     {
+        // Automatic decisions can also depend on other packs and the loader.
+        // Recheck those assumptions inside the write lock before committing.
+        internal Action<CancellationToken> VerifyBeforeWrite { get; init; }
         internal string Action => Whole ? "整包重装" : Assets?.Length > 0 ? "补齐文件" :
             Cues?.Length > 0 ? "调整选歌时间" : "挂载曲库";
     }
@@ -88,6 +90,7 @@ namespace DivaModManager
                     if (assets.Any(asset => !fresh.Contains(asset)))
                         throw new InvalidDataException("文件状态已变化，请重新比较来源。");
                 }
+                choice.VerifyBeforeWrite?.Invoke(token);
                 CheckGameStopped(target);
                 journal = RepairJournal.ReplaceFiles(target, choice.Action, changes, assets, review?.Incoming.Root, token);
             }
@@ -106,21 +109,6 @@ namespace DivaModManager
             return SongEditResult.Succeeded("已撤销修复。", journal.DirectoryPath, target.Root);
         }, token);
 
-        private static void CheckGameStopped(RepairTarget target)
-        {
-            if (!File.Exists(Path.Combine(target.Parent, "DivaMegaMix.exe")))
-                return;
-            var games = Process.GetProcessesByName("DivaMegaMix");
-            try
-            {
-                if (games.Length > 0)
-                    throw new IOException("请先退出游戏，再执行曲包修复。");
-            }
-            finally
-            {
-                foreach (var process in games)
-                    process.Dispose();
-            }
-        }
+        private static void CheckGameStopped(RepairTarget target) => Batch.BatchGuard.CheckGameStopped(target.Mods);
     }
 }

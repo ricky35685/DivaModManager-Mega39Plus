@@ -354,6 +354,14 @@ namespace DivaModManager.UI
             }
         }
 
+        private void RoundThumbnail(object sender, SizeChangedEventArgs e)
+        {
+            // Keep the lower edge flush with the card while rounding the top of the image.
+            const double radius = 10;
+            ((Grid)sender).Clip = new System.Windows.Media.RectangleGeometry(
+                new Rect(0, 0, e.NewSize.Width, e.NewSize.Height + radius), radius, radius);
+        }
+
         private void Visit_Click(object sender, RoutedEventArgs e) =>
             DisplayLinks.Open(Listing?.Page ?? new Uri(UseArchive
                 ? "https://divamodarchive.com/" : "https://gamebanana.com/games/16522"));
@@ -406,10 +414,10 @@ namespace DivaModManager.UI
             bool hasImages = Listing.Images.Count > 0;
             Back.Content = zoom ? "返回详情" : "返回列表";
             Gallery.Visibility = hasImages ? Visibility.Visible : Visibility.Collapsed;
-            Description.Visibility = zoom ? Visibility.Collapsed : Visibility.Visible;
-            Description.Margin = new Thickness(hasImages ? 22 : 0, 0, 0, 0);
-            Grid.SetColumn(Description, hasImages ? 1 : 0);
-            Grid.SetColumnSpan(Description, hasImages ? 1 : 2);
+            Notes.Visibility = zoom ? Visibility.Collapsed : Visibility.Visible;
+            Notes.Margin = new Thickness(hasImages ? 24 : 0, 0, 0, 0);
+            Grid.SetColumn(Notes, hasImages ? 1 : 0);
+            Grid.SetColumnSpan(Notes, hasImages ? 1 : 2);
             Grid.SetColumnSpan(Gallery, zoom ? 2 : 1);
             if (hasImages)
                 ShowImage();

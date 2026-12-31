@@ -74,6 +74,12 @@ internal static class Contracts
         string v = Site.Clean(s.Text), f = s.Path, c = s.Context, m = s.Owner;
         if (s.Origin != "cs") return null;
         if (IsSiteMetadata(f, c, m, v)) return "站点接口字段、分类键和协议名";
+        if (f == "Batch/BatchLocalRepair.cs" && m == "CheckLayout")
+        {
+            if (c == "Var:hints" && v is "optional" or "disabled" or "dlc" or "restore" or "cut song" or
+                "alternative" or "requires" or "dependenc" or "conflict") return "用于识别作者可选内容或依赖说明的关键词";
+            if (c is "Declare" or "Var:field" && v is "name" or "version" or "author") return "曲包配置字段名";
+        }
 
         if (f == "ModClassifier.cs")
         {

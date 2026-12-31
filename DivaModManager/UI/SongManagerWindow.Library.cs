@@ -57,6 +57,7 @@ namespace DivaModManager.UI
                 selectedModRoot = selected?.Root;
                 PackList.ItemsSource = packs;
                 PackList.SelectedItem = selected;
+                ReconcilePackChecks();
                 if (selected != null)
                     PackList.ScrollIntoView(selected);
                 AllPacksButton.Content = $"全部曲包   {packs.Length}";
@@ -170,6 +171,7 @@ namespace DivaModManager.UI
                 return;
             selectedModRoot = SelectedPack?.Root;
             samePv = null;
+            UpdateBatchControls();
             AllPacksButton.Foreground = (Brush)FindResource(SelectedPack == null ? "Accent" : "Muted");
             RefreshFilteredView();
         }
@@ -455,9 +457,9 @@ namespace DivaModManager.UI
                 (false, false, true) => "缺图标和封面",
                 _ => "缺图"
             };
-            public string DiagnosisColor => !Track.Pack.Active ? "#A4AFB6" : SelectionRisk ? "#FF9D93" :
+            public string DiagnosisColor => !Track.Pack.Active ? "#A4B6CA" : SelectionRisk ? "#FF9D93" :
                 Track.Has(SongConcern.Conflict) || Track.Has(SongConcern.Visibility) ? "#EEC284" :
-                Track.Has(SongConcern.Artwork) || Track.Has(SongConcern.Dependency) ? "#ACC5DA" : "#71D6C3";
+                Track.Has(SongConcern.Artwork) || Track.Has(SongConcern.Dependency) ? "#B9B2FF" : "#63E4D0";
             public string RowHint => $"{Entry.SongName}\n{Secondary}\n{Track.Badges}\n{Entry.DifficultiesDisplay}\n{RunStatusTooltip}";
         }
     }

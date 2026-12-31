@@ -73,9 +73,12 @@ namespace DivaModManager
             MoveUp.IsEnabled = !filtered && any && selection.Max(m => m.LoadIndex) > selection.Length;
             MoveDown.IsEnabled = !filtered && any && selection.Min(m => m.LoadIndex) <= visible - selection.Length;
             DetailTools.Visibility = selection.Length == 1 ? Visibility.Visible : Visibility.Collapsed;
-            ListSummary.Text = any ? $"已选 {selection.Length} 个    ·    空格切换开关" :
-                filtered ? $"显示 {visible} 项    ·    清除筛选后可排序" :
-                visible == 0 ? "可直接拖入压缩包或目录" : "拖动可调整加载顺序    ·    右键查看更多操作";
+            UpdateBatchTools(selection.Length, visible);
+            ListSummary.Text = any ? $"已选 {selection.Length} / {visible} 项" :
+                filtered ? $"筛选出 {visible} 项" :
+                visible == 0 ? "可拖入模组" : $"共 {visible} 项    ·    勾选可批量处理";
+            ListSummary.ToolTip = any ? "空格切换所选模组的开关，Ctrl + ↑ / ↓ 移动所选模组。" :
+                filtered ? "清除筛选后可调整加载顺序。" : "拖动可调整加载顺序，右键查看更多操作。";
             EmptyMods.Visibility = visible > 0 ? Visibility.Collapsed : Visibility.Visible;
             if (visible == 0)
             {
@@ -136,6 +139,8 @@ namespace DivaModManager
 
         private void ModGrid_PreviewKeyDown(object sender, KeyEventArgs e)
         {
+            if (e.OriginalSource == SelectAllMods)
+                return;
             if (Keyboard.Modifiers == ModifierKeys.Control && e.Key is Key.Up or Key.Down)
             {
                 e.Handled = true;

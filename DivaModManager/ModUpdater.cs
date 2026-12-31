@@ -112,20 +112,17 @@ namespace DivaModManager
                     continue;
                 try
                 {
-                    if (file.Length > 16 * 1024 * 1024)
-                        throw new InvalidDataException("模组资料文件过大。");
-                    var bytes = File.ReadAllBytes(file.FullName);
-                    var metadata = ModTransferMetadata.Read(bytes);
-                    var page = ModTransferPage.From(metadata);
+                    var candidate = ReadCandidate(directory.FullName);
+                    var page = candidate.Page;
                     if (page == null)
                     {
-                        if (metadata.homepage != null || metadata.id.HasValue)
+                        if (candidate.Metadata.homepage != null || candidate.Metadata.id.HasValue)
                             warn($"「{directory.Name}」关联地址无效或编号不一致，请重新获取模组资料。");
                         continue;
                     }
                     if (page.PackKey != 0 && tracked.Contains(page.PackKey))
                         continue;
-                    result.Add(new Candidate(directory.FullName, page, metadata, bytes));
+                    result.Add(candidate);
                 }
                 catch (Exception error) when (ModLoader.IsConfigError(error) || error is JsonException)
                 {
@@ -135,7 +132,18 @@ namespace DivaModManager
             return result;
         }
 
-        private static DateTime Utc(DateTime value) => value.Kind == DateTimeKind.Unspecified
+        internal static Candidate ReadCandidate(string folder)
+        {
+            var file = new FileInfo(Path.Combine(folder, "mod.json"));
+            SongEditService.ValidatePathUnderRoot(folder, file.FullName);
+            if (file.Length > 16 * 1024 * 1024)
+                throw new InvalidDataException("模组资料文件过大。");
+            var bytes = File.ReadAllBytes(file.FullName);
+            var metadata = ModTransferMetadata.Read(bytes);
+            return new Candidate(folder, ModTransferPage.From(metadata), metadata, bytes);
+        }
+
+        internal static DateTime Utc(DateTime value) => value.Kind == DateTimeKind.Unspecified
             ? DateTime.SpecifyKind(value, DateTimeKind.Utc) : value.ToUniversalTime();
 
         internal static Pending Available(Metadata local, ModTransferResult item)

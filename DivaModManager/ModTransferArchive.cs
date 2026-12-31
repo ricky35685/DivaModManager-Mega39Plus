@@ -21,6 +21,7 @@ namespace DivaModManager
         private readonly PackArchive driveArchive;
         internal string FilePath { get; private set; }
         internal string Name { get; }
+        internal string ReportedName { get; private init; }
 
         private ModTransferArchive(string path, string name, PackArchive driveArchive = null)
         {
@@ -75,6 +76,7 @@ namespace DivaModManager
         internal static async Task<ModTransferArchive> DownloadDirectAsync(HttpClient client, TransferFile file,
             string mods, Metadata metadata, IProgress<DownloadProgress> progress, CancellationToken token)
         {
+            client ??= Client;
             var parent = Path.GetDirectoryName(ModTransferInstaller.ModsPath(mods));
             var url = file.FileUrl;
             for (int redirects = 0; redirects <= 5; redirects++)
@@ -99,9 +101,13 @@ namespace DivaModManager
 
                 // A remote name is just a label. The path and suffix are determined locally.
                 var temporary = Path.Combine(parent, ".dmm-mod-download-" + Guid.NewGuid().ToString("N"));
+                var disposition = response.Content.Headers.ContentDisposition;
+                var archive = new ModTransferArchive(temporary, file.FileName)
+                {
+                    ReportedName = (disposition?.FileNameStar ?? disposition?.FileName)?.Trim('"')
+                };
                 var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None,
                     128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-                var archive = new ModTransferArchive(temporary, file.FileName);
                 try
                 {
                     string extension;

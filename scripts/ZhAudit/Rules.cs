@@ -99,7 +99,7 @@ internal static class Rules
                 if (file == "UserErrorMessage.cs" && (owner == "From" && ctx == "Var:message"
                     || owner == "NetworkMessage" && ctx is "Call:IsChineseUserMessage" or "Call:error.Message.Trim"))
                     return new("skip", "经过中文异常筛选");
-                if (site.Resolved is "SongEditResult" or "SongArtworkPreview"
+                if (site.Resolved is "SongEditResult" or "SongArtworkPreview" or "BatchResult"
                     || ctx.EndsWith(".Contains") || ctx.EndsWith(".StartsWith") || ctx is "Call:Regex.IsMatch" or "Call:Regex.Match")
                     return new("skip", "异常条件或本地结果模型");
                 if (file == "ModClassifier.cs" && Inspector.Sites.Any(s => s.Path == file && s.Line == site.Line && Contracts.Reason(s) == "分类判据已有中文映射"))
@@ -123,6 +123,8 @@ internal static class Rules
         if (!value.Contains(' ') && (Uri.IsMatch(value) || Filename.IsMatch(value))) return new("skip", "网址或文件路径");
         if (Regex.IsMatch(value, @"^[A-Za-z]:\\[^:]+\\[^\\]+$") && ctx is "Var:DefaultGamePath" or "Var:defaultPath") return new("skip", "默认程序路径");
         var display = site.Origin == "xaml" || DisplayContext.IsMatch(ctx) || ctx is "Attribute:Display" or "Attribute:Description" or "Attribute:DisplayName" ||
+            ctx is "New:BatchResult" or "Call:BatchResult.Done" or "Call:BatchResult.Fail" or "Call:BatchResult.Skip" or "Call:BatchResult.Review" ||
+            ctx is "Call:TransferFailure" or "Call:PackDownloadClient.TransferFailure" ||
             file == "UI/MainWindow.Mods.cs" && ctx == "Return" ||
             file.StartsWith("UI/") && ctx is "Call:Field" or "Call:Show" or "Call:Alert" ||
             ctx is "Call:para.Inlines.Add" or "Set:desiredName" or "New:ObservableCollection<String>" or "Call:song.Add" or "Call:track.Add" ||

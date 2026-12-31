@@ -49,6 +49,7 @@ internal static class SelfChecks
         const string cs = """
         using System;
         enum State { Enabled, Disabled }
+        record BatchResult(string Message);
         class Example
         {
             public State Classify { get; set; }
@@ -84,6 +85,12 @@ internal static class SelfChecks
                 grid.Text=DateTime.Now.ToString("MMM 'Updated'");
                 var result = ex;
                 grid.Text=result.Message;
+                var batch = new BatchResult("未改动此目录。");
+                grid.Text=batch.Message;
+                BatchResult.Review("Needs review");
+                BatchResult.Done("Update complete");
+                BatchResult.Skip("Already installed");
+                BatchResult.Fail("Operation failed");
                 grid.Text=$"{DivaModManager.ModDisplay.Label(Classify)} {grid.PrimaryCategory}";
                 grid.Text=$"{3:0.0 downloads}";
                 grid.Text=$"{DateTime.Now:yyyy-MM-dd HH:mm:ss}";
@@ -171,6 +178,8 @@ internal static class SelfChecks
         Expect("review", "Try Access_Denied", "https://example.org/ Please log in", "priority", "Empty name", "No results",
             "Fallback name", "MMM 'Updated'", "result.Message", "Display name unavailable", "grid.PrimaryCategory");
         Expect("skip", "Old text", "[A-Za-z]", "display_name", "Mod");
+        Expect("skip", "batch.Message");
+        Expect("fail", "Needs review", "Update complete", "Already installed", "Operation failed");
         foreach (var value in new[] { "Classify", "IsReady", "ex" })
         {
             checks++;

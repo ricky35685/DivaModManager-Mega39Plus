@@ -1,9 +1,9 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Style TargetType="ToolTip">
-        <Setter Property="Background" Value="#2A3943"/>
-        <Setter Property="Foreground" Value="#F6FBFC"/>
-        <Setter Property="BorderBrush" Value="#465A66"/>
+        <Setter Property="Background" Value="#1F3045"/>
+        <Setter Property="Foreground" Value="#F7FAFF"/>
+        <Setter Property="BorderBrush" Value="#4A657F"/>
         <Setter Property="FontFamily" Value="Microsoft YaHei UI"/>
         <Setter Property="FontSize" Value="12"/>
         <Setter Property="Padding" Value="10,6"/>
@@ -31,13 +31,13 @@
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="Separator">
-                            <Border Background="#3A4B55" Margin="7,4" Height="1"/>
+                            <Border Background="#304760" Margin="7,4" Height="1"/>
                         </ControlTemplate>
                     </Setter.Value>
                 </Setter>
             </Style>
             <Style TargetType="MenuItem">
-                <Setter Property="Foreground" Value="#EDF5F8"/>
+                <Setter Property="Foreground" Value="#ECF4FC"/>
                 <Setter Property="Background" Value="Transparent"/>
                 <Style.Triggers>
                     <Trigger Property="HasItems" Value="False">
@@ -48,13 +48,13 @@
                                             Background="{TemplateBinding Background}">
                                         <DockPanel>
                                             <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" FontSize="12"
-                                                       Margin="20,0,0,0" Foreground="#A2B5C0" Text="{TemplateBinding InputGestureText}"/>
+                                                       Margin="20,0,0,0" Foreground="#A4B6CA" Text="{TemplateBinding InputGestureText}"/>
                                             <ContentPresenter ContentSource="Header" VerticalAlignment="Center" RecognizesAccessKey="True"/>
                                         </DockPanel>
                                     </Border>
                                     <ControlTemplate.Triggers>
                                         <Trigger Property="IsHighlighted" Value="True">
-                                            <Setter TargetName="Row" Property="Background" Value="#31434E"/>
+                                            <Setter TargetName="Row" Property="Background" Value="#283D56"/>
                                         </Trigger>
                                         <Trigger Property="IsEnabled" Value="False">
                                             <Setter TargetName="Row" Property="Opacity" Value="0.48"/>
@@ -73,7 +73,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ContextMenu">
-                    <Border Background="#202C34" BorderBrush="#425560" BorderThickness="1" Padding="4" CornerRadius="7">
+                    <Border Background="#172334" BorderBrush="#425C76" BorderThickness="1" Padding="4" CornerRadius="7">
                         <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                             <ItemsPresenter/>
                         </ScrollViewer>

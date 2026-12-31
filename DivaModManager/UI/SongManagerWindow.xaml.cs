@@ -652,7 +652,11 @@ namespace DivaModManager.UI
             try
             {
                 var requestedKind = selectedArtworkKind;
-                var preview = await artworkService.LoadPreviewAsync(row.Entry, requestedKind, cancellationToken);
+                var read = artworkService.LoadPreviewAsync(row.Entry, requestedKind, cancellationToken);
+                pendingArtworkReads.Add(read);
+                SongArtworkPreview preview;
+                try { preview = await read; }
+                finally { pendingArtworkReads.Remove(read); }
                 cancellationToken.ThrowIfCancellationRequested();
                 if (!ReferenceEquals(SongGrid.SelectedItem, row) || requestedKind != selectedArtworkKind)
                     return;
@@ -1039,6 +1043,7 @@ namespace DivaModManager.UI
             DetailsPanel.IsEnabled = PackFolder.IsEnabled = enabled;
             SongGrid.IsEnabled = enabled;
             StateActionButton.IsEnabled = enabled;
+            UpdateBatchControls();
             UpdateSelectionDetails(SongGrid.SelectedItem as SongRow);
         }
 

@@ -65,13 +65,16 @@ namespace DivaModManager.SongPacks
 
         internal PackPreference Get(int id) => Items.TryGetValue(id, out var item) ? item : new PackPreference();
 
-        internal PackPreferences Change(IEnumerable<int> ids, Func<PackPreference, PackPreference> update)
+        internal PackPreferences Change(IEnumerable<int> ids, Func<PackPreference, PackPreference> update) =>
+            Change(ids, (_, previous) => update(previous));
+
+        internal PackPreferences Change(IEnumerable<int> ids, Func<int, PackPreference, PackPreference> update)
         {
             var next = new Dictionary<int, PackPreference>(Items);
             foreach (var id in ids.Where(PackPage.IsRemote).Distinct())
             {
                 var previous = Get(id);
-                var changed = update(previous);
+                var changed = update(id, previous);
                 if (changed == null)
                     next.Remove(id); // Undo can restore the absence of a preference, including for mirror selection.
                 else

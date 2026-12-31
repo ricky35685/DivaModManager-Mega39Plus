@@ -1,40 +1,73 @@
 <Window x:Class="DivaModManager.UI.SongPackDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Background="#1D2428" Foreground="#EFF4F5" FontFamily="Microsoft YaHei UI"
+        xmlns:fa="http://schemas.fontawesome.com/icons/"
+        Background="{DynamicResource WindowSurface}" Foreground="{DynamicResource MainInk}" FontFamily="Microsoft YaHei UI" UseLayoutRounding="True"
         FontSize="13" Width="542" SizeToContent="Height" MinHeight="190"
         WindowStartupLocation="CenterOwner" ResizeMode="NoResize" ShowInTaskbar="False">
     <Window.Resources>
         <ResourceDictionary Source="SongPackResources.xaml"/>
     </Window.Resources>
-    <Grid Margin="22,18,22,20">
+    <Grid>
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <TextBlock x:Name="Heading" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"/>
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" MaxHeight="490" Margin="0,9,0,0">
+        <DockPanel Margin="22,18,22,0">
+            <Border Width="4" Height="19" Background="{StaticResource Accent}" CornerRadius="2" Margin="0,0,10,0"/>
+            <TextBlock x:Name="Heading" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"/>
+        </DockPanel>
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" MaxHeight="490" Margin="22,10,22,18" Focusable="False">
             <StackPanel>
-                <TextBlock x:Name="Prompt" Foreground="#C5D0D4" TextWrapping="Wrap" LineHeight="21"/>
+                <TextBlock x:Name="Prompt" Foreground="#C9D8E9" TextWrapping="Wrap" LineHeight="21"/>
                 <Grid x:Name="InputArea" Margin="0,12,0,0">
                     <TextBox x:Name="Input" TextChanged="Input_Changed" Height="36" MaxLength="4096"/>
                     <TextBlock x:Name="InputHint" Visibility="Collapsed" Margin="12,0" VerticalAlignment="Center"
-                               Foreground="#9FB2B8" IsHitTestVisible="False"/>
+                               Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" IsHitTestVisible="False"/>
                 </Grid>
-                <ListBox x:Name="Choices" Background="#171F23" Margin="0,12,0,0" MaxHeight="273" MouseDoubleClick="Choices_DoubleClick"
-                         SelectionChanged="Choices_Changed" AutomationProperties.Name="可选项">
+                <ListBox x:Name="Choices" Background="{StaticResource PanelFill}" MaxHeight="273" MouseDoubleClick="Choices_DoubleClick"
+                         VirtualizingPanel.ScrollUnit="Pixel" SelectionChanged="Choices_Changed" AutomationProperties.Name="可选项">
+                    <ListBox.Style>
+                        <Style TargetType="ListBox" BasedOn="{StaticResource {x:Type ListBox}}">
+                            <Style.Triggers>
+                                <Trigger Property="HasItems" Value="True">
+                                    <Setter Property="Margin" Value="0,12,0,0"/>
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ListBox.Style>
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                            <Setter Property="Padding" Value="13,10"/>
+                            <Setter Property="AutomationProperties.Name" Value="{Binding Title}"/>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
                     <ListBox.ItemTemplate>
                         <DataTemplate>
-                            <StackPanel>
-                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                <TextBlock Text="{Binding Detail}" Style="{StaticResource Note}" Margin="0,3,0,0"/>
-                            </StackPanel>
+                            <DockPanel>
+                                <fa:ImageAwesome x:Name="SelectedMark" DockPanel.Dock="Right" Icon="Solid_Check" Margin="12,0,0,0"
+                                                 Width="13" Height="13" Foreground="{StaticResource Accent}" Visibility="Hidden"/>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock x:Name="OptionDetail" Text="{Binding Detail}" Style="{StaticResource Note}" Margin="0,3,0,0"/>
+                                </StackPanel>
+                            </DockPanel>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                    <Setter TargetName="SelectedMark" Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                                <Trigger SourceName="OptionDetail" Property="Text" Value="">
+                                    <Setter TargetName="OptionDetail" Property="Visibility" Value="Collapsed"/>
+                                </Trigger>
+                            </DataTemplate.Triggers>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
-                <TextBlock x:Name="EmptyHint" TextWrapping="Wrap" Foreground="#ECC984" Margin="0,10,0,0" Visibility="Collapsed"/>
+                <TextBlock x:Name="EmptyHint" TextWrapping="Wrap" Foreground="{StaticResource WarningInk}" Margin="0,10,0,0" Visibility="Collapsed"/>
             </StackPanel>
         </ScrollViewer>
-        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
-            <Button Content="取消" MinWidth="80" IsCancel="True" Margin="0,0,9,0"/>
-            <Button x:Name="Accept" Click="Accept_Click" Style="{StaticResource Primary}" MinWidth="100" IsDefault="True"/>
-        </StackPanel>
+        <Border Grid.Row="2" Padding="22,13" Background="{StaticResource PanelFill}" BorderBrush="{StaticResource Rule}" BorderThickness="0,1,0,0">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="取消" MinWidth="80" IsCancel="True" Margin="0,0,10,0"/>
+                <Button x:Name="Accept" Click="Accept_Click" Style="{StaticResource Primary}" MinWidth="100" IsDefault="True"/>
+            </StackPanel>
+        </Border>
     </Grid>
 </Window>

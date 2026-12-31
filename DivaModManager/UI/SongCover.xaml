@@ -4,11 +4,11 @@
              Focusable="False" Width="68" Height="39" ToolTipService.InitialShowDelay="380"
              Loaded="OnLoaded" Unloaded="OnUnloaded" DataContextChanged="OnRowChanged">
     <Grid>
-        <Border CornerRadius="4" Background="#273239" BorderBrush="#37434B" BorderThickness="1">
+        <Border CornerRadius="4" Background="#1D2B3B" BorderBrush="#354962" BorderThickness="1">
             <Grid Width="21" Height="16" x:Name="EmptyArt" Opacity=".72">
-                <Rectangle Stroke="#879FA6" StrokeThickness="1.1" RadiusX="2" RadiusY="2"/>
-                <Ellipse Width="3.2" Height="3.2" Fill="#879FA6" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="4,3"/>
-                <Path Data="M2,13 L7,9 L10,11 L15,6 L19,11" Stroke="#879FA6" StrokeThickness="1.1" StrokeLineJoin="Round"/>
+                <Rectangle Stroke="#A4B6CA" StrokeThickness="1.1" RadiusX="2" RadiusY="2"/>
+                <Ellipse Width="3.2" Height="3.2" Fill="#A4B6CA" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="4,3"/>
+                <Path Data="M2,13 L7,9 L10,11 L15,6 L19,11" Stroke="#A4B6CA" StrokeThickness="1.1" StrokeLineJoin="Round"/>
             </Grid>
         </Border>
         <Image x:Name="Picture" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality">
