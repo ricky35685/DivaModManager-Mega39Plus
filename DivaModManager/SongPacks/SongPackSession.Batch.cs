@@ -11,22 +11,6 @@ namespace DivaModManager.SongPacks
         internal string ArtworkCachePath => store.ArtworkPath;
         internal bool TrackingEnabled => store.IsEnabled;
 
-        // Only an explicit request to synchronize the full directory can
-        // advance the discovery watermark while reviewing unlinked packages.
-        internal Task SyncLinkCatalogAsync(IProgress<string> progress, CancellationToken token) =>
-            Refreshing ? refresh.WaitAsync(token) : StartRefresh(full: true, scan: true, trackLocal: false, progress, token);
-
-        internal async Task<PackLinkSuggestion[]> BatchLinksAsync(IReadOnlySet<string> folders, CancellationToken token)
-        {
-            if (folders.Count == 0)
-                return Array.Empty<PackLinkSuggestion>();
-            await ScanAsync(token, trackLocal: false);
-            // Match against the whole library first: a hidden duplicate title
-            // must still count towards the ambiguity of a suggestion.
-            var all = await SuggestLinksAsync(token);
-            return all.Where(m => folders.Contains(m.Local.Folder)).ToArray();
-        }
-
         // This is an explicit, scoped check, not a discovery pass. A cached URL
         // is useful for browsing but is never proof that it is safe to install.
         internal async Task<IReadOnlySet<int>> ReadBatchAsync(IReadOnlySet<string> folders,

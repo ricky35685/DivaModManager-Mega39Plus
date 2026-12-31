@@ -35,6 +35,15 @@ namespace DivaModManager.SongPacks
         public PackRevision ObservedAt { get; init; }
         public string Skipped { get; init; }
         public string LinkedFolder { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string AutoLinkReason { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string AutoLinkIdentity { get; init; }
+        // An explicit unlink must survive the next match, including a restart.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string UnlinkedFolder { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public int MatchedDivaId { get; init; }
         public string CustomUrl { get; init; }
         public PendingPack Pending { get; init; }
         public InstalledPack[] History { get; init; } = Array.Empty<InstalledPack>();
@@ -53,6 +62,7 @@ namespace DivaModManager.SongPacks
         internal PackPreference Record(InstalledPack installation) => this with
         {
             Seen = true, Ignored = false, Skipped = null, LinkedFolder = installation.Folder,
+            AutoLinkReason = null, AutoLinkIdentity = null, UnlinkedFolder = null,
             Pending = null, ObservedAt = null, History = History.Prepend(installation).Take(HistoryLimit).ToArray()
         };
     }
@@ -91,6 +101,8 @@ namespace DivaModManager.SongPacks
         public int LastDivaId { get; init; }
         public Dictionary<int, SongPackRelease> Releases { get; init; } = new();
         public int[] Unavailable { get; init; } = Array.Empty<int>();
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public LinkCatalogSnapshot CompleteLinks { get; init; }
 
         internal PackCatalog Merge(PackSyncResult result, DateTimeOffset started)
         {
@@ -201,7 +213,7 @@ namespace DivaModManager.SongPacks
                 if (File.Exists(PvPath))
                 {
                     var index = JsonSerializer.Deserialize<PackPvIndex>(File.ReadAllBytes(PvPath));
-                    if (index?.ByPost?.Count > 0 && index.ByPost.All(p => p.Key < 0 && p.Value != null))
+                    if (index?.IsUsable == true)
                         return index;
                 }
             }
@@ -212,6 +224,15 @@ namespace DivaModManager.SongPacks
         internal void Save(PackPvIndex index) => Write(PvPath, index, false);
         internal void Save(PackPreferences state) => Write(PreferencesPath, state, true);
         internal void Save(PackCatalog catalog) => Write(CatalogPath, catalog, false);
+
+        internal void SaveLinks(PackPreferences expected, PackPreferences next, bool existed)
+        {
+            if (IsEnabled != existed || (!existed && expected.Items.Count > 0) ||
+                existed && !JsonSerializer.SerializeToUtf8Bytes(ReadPreferences()).AsSpan()
+                    .SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(expected)))
+                throw new InvalidOperationException("其他窗口或程序已更改曲包记录，请重新打开管理器后再关联。");
+            Save(next);
+        }
 
         private void Write<T>(string path, T data, bool backup)
         {

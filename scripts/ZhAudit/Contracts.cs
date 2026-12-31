@@ -152,6 +152,8 @@ internal static class Contracts
             if (f == "SongPacks/LocalSongPack.cs" && c == "Call:Value" && v is "author" or "name" or "version") return "本地包元数据字段";
             if (f == "SongPacks/DrivePage.cs" && c == "Declare" && v is "confirm" or "uuid" or "at") return "下载确认表单字段";
             if (f == "SongPacks/PackLinkMatcher.cs" && c == "Set:key" && v == "PACK") return "关联匹配键";
+            if (f == "SongPacks/PackLinkEvidence.cs" && m == "AuthorNames" && c.EndsWith(".Split") && v == "and") return "署名分隔符";
+            if (f == "SongPacks/PackLinkEvidence.cs" && m == "Credits" && c == "Declare" && v == "TEAM") return "工作室署名匹配后缀";
             if (f == "SongPacks/PackPvIndex.cs" && c == "Call:row.Elements" && v == "td") return "网页表格元素";
             if (f == "SongPacks/RepairAssets.cs" && c == "New:Asset" && v is "main" or "art" or "video" or "chart:{}:{}:{}" or "voice:{}") return "修复记录关联键";
             if (f == "SongPacks/RepairJournal.cs" && c == "Call:FormattableString.Invariant" && v == "F {}|{}|{}|{}") return "恢复清单指纹记录格式";

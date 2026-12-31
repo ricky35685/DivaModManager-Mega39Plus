@@ -15,19 +15,21 @@ namespace DivaModManager.WpfTests;
 
 public sealed partial class WorkspaceFlow
 {
-    private static CheckBox FindCheck(ItemsControl control, int index, string name)
+    private static CheckBox FindCheck(ItemsControl control, int index, string name) => FindRowElement<CheckBox>(control, index, name);
+
+    private static T FindRowElement<T>(ItemsControl control, int index, string name) where T : FrameworkElement
     {
         control.UpdateLayout();
         var row = control.ItemContainerGenerator.ContainerFromIndex(index);
         Assert.NotNull(row);
         return Assert.Single(Descendants(row), check => check.Name == name);
 
-        static IEnumerable<CheckBox> Descendants(DependencyObject parent)
+        static IEnumerable<T> Descendants(DependencyObject parent)
         {
             for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
             {
                 var child = VisualTreeHelper.GetChild(parent, i);
-                if (child is CheckBox check)
+                if (child is T check)
                     yield return check;
                 foreach (var descendant in Descendants(child))
                     yield return descendant;
@@ -168,7 +170,13 @@ public sealed partial class WorkspaceFlow
                 $"name='{name}'\nauthor='测试作者'\nversion='1'\nenabled=true\ninclude=['.']\n");
             catalog.Releases[id] = new SongPackRelease { Id = id, Title = name, Author = "测试作者", Version = "1", Updated = 100 };
         }
-        store.Save(catalog);
+        catalog.Releases[-42] = new SongPackRelease { Id = -42, Title = "待关联黄昏", Author = "另一位作者", Updated = 102 };
+        catalog.Releases[-50] = new SongPackRelease { Id = -50, Title = "夜景 39", Author = "另一位作者", Updated = 103 };
+        store.Save(catalog with { CompleteLinks = new LinkCatalogSnapshot(DateTimeOffset.UtcNow, catalog.Releases.Keys.ToArray()) });
+        store.Save(new PackPvIndex(DateTimeOffset.UtcNow, new() { [-42] = [96641] })
+        {
+            BananaHints = new(), Titles = new() { [-42] = new() { [96641] = ["曲目 96641"] } }
+        });
         session = new SongPackSession(mods, store, new SongPackClient(client), new DivaPackClient(client));
         var links = Open(["待关联晨光", "待关联黄昏"], false);
         Click(links.Execute);
@@ -183,19 +191,23 @@ public sealed partial class WorkspaceFlow
             chooser.Stop();
             Assert.Single(choices.Rows.Items);
             Assert.Empty(choices.Selected);
-            Click(choices.SuggestButton);
-            Assert.Equal("待关联晨光", Assert.Single(choices.Selected).Local.Folder);
-            Click(choices.Confirm);
+            Assert.Contains("新增自动关联 1", choices.Summary.Text);
+            Assert.Contains("已自动关联  1", choices.LinkedTab.Content.ToString());
+            Assert.False(choices.Confirm.IsVisible);
+            Assert.Equal("待关联晨光", store.ReadPreferences().Get(40).LinkedFolder);
+            choices.Close();
         };
         chooser.Start();
         Click(links.BatchLinks);
-        await UntilAsync(() => links.UpdateLinked.IsVisible, "accepted local association");
+        await UntilAsync(() => links.Dismiss.IsVisible, "accepted local association");
+        Assert.True(links.UpdateLinked.IsVisible, links.Status.Text);
         Assert.False(chooser.IsEnabled);
         Assert.False(links.ModsChanged);
         Assert.Single(links.Queue.Items);
         Assert.Equal(3, handler.Calls);
         Assert.Equal("待关联晨光", store.ReadPreferences().Get(40).LinkedFolder);
         Assert.Null(store.ReadPreferences().Get(41).LinkedFolder);
+        Assert.NotNull(store.ReadPreferences().Get(40).AutoLinkReason);
         Assert.Empty(store.ReadPreferences().Get(40).History);
         Click(links.UpdateLinked);
         await UntilAsync(() => links.Dismiss.IsVisible, "recheck after linking");
@@ -257,6 +269,12 @@ public sealed partial class WorkspaceFlow
         Assert.Contains("4 / 4", feed.BatchCount.Text);
         feed.Search.Text = "晨光";
         Assert.Single(feed.Packs.Items);
+        Assert.Equal("匹配记录", feed.MatchButton.Content);
+        feed.Search.Text = "黄昏";
+        Assert.Equal("自动匹配  1", feed.MatchButton.Content);
+        Assert.False(feed.SelectAllCheck.IsChecked);
+        feed.Search.Text = "晨光";
+        Toggle(feed.SelectAllCheck);
         Assert.Contains("1 / 1", feed.BatchCount.Text);
         feed.Search.Clear();
         Assert.Contains("1 / 4", feed.BatchCount.Text);
@@ -267,6 +285,104 @@ public sealed partial class WorkspaceFlow
         Assert.Null(store.ReadPreferences().Get(39).FollowedAt);
         Assert.Null(store.ReadPreferences().Get(41).FollowedAt);
         Assert.DoesNotContain(session.Rows, row => row.Receipt != null);
+        stage = "reviewing ambiguous matches and preserving an automatic match";
+        var review = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+        review.Tick += async (_, _) =>
+        {
+            if (Application.Current.Windows.OfType<PackLinkWindow>().FirstOrDefault(w => w.IsLoaded) is not { } choices)
+                return;
+            review.Stop();
+            Assert.Equal(2, choices.Rows.Items.Count);
+            Assert.Empty(choices.Selected);
+            Assert.False(choices.Confirm.IsEnabled || choices.SuggestButton.IsVisible);
+            Assert.Contains("待确认  1", choices.ReviewTab.Content.ToString());
+            Click(choices.MissingTab);
+            Assert.Single(choices.Rows.Items);
+            void Pick(string input, bool select = false)
+            {
+                var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+                timer.Tick += (_, _) =>
+                {
+                    if (Application.Current.Windows.OfType<SongPackDialog>().FirstOrDefault(w => w.IsLoaded) is not { } picker)
+                        return;
+                    timer.Stop();
+                    picker.Input.Text = input;
+                    if (select)
+                    {
+                        Assert.Single(picker.Choices.Items);
+                        Assert.Equal(39, picker.SelectedPageId);
+                        picker.Choices.SelectedIndex = 0;
+                        Assert.Equal(-50, picker.SelectedPageId);
+                    }
+                    Click(picker.Accept);
+                };
+                timer.Start();
+                Click(FindRowElement<Button>(choices.Rows, 0, "PickButton"));
+                Assert.False(timer.IsEnabled);
+            }
+            Pick("gb 88888");
+            Assert.True(choices.CancelLookup.IsVisible);
+            Click(choices.CancelLookup);
+            await UntilAsync(() => choices.Rows.IsEnabled, "cancel missing page lookup");
+            Assert.Contains("已取消", choices.Hint.Text);
+            Assert.Empty(choices.Selected);
+            Pick("39", true);
+            Assert.Equal(-50, Assert.Single(choices.Selected).Release.Id);
+            Assert.Null(store.ReadPreferences().Get(-50).LinkedFolder);
+            Click(choices.LinkedTab);
+            Assert.Single(choices.Rows.Items);
+            Assert.False(choices.Confirm.IsVisible);
+            Click(choices.ReviewTab);
+            choices.Query.Text = "gb 41";
+            Assert.Single(choices.Rows.Items);
+            var check = FindCheck(choices.Rows, 0, "LinkCheck");
+            Toggle(check);
+            Assert.Contains(choices.Selected, p => p.Release.Id == 41);
+            Assert.True(choices.Confirm.IsEnabled);
+            void Space()
+            {
+                foreach (var keyEvent in new[] { Keyboard.KeyDownEvent, Keyboard.KeyUpEvent })
+                    check.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(check),
+                        Environment.TickCount, Key.Space) { RoutedEvent = keyEvent });
+            }
+            Space();
+            Assert.Equal(-50, Assert.Single(choices.Selected).Release.Id);
+            Assert.Contains("核对勾选", choices.Confirm.Content.ToString());
+            Space();
+            Assert.Equal(2, choices.Selected.Length);
+            Click(choices.Confirm);
+            Assert.True(choices.IsVisible && choices.OnlySelected.IsChecked == true);
+            Assert.Equal(2, choices.Rows.Items.Count);
+            Assert.Null(store.ReadPreferences().Get(41).LinkedFolder);
+            Assert.Contains("确认关联", choices.Confirm.Content.ToString());
+            Click(choices.Confirm);
+        };
+        review.Start();
+        Click(feed.MatchButton);
+        await UntilAsync(() => !review.IsEnabled && feed.BatchBar.IsEnabled, "manual association");
+        Assert.Equal("待关联黄昏", store.ReadPreferences().Get(41).LinkedFolder);
+        Assert.Equal("另一个", store.ReadPreferences().Get(-50).LinkedFolder);
+        Assert.Null(store.ReadPreferences().Get(41).AutoLinkReason);
+        Assert.NotNull(store.ReadPreferences().Get(40).FollowedAt);
+        stage = "opening matching history without scanning or associating new folders";
+        Assert.Equal("匹配记录", feed.MatchButton.Content);
+        var beforeHistory = File.ReadAllBytes(store.PreferencesPath);
+        CreateBatchPack(mods, "新目录", 96999);
+        var history = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+        history.Tick += (_, _) =>
+        {
+            if (Application.Current.Windows.OfType<PackLinkWindow>().FirstOrDefault(w => w.IsLoaded) is not { } saved)
+                return;
+            history.Stop();
+            Assert.Single(saved.Rows.Items);
+            Assert.Contains("已保存 1", saved.Summary.Text);
+            Assert.Contains("无候选  0", saved.MissingTab.Content.ToString());
+            saved.Close();
+        };
+        history.Start();
+        Click(feed.MatchButton);
+        Assert.False(history.IsEnabled);
+        Assert.Equal(beforeHistory, File.ReadAllBytes(store.PreferencesPath));
         feed.Close();
     }
 
@@ -290,6 +406,8 @@ public sealed partial class WorkspaceFlow
         internal int Calls => Volatile.Read(ref requests);
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
+            if (request.RequestUri!.Query.EndsWith("_csvRowIds=88888"))
+                await Task.Delay(Timeout.Infinite, token);
             var count = Interlocked.Increment(ref requests);
             if (count == 1)
                 await Task.Delay(Timeout.Infinite, token);

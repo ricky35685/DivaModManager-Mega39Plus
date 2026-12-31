@@ -72,15 +72,21 @@ namespace DivaModManager.SongPacks
 
         internal void Link(int id, LocalSongPack local)
         {
-            if (!PackPage.IsRemote(id) || !Catalog.Releases.ContainsKey(id) ||
-                (local != null && (local.PageId != 0 || !Rows.Any(r => r.Id == 0 && r.Local == local))))
+            var target = Rows.FirstOrDefault(row => row.Id == id);
+            if (!PackPage.IsRemote(id) || target == null ||
+                local == null && String.IsNullOrWhiteSpace(target.Preference.LinkedFolder))
+                throw new InvalidOperationException("找不到对应的关联记录，请刷新后重试。");
+            if (local != null && (local.PageId != 0 || !Rows.Any(r => r.Id == 0 && r.Local == local) ||
+                Preferences.Items.Values.Any(p => String.Equals(p.LinkedFolder, local.Folder, StringComparison.OrdinalIgnoreCase))))
                 throw new InvalidOperationException("该目录已经关联发布页，请先核对。");
-            if (local != null && Rows.Any(r => r.Id == id && r.Installed))
-                throw new InvalidOperationException("这个发布页已有本地目录，请先解除关联。");
+            if (local != null && !AvailableForLink(target))
+                throw new InvalidOperationException("此发布页不可用、已忽略或已关联其他目录，请先核对。");
             Change(id, preference => preference with
             {
                 LinkedFolder = local?.Folder, Seen = true,
-                ObservedAt = local == null ? null : PackRevision.From(Rows.First(row => row.Id == id).Release)
+                AutoLinkReason = null, AutoLinkIdentity = null, MatchedDivaId = 0,
+                UnlinkedFolder = local == null ? preference.LinkedFolder ?? preference.UnlinkedFolder : null,
+                ObservedAt = local == null ? null : PackRevision.From(target.Release)
             });
         }
 
@@ -145,11 +151,12 @@ namespace DivaModManager.SongPacks
             await StartRefresh(full: true, scan: true, trackLocal: false, progress, token);
         }
 
-        private async Task<string> UpdatePvIndexAsync(IProgress<string> progress, CancellationToken token)
+        private async Task<string> UpdatePvIndexAsync(IProgress<string> progress, CancellationToken token, bool needTitles = false)
         {
             pvIndex ??= await Task.Run(store.ReadPvIndex, token);
             var now = DateTimeOffset.UtcNow;
-            if (pvIndex != null && pvIndex.Fetched <= now && now - pvIndex.Fetched < TimeSpan.FromHours(24))
+            if (pvIndex != null && (!needTitles || pvIndex.HasTitles) &&
+                pvIndex.Fetched <= now && now - pvIndex.Fetched < TimeSpan.FromHours(24))
                 return null;
             progress?.Report("正在刷新 Diva 云盘 PV 登记表…");
             try
@@ -200,63 +207,23 @@ namespace DivaModManager.SongPacks
             return PackLinkMatcher.Find(rows, pvIndex, ids);
         }
 
-        internal async Task LinkManyAsync(IReadOnlyList<PackLinkSuggestion> chosen, CancellationToken token)
-        {
-            if (chosen == null || chosen.Count == 0)
-                return;
-            var selected = chosen.ToArray();
-            if (selected.DistinctBy(m => m.Release.Id).Count() != selected.Length ||
-                selected.DistinctBy(m => m.Local.Folder, StringComparer.OrdinalIgnoreCase).Count() != selected.Length)
-                throw new InvalidOperationException("同一目录或发布页只能选择一次，请重新核对。");
-
-            // Re-scan immediately before saving. Another install, ignore or
-            // metadata refresh while the review window was open invalidates
-            // the whole selection. No mod.json or config.toml is rewritten.
-            var scanned = await Task.Run(() => LocalSongPack.Scan(ModsFolder, token), token);
-            token.ThrowIfCancellationRequested();
-            var snapshot = Preferences;
-            var catalog = Catalog;
-            var available = await Task.Run(() => MatchLocal(SongPackLibrary.Build(catalog, snapshot, scanned), token)
-                .ToDictionary(m => (m.Local, m.Release.Id)), token);
-            if (snapshot != Preferences || catalog != Catalog)
-                throw new InvalidOperationException("关联记录已经变化，请重新核对。");
-            var next = Preferences with { Items = new Dictionary<int, PackPreference>(Preferences.Items) };
-            foreach (var m in selected)
-            {
-                var id = m.Release.Id;
-                if (!available.TryGetValue((m.Local, id), out var current) ||
-                    current.Release.MirrorId != m.Release.MirrorId || current.Release.Stamp != m.Release.Stamp ||
-                    current.Release.Title != m.Release.Title || current.Release.Author != m.Release.Author ||
-                    current.Recommended != m.Recommended || current.ByPvOnly != m.ByPvOnly ||
-                    current.LocalCount != m.LocalCount || current.Overlap != m.Overlap)
-                    throw new InvalidOperationException("目录或发布页已变化。本次未保存任何关联，请刷新后重新核对。");
-                next.Items[id] = Preferences.Get(id) with
-                {
-                    LinkedFolder = m.Local.Folder, Seen = true, ObservedAt = PackRevision.From(current.Release)
-                };
-            }
-            token.ThrowIfCancellationRequested();
-            store.Save(next);
-            locals = scanned;
-            Preferences = next;
-            Rebuild();
-        }
-
         internal void RenameFolder(string before, string after)
         {
-            if (String.IsNullOrWhiteSpace(after) || String.Equals(before, after, StringComparison.Ordinal))
+            if (String.IsNullOrWhiteSpace(before) || String.IsNullOrWhiteSpace(after) ||
+                String.Equals(before, after, StringComparison.Ordinal))
                 return;
+            bool Renamed(string folder) => String.Equals(folder, before, StringComparison.OrdinalIgnoreCase);
             var matches = Preferences.Items.Where(pair =>
-                String.Equals(pair.Value.LinkedFolder, before, StringComparison.OrdinalIgnoreCase)).Select(p => p.Key).ToArray();
+                Renamed(pair.Value.LinkedFolder) || Renamed(pair.Value.UnlinkedFolder)).Select(p => p.Key).ToArray();
             if (matches.Length == 0)
                 return;
             locals = locals.Select(local => local.Folder.Equals(before, StringComparison.OrdinalIgnoreCase)
                 ? local with { Folder = after } : local).ToArray();
             Change(matches, p => p with
             {
-                LinkedFolder = after,
-                History = p.History.Select((entry, index) => index == 0 &&
-                    String.Equals(entry.Folder, before, StringComparison.OrdinalIgnoreCase)
+                LinkedFolder = Renamed(p.LinkedFolder) ? after : p.LinkedFolder,
+                UnlinkedFolder = Renamed(p.UnlinkedFolder) ? after : p.UnlinkedFolder,
+                History = p.History.Select((entry, index) => index == 0 && Renamed(entry.Folder)
                         ? entry with { Folder = after } : entry).ToArray()
             });
         }
@@ -264,19 +231,20 @@ namespace DivaModManager.SongPacks
         internal Task RefreshAsync(bool full = false, bool scan = true) =>
             Refreshing ? refresh : StartRefresh(full, scan, trackLocal: true, null, CancellationToken.None);
 
-        private Task StartRefresh(bool full, bool scan, bool trackLocal, IProgress<string> progress, CancellationToken token)
+        private Task StartRefresh(bool full, bool scan, bool trackLocal, IProgress<string> progress, CancellationToken token,
+            bool forLinks = false)
         {
             refreshCancellation?.Dispose();
             refreshCancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
             fullScan = full && scan;
-            refresh = RefreshCoreAsync(full, scan, trackLocal, progress, refreshCancellation.Token);
+            refresh = RefreshCoreAsync(full, scan, trackLocal, progress, refreshCancellation.Token, forLinks);
             return refresh;
         }
 
         internal void CancelRefresh() => refreshCancellation?.Cancel();
 
         private async Task RefreshCoreAsync(bool full, bool scan, bool trackLocal, IProgress<string> progress,
-            CancellationToken token)
+            CancellationToken token, bool forLinks)
         {
             var started = DateTimeOffset.UtcNow;
             Warning = null;
@@ -300,6 +268,14 @@ namespace DivaModManager.SongPacks
                 var bananaResult = await bananaTask;
                 var divaResult = await divaTask;
                 var next = Catalog.Merge(bananaResult, started).MergeDiva(divaResult, started);
+                if (full)
+                    next = next with { CompleteLinks = LinkCatalogSnapshot.Create(started, bananaResult, divaResult) };
+                if (forLinks)
+                    next = next with
+                    {
+                        LastRefresh = Catalog.LastRefresh, LastDivaRefresh = Catalog.LastDivaRefresh, LastDivaId = Catalog.LastDivaId
+                    };
+                token.ThrowIfCancellationRequested();
                 await Task.Run(() => store.Save(next), token);
                 Catalog = next;
                 Warning = String.Join(" ", new[] { bananaResult.Error, divaResult.Error }

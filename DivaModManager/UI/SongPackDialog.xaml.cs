@@ -62,6 +62,7 @@ namespace DivaModManager.UI
 
         internal string Answer => Input.Text.Trim();
         internal object Selected => (Choices.SelectedItem as PackOption)?.Value;
+        internal int SelectedPageId => Selected is int id ? id : PackPage.TryParseInput(Answer, out var key) ? key : 0;
 
         private void Input_Changed(object sender, TextChangedEventArgs e) => UpdateChoices();
 
@@ -79,8 +80,7 @@ namespace DivaModManager.UI
                 item.Title?.Contains(query, StringComparison.OrdinalIgnoreCase) == true ||
                 item.Detail?.Contains(query, StringComparison.OrdinalIgnoreCase) == true).ToArray();
             Choices.ItemsSource = filtered;
-            if (filtered.Count > 0 && !requireSelection && !byId)
-                Choices.SelectedIndex = 0;
+            Choices.SelectedIndex = filtered.Count > 0 && !requireSelection && !byId ? 0 : -1;
             EmptyHint.Visibility = byId || filtered.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             EmptyHint.Text = byId ? "将按输入的发布页地址或编号查找。" :
                 acceptPage ? "在已缓存的目录中找不到。可粘贴发布页地址，或先同步完整目录。" :
@@ -94,7 +94,12 @@ namespace DivaModManager.UI
             Accept.IsEnabled = options == null ? !needsInput || Answer.Length > 0 : Selected != null || byId;
         }
 
-        private void Choices_Changed(object sender, SelectionChangedEventArgs e) => SetAcceptEnabled();
+        private void Choices_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            if (byId)
+                EmptyHint.Visibility = Selected == null ? Visibility.Visible : Visibility.Collapsed;
+            SetAcceptEnabled();
+        }
 
         private void Accept_Click(object sender, RoutedEventArgs e) => DialogResult = true;
 

@@ -171,7 +171,7 @@
                                 ToolTip="只检查并更新当前列表中刚刚确认关联的目录"/>
                         <Button x:Name="BatchLinks" DockPanel.Dock="Right" Margin="10,0,0,0" Visibility="Collapsed"
                                 Style="{StaticResource Tool}" Click="BatchLinks_Click"
-                                ToolTip="为当前列表中的未关联曲包查找候选，确认后才会保存。关联不会自动更新。"/>
+                                ToolTip="只匹配当前列表里的未关联目录。可靠的唯一匹配自动保存，其他项目由你确认。不会下载或更新文件。"/>
                         <TextBlock x:Name="Details" Foreground="#BCCFE0" TextWrapping="Wrap" MaxHeight="60" LineHeight="19"
                                    TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                     </DockPanel>

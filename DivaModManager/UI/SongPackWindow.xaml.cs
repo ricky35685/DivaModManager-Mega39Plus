@@ -258,9 +258,6 @@ namespace DivaModManager.UI
                 {
                     Count = rows.Count(row => row.InView(section.View))
                 }).ToArray();
-                var unlinked = rows.Count(r => r.Id == 0 && r.Local != null);
-                MatchButton.Visibility = Show(unlinked > 0);
-                MatchButton.Content = $"批量关联  {unlinked}";
                 static string Synced(DateTimeOffset? date) => date?.ToLocalTime().ToString("MM-dd HH:mm") ?? "尚未刷新";
                 LastSync.Text = $"香蕉网  {Synced(session.Catalog.LastRefresh)}    Diva 云盘  {Synced(session.Catalog.LastDivaRefresh)}";
             }
@@ -351,8 +348,11 @@ namespace DivaModManager.UI
             IgnoreButton.Content = preference.Ignored ? "恢复显示" : "忽略曲包";
             SkipButton.Visibility = Show(usable && (row.UpdateAvailable || row.Skipped));
             SkipButton.Content = row.Skipped ? "撤销跳过" : "跳过本次";
-            LinkButton.Visibility = Show(!preference.Ignored && (row.Id == 0 || usable && (!row.Installed || row.Local?.PageId == 0)));
-            LinkButton.Content = row.Id == 0 ? "关联发布页" : row.Installed ? "解除关联" : "关联已有目录";
+            var canUnlink = !String.IsNullOrWhiteSpace(preference.LinkedFolder) &&
+                (!row.Installed || row.Local?.PageId == 0 &&
+                    String.Equals(preference.LinkedFolder, row.Local.Folder, StringComparison.OrdinalIgnoreCase));
+            LinkButton.Visibility = Show(row.Id == 0 || canUnlink || SongPackSession.AvailableForLink(row));
+            LinkButton.Content = row.Id == 0 ? "关联发布页" : canUnlink ? "解除关联" : "关联已有目录";
             RecordButton.Visibility = Show(usable && row.Local is { ManifestOnly: false });
             LocalButton.Visibility = Show(row.Local != null);
             PlaylistButton.Visibility = Show(row.Locals.Any(l => !l.ManifestOnly));

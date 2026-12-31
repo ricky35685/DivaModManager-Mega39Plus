@@ -153,7 +153,8 @@ try {
         $guideBody = $guideBody.Replace("](docs/RELEASE_NOTES_$Version.md)", '](RELEASE-NOTES.md)')
         $guideBody = $guideBody.Replace('](DivaModManager/ThirdParty/MikuMikuLibrary)', '](licenses/MikuMikuLibrary/README.md)')
         $guideBody = $guideBody.Replace('](DivaModManager/ThirdParty/MikuMikuLibrary/', '](licenses/MikuMikuLibrary/')
-        foreach ($webOnly in @('scripts/ZhAudit/README.md', 'CHANGELOG.md', 'docs/RELEASE_NOTES_1.5.0.md', 'docs/RELEASE_NOTES_1.6.0-preview.6.md')) {
+        foreach ($webOnly in @('scripts/ZhAudit/README.md', 'CHANGELOG.md', 'docs/RELEASE_NOTES_1.5.0.md',
+            'docs/RELEASE_NOTES_1.6.0-preview.6.md', 'docs/RELEASE_NOTES_1.6.0-preview.7.md')) {
             $guideBody = $guideBody.Replace("]($webOnly)", "]($baseUrl/blob/$commit/$webOnly)")
         }
         [IO.File]::WriteAllText((Join-Path $packageRoot $guideName), $guideBody)

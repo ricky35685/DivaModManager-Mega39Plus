@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text.Json.Serialization;
 
 namespace DivaModManager.SongPacks
 {
@@ -9,6 +10,13 @@ namespace DivaModManager.SongPacks
     internal sealed record RepairRestore(bool Existed, bool Seen, bool Ignored, string LinkedFolder,
         PackRevision ObservedAt, string Skipped, PendingPack Pending, InstalledPack Displaced)
     {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string AutoLinkReason { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string AutoLinkIdentity { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string UnlinkedFolder { get; init; }
+
         internal static RepairRestore Capture(PackPreference previous, bool existed)
         {
             // Preserve the visible history at the 20-entry limit without
@@ -16,7 +24,9 @@ namespace DivaModManager.SongPacks
             var last = previous.History.ElementAtOrDefault(PackPreference.HistoryLimit - 1);
             return new RepairRestore(existed, previous.Seen, previous.Ignored, previous.LinkedFolder,
                 previous.ObservedAt, previous.Skipped, previous.Pending,
-                last == null ? null : last with { BeforeRepair = null });
+                last == null ? null : last with { BeforeRepair = null })
+                { AutoLinkReason = previous.AutoLinkReason, AutoLinkIdentity = previous.AutoLinkIdentity,
+                    UnlinkedFolder = previous.UnlinkedFolder };
         }
 
         internal RepairRestore KeepEdits(PackPreference before, PackPreference after)
@@ -29,6 +39,9 @@ namespace DivaModManager.SongPacks
                 Seen = before.Seen != after.Seen || relinked || followed || queued ? after.Seen : Seen,
                 Ignored = before.Ignored != after.Ignored || followed || queued ? after.Ignored : Ignored,
                 LinkedFolder = relinked ? after.LinkedFolder : LinkedFolder,
+                AutoLinkReason = relinked || before.AutoLinkReason != after.AutoLinkReason ? after.AutoLinkReason : AutoLinkReason,
+                AutoLinkIdentity = relinked || before.AutoLinkIdentity != after.AutoLinkIdentity ? after.AutoLinkIdentity : AutoLinkIdentity,
+                UnlinkedFolder = relinked || before.UnlinkedFolder != after.UnlinkedFolder ? after.UnlinkedFolder : UnlinkedFolder,
                 ObservedAt = relinked || before.ObservedAt != after.ObservedAt ? after.ObservedAt : ObservedAt,
                 Skipped = before.Skipped != after.Skipped ? after.Skipped : Skipped,
                 Pending = before.Pending != after.Pending ? after.Pending : Pending
@@ -120,6 +133,7 @@ namespace DivaModManager.SongPacks
                 var restored = current with
                 {
                     Seen = prior.Seen, Ignored = prior.Ignored, LinkedFolder = prior.LinkedFolder,
+                    AutoLinkReason = prior.AutoLinkReason, AutoLinkIdentity = prior.AutoLinkIdentity, UnlinkedFolder = prior.UnlinkedFolder,
                     ObservedAt = prior.ObservedAt, Skipped = prior.Skipped, Pending = prior.Pending,
                     History = history.ToArray()
                 };

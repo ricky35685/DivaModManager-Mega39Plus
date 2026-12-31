@@ -18,7 +18,7 @@ namespace DivaModManager.Batch
             if (row.Local == null)
                 return BatchResult.Review("同一发布页关联了多个目录，请先核对要更新的目录。");
             if (!PackPage.IsRemote(row.Id))
-                return BatchResult.Review("尚未关联发布页，可用「批量关联」核对候选。") with { CanLink = row.Id == 0 };
+                return BatchResult.Review("尚未关联发布页，可用「自动匹配」核对候选。") with { CanLink = row.Id == 0 };
             if (row.Unavailable || row.Release == null)
                 return BatchResult.Review("发布页不可用，请在曲包动态中核对来源。");
             if (row.Local.ManifestOnly)
@@ -92,6 +92,9 @@ namespace DivaModManager.Batch
             }, token);
             if (target == null)
                 return BatchResult.Review("本地曲包含插件或脚本，请手动核对后再更新。");
+            if (row.Preference.AutoLinkReason != null &&
+                await Task.Run(() => PackLinkMatcher.VerifyIdentity(row, path, token), token) is { } changed)
+                return BatchResult.Review(changed);
             using var client = clients();
             var source = await BatchPackSource.ResolveAsync(row, client, token);
             if (source.Link == null)

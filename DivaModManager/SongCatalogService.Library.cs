@@ -12,10 +12,15 @@ namespace DivaModManager
     {
         // Used only for an explicit link review. No audio, video, charts,
         // game archives or author DLLs are opened to identify a package.
-        internal static int[] ReadPackPvIds(string modRoot, CancellationToken token)
+        internal static int[] ReadPackPvIds(string modRoot, CancellationToken token) =>
+            ReadPackTrackNames(modRoot, token).Keys.Order().ToArray();
+
+        internal static Dictionary<int, string[]> ReadPackTrackNames(string modRoot, CancellationToken token)
         {
+            token.ThrowIfCancellationRequested();
             var declared = new HashSet<int>();
             var names = new HashSet<int>();
+            var tracks = new Dictionary<int, HashSet<string>>();
             var config = ReadModConfig(modRoot);
             foreach (var root in config.ContentRoots)
             {
@@ -36,12 +41,20 @@ namespace DivaModManager
                             continue;
                         if (field.Key.Equals("song_file_name", StringComparison.OrdinalIgnoreCase))
                             declared.Add(field.PvId);
-                        else if (field.Key.Equals("song_name", StringComparison.OrdinalIgnoreCase))
-                            names.Add(field.PvId);
+                        else if (field.Key.Equals("song_name", StringComparison.OrdinalIgnoreCase) ||
+                            field.Key.Equals("song_name_en", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (field.Key.Equals("song_name", StringComparison.OrdinalIgnoreCase))
+                                names.Add(field.PvId);
+                            if (!tracks.TryGetValue(field.PvId, out var aliases))
+                                tracks.Add(field.PvId, aliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+                            if (field.Value.Length <= 512 && aliases.Count < 12)
+                                aliases.Add(field.Value.Trim());
+                        }
                     }
                 }
             }
-            return declared.Intersect(names).OrderBy(id => id).ToArray();
+            return declared.Intersect(names).ToDictionary(id => id, id => tracks[id].ToArray());
         }
 
         internal static SongLibrary ScanLibrary(string folder, CancellationToken token = default,

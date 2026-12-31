@@ -12,14 +12,18 @@ using System.Threading.Tasks;
 namespace DivaModManager.SongPacks
 {
     internal sealed record PackSyncResult(
-        IReadOnlyList<SongPackRelease> Releases, IReadOnlyList<int> Missing, string Error, bool DiscoveryComplete);
+        IReadOnlyList<SongPackRelease> Releases, IReadOnlyList<int> Missing, string Error, bool DiscoveryComplete)
+    {
+        internal bool SkippedPublicMetadata { get; init; }
+    }
 
     /// <summary>Only sync public metadata. File transfers require a separate user action.</summary>
     internal sealed class SongPackClient
     {
         private const int PageSize = 50;
         private const string Properties = "_idRow,_sName,_sVersion,_aSubmitter,_tsDateUpdated,_tsDateAdded," +
-            "_aCategory,_aRootCategory,_aGame,_bIsNsfw,_aAlternateFileSources,_aLatestUpdates,_aFiles,_sDescription,_sText";
+            "_aCategory,_aRootCategory,_aGame,_bIsNsfw,_aAlternateFileSources,_aLatestUpdates,_aFiles,_sDescription,_sText," +
+            "_aStudio,_aCredits";
 
         internal static readonly HttpClient Shared = new HttpClient(new HttpClientHandler
         {
@@ -41,6 +45,8 @@ namespace DivaModManager.SongPacks
             long since, bool full, IProgress<string> progress, CancellationToken token)
         {
             var ids = new HashSet<int>(trackedIds.Where(id => id > 0));
+            var seen = new HashSet<int>();
+            var listed = new HashSet<int>();
             var error = String.Empty;
             var complete = false;
             try
@@ -48,10 +54,13 @@ namespace DivaModManager.SongPacks
                 for (var page = 1; ; page++)
                 {
                     progress?.Report(full ? $"读取曲包目录 · 第 {page} 页" : "检查首次发布…");
-                    var (items, hasMore) = await ReadIndexAsync(page, false, token).ConfigureAwait(false);
+                    var (items, hasMore) = await ReadIndexAsync(page, false, token, seen).ConfigureAwait(false);
                     foreach (var item in items)
+                    {
+                        listed.Add(item.Id);
                         if (full || !cache.TryGetValue(item.Id, out var known) || known.Updated < item.Updated)
                             ids.Add(item.Id);
+                    }
                     if (!hasMore || (!full && items.Any(item => item.Published < since)))
                         break;
                 }
@@ -70,7 +79,17 @@ namespace DivaModManager.SongPacks
                 error = "曲包目录获取失败，仍会检查已关注的条目。";
             }
 
-            return await FetchTrackedAsync(ids, progress, token, complete, error).ConfigureAwait(false);
+            var result = await FetchTrackedAsync(ids, progress, token, complete, error).ConfigureAwait(false);
+            // Truncated Multi responses have also been seen with HTTP 200. A
+            // listed page without corresponding details is not a confirmed
+            // deletion and may be the other half of an ambiguous name match.
+            if (full && result.Missing.Any(listed.Contains))
+                return result with
+                {
+                    DiscoveryComplete = false, Missing = result.Missing.Where(id => !listed.Contains(id)).ToArray(),
+                    Error = "香蕉网的目录和发布页详情未完全对应，请稍后再同步。"
+                };
+            return result;
         }
 
         // Batch updates only need the selected publication IDs. Do not move
@@ -115,7 +134,7 @@ namespace DivaModManager.SongPacks
         }
 
         private async Task<((int Id, long Published, long Updated)[] Items, bool HasMore)> ReadIndexAsync(
-            int page, bool updates, CancellationToken token)
+            int page, bool updates, CancellationToken token, HashSet<int> seen = null)
         {
             var order = updates ? "_tsDateUpdated" : "_tsDateAdded";
             var url = $"https://gamebanana.com/apiv6/Mod/ByCategory?_aCategoryRowIds[]={SongPackRelease.CategoryId}" +
@@ -133,6 +152,14 @@ namespace DivaModManager.SongPacks
                 throw new InvalidDataException("没有收到有效的曲包目录。");
             var total = response.Headers.TryGetValues("X-GbApi-Metadata_nRecordCount", out var counts) &&
                 Int32.TryParse(counts.FirstOrDefault(), out var count) ? count : Int32.MaxValue;
+            if (seen != null)
+            {
+                if (total != Int32.MaxValue && pageLength != Math.Clamp(total - (page - 1) * PageSize, 0, PageSize))
+                    throw new InvalidDataException("香蕉网返回的目录页不完整。");
+                foreach (var row in json.RootElement.EnumerateArray())
+                    if (Id(row) <= 0 || !seen.Add(Id(row)) || !Flag(row, "_bIsNsfw") && Time(row, "_tsDateAdded") <= 0)
+                        throw new InvalidDataException("香蕉网返回了重复或缺少信息的目录页。");
+            }
             return (items, pageLength >= PageSize && page * PageSize < total);
         }
 
@@ -231,6 +258,8 @@ namespace DivaModManager.SongPacks
                 Id = id,
                 Title = WebUtility.HtmlDecode(title),
                 Author = Text(Field(row, "_aSubmitter"), "_sName") ?? "未知作者",
+                Studio = Text(Field(row, "_aStudio"), "_sName"),
+                Credits = CreatorCredits(Field(row, "_aCredits")).Distinct(StringComparer.OrdinalIgnoreCase).Take(64).ToArray(),
                 Category = Text(category, "_sName") ?? "Custom Songs",
                 Published = published,
                 Updated = Math.Max(published, Math.Max(Time(row, "_tsDateUpdated"), Time(update, "_tsDateAdded"))),
@@ -243,6 +272,24 @@ namespace DivaModManager.SongPacks
                 Sources = sources.DistinctBy(source => source.Url).OrderByDescending(source => source.IsDrive)
                     .ThenBy(source => source.OnSite).ToArray()
             };
+        }
+
+        // A submitter can upload on behalf of a team. Ignore acknowledgements,
+        // links, arbitrary prose, contributors' numeric IDs and auxiliary roles.
+        private static IEnumerable<string> CreatorCredits(JsonElement credits)
+        {
+            if (credits.ValueKind != JsonValueKind.Object)
+                yield break;
+            foreach (var group in credits.EnumerateObject())
+            {
+                if (group.Value.ValueKind != JsonValueKind.Array || group.Name.ToLowerInvariant() is not
+                    ("key authors" or "creators" or "mod creators" or "mod authors" or "authors" or "creator" or "author"))
+                    continue;
+                foreach (var row in group.Value.EnumerateArray())
+                    if (row.ValueKind == JsonValueKind.Array && row.GetArrayLength() > 0 &&
+                        row[0].ValueKind == JsonValueKind.String && row[0].GetString()?.Trim() is { Length: >= 2 and <= 120 } name)
+                        yield return name;
+            }
         }
 
         private static JsonElement Field(JsonElement row, string key) =>

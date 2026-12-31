@@ -51,6 +51,7 @@ namespace DivaModManager.SongPacks
         {
             var items = new Dictionary<int, SongPackRelease>();
             var seen = new HashSet<int>();
+            var skipped = new HashSet<int>();
             try
             {
                 for (var page = 0; ; page++)
@@ -65,27 +66,31 @@ namespace DivaModManager.SongPacks
                         throw new InvalidDataException("Diva 云盘返回了无法识别的目录。");
                     // A full page of filtered records is valid. Reject a server
                     // that ignores the offset without treating those posts as public.
-                    var before = seen.Count;
                     foreach (var row in rows.EnumerateArray())
                     {
                         token.ThrowIfCancellationRequested();
-                        if (row.ValueKind == JsonValueKind.Object && row.TryGetProperty("id", out var number) &&
-                            number.ValueKind == JsonValueKind.Number && number.TryGetInt32(out var id) && id > 0)
-                            seen.Add(id);
+                        if (row.ValueKind != JsonValueKind.Object || !row.TryGetProperty("id", out var number) ||
+                            number.ValueKind != JsonValueKind.Number || !number.TryGetInt32(out var id) ||
+                            id <= 0 || !seen.Add(id))
+                            throw new InvalidDataException("Diva 云盘返回了重复或缺少编号的目录项。");
+                        if (Flag(row, "private") || Flag(row, "explicit") ||
+                            Text(row, "post_type") is { } type && type != "Song")
+                            continue;
                         var release = Parse(row);
-                        if (release != null)
-                            items.TryAdd(release.Id, release);
+                        if (release == null)
+                            skipped.Add(-id);
+                        else
+                            items.Add(release.Id, release);
                     }
-                    if (rows.GetArrayLength() >= PageSize && seen.Count == before)
-                        throw new InvalidDataException("Diva 云盘目录未完整返回。");
                     if (rows.GetArrayLength() < PageSize)
                         break;
                 }
                 token.ThrowIfCancellationRequested();
                 if (items.Count == 0)
                     throw new InvalidDataException("Diva 云盘未返回可用曲包。");
-                var missing = cache.Releases.Keys.Concat(tracked).Where(id => id < 0).Distinct().Except(items.Keys).ToArray();
-                return new PackSyncResult(items.Values.ToArray(), missing, "", true);
+                var missing = cache.Releases.Keys.Concat(tracked).Where(id => id < 0).Distinct().Except(items.Keys)
+                    .Except(skipped).ToArray();
+                return new PackSyncResult(items.Values.ToArray(), missing, "", true) { SkippedPublicMetadata = skipped.Count > 0 };
             }
             catch (Exception ex) when (SongPackClient.IsRemoteError(ex, token))
             {
@@ -136,6 +141,8 @@ namespace DivaModManager.SongPacks
                 Id = -id,
                 Title = WebUtility.HtmlDecode(Text(row, "name")).Trim(),
                 Author = String.IsNullOrWhiteSpace(authors) ? "未知作者" : authors,
+                Credits = Elements(row, "authors").Select(author => Text(author, "name"))
+                    .Where(name => name is { Length: >= 2 and <= 120 }).Distinct(StringComparer.OrdinalIgnoreCase).Take(64).ToArray(),
                 Category = "Song",
                 Updated = updated.ToUnixTimeSeconds(),
                 Version = Text(row, "version")?.Trim(),

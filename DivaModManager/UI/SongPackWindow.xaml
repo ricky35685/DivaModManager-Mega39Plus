@@ -19,8 +19,8 @@
         <Border Background="{StaticResource PanelFill}" BorderBrush="{StaticResource Rule}" BorderThickness="0,0,0,1" Padding="18,12">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button x:Name="MatchButton" Content="批量关联" Click="Match_Click" Margin="0,0,8,0"
-                            ToolTip="核对未关联的本地目录与两个站点的发布页。可先同步完整目录，勾选并确认后才保存。"/>
+                    <Button x:Name="MatchButton" Content="自动匹配" Click="Match_Click" Margin="0,0,8,0"
+                            ToolTip="核对两站完整目录，自动保存证据充分的唯一关联。其余项目由你确认。已勾选时只处理勾选的目录，不下载或更新文件。"/>
                     <Button x:Name="PreviewArchiveButton" Click="PreviewArchive_Click" Content="试听本地压缩包"
                             ToolTip="选择本地 ZIP、7z 或 RAR 曲包，直接查看曲目和试听，无需安装。" Margin="0,0,8,0"/>
                     <Button x:Name="FullButton" Click="Full_Click" Margin="0,0,8,0" Content="同步完整目录"

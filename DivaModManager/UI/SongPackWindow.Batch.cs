@@ -64,6 +64,16 @@ namespace DivaModManager.UI
                 _ => false
             };
 
+        private SongPackRow[] MatchTargets()
+        {
+            var visible = VisibleItems;
+            if (visible.Any(i => i.Checked))
+                return visible.Where(i => i.Checked).Select(i => i.Row).ToArray();
+            return String.IsNullOrWhiteSpace(Search.Text)
+                ? session.Rows.Where(r => r.Local != null).ToArray()
+                : visible.Select(i => i.Row).ToArray();
+        }
+
         private void RefreshBatchBar()
         {
             if (changingChecks || orderedItems == null)
@@ -71,6 +81,14 @@ namespace DivaModManager.UI
 
             var visible = VisibleItems;
             var selected = visible.Count(i => i.Checked);
+            var targets = MatchTargets();
+            var unlinked = targets.Count(r => r.Id == 0 && r.Local != null);
+            MatchButton.Visibility = Show(unlinked > 0 || targets.Any(r => r.Local != null && r.Preference.AutoLinkReason != null));
+            MatchButton.Content = unlinked > 0 ? $"自动匹配  {unlinked}" : "匹配记录";
+            MatchButton.ToolTip = unlinked == 0 ? "查看已保存的自动关联，不执行匹配。" :
+                (selected > 0 ? "仅检查已勾选的目录。" : String.IsNullOrWhiteSpace(Search.Text)
+                    ? "检查全部未关联的本地目录。" : "仅检查搜索结果中的本地目录。") +
+                    "可靠匹配将自动保存，其他候选等你确认。不会下载或更改曲包。";
             var all = selected > 0 && selected == visible.Length;
             changingChecks = true;
             try { SelectAllCheck.IsChecked = all ? true : selected == 0 ? false : null; }

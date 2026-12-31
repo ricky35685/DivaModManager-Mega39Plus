@@ -270,7 +270,7 @@ namespace DivaModManager.UI
             LinkedFilter.Visibility = Show(linked > 0);
             var unlinked = visible.Count(r => r.Result.CanLink);
             BatchLinks.Visibility = Show(!repair && !running && unlinked > 0);
-            BatchLinks.Content = $"批量关联  {unlinked} 项";
+            BatchLinks.Content = $"自动匹配  {unlinked} 项";
             var recheck = visible.Count(r => r.State == BatchState.Linked);
             UpdateLinked.Visibility = Show(!repair && !running && recheck > 0);
             UpdateLinked.Content = $"更新已关联  {recheck} 项";

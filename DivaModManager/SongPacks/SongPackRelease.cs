@@ -16,6 +16,9 @@ namespace DivaModManager.SongPacks
         public int Id { get; init; }
         public string Title { get; init; }
         public string Author { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string Studio { get; init; }
+        public string[] Credits { get; init; } = Array.Empty<string>();
         public string Category { get; init; }
         public long Published { get; init; }
         public long Updated { get; init; }
@@ -29,6 +32,8 @@ namespace DivaModManager.SongPacks
         public bool DivaChanged { get; init; }
 
         [JsonIgnore] public int MirrorId { get; init; }
+        [JsonIgnore] public string MirrorTitle { get; init; }
+        [JsonIgnore] public string MirrorAuthor { get; init; }
         [JsonIgnore] public string OriginalStamp { get; init; }
         [JsonIgnore] public bool MirrorIsNewer { get; init; }
         [JsonIgnore] public string CombinedStamp { get; init; }
@@ -78,6 +83,8 @@ namespace DivaModManager.SongPacks
 
     internal sealed record PackSource(string Label, string Url, bool OnSite = false, string FileName = null, long? Size = null)
     {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool InDescription { get; init; }
         private static readonly TimeSpan Timeout = TimeSpan.FromMilliseconds(300);
         // The first preview cached GB file sizes as localized, rounded text only.
         // A few hundred bytes often means a "download from Drive" note inside a ZIP.
@@ -152,7 +159,7 @@ namespace DivaModManager.SongPacks
                     or "mediafire.com" or "www.mediafire.com" or "dropbox.com" or "www.dropbox.com"
                     or "gofile.io" or "pixeldrain.com" or "www.123pan.com" or "share.weiyun.com"
                     || host == "docs.google.com" && url.AbsolutePath.StartsWith("/file/", StringComparison.OrdinalIgnoreCase))
-                    yield return new PackSource(label, url.AbsoluteUri);
+                    yield return new PackSource(label, url.AbsoluteUri) { InDescription = true };
             }
         }
 

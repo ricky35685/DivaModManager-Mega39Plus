@@ -18,7 +18,7 @@ DivaModManager 是《初音未来 Project DIVA MEGA39+ / Project DIVA Mega Mix+�
 
 ## 下载与安装
 
-当前源码为 **1.6.0-preview.7**。Windows x64 包内置 **.NET 10 LTS 桌面运行时**，无需另外安装 .NET。升级不会主动修改游戏或曲包。详细用法见[批量管理](#批量管理)、[曲包动态](#曲包动态)和[曲包排查指南](docs/SongLibrary.md)。
+当前源码为 **1.6.0-preview.8**。Windows x64 包内置 **.NET 10 LTS 桌面运行时**，无需另外安装 .NET。升级不会主动修改游戏或曲包。详细用法见[批量管理](#批量管理)、[曲包动态](#曲包动态)和[曲包排查指南](docs/SongLibrary.md)。
 
 1. 预览版可登录 GitHub，在 [Build and test](https://github.com/ricky35685/DivaModManager-Mega39Plus/actions/workflows/build-singlefile.yml?query=branch%3Afeature%2Fsong-pack-tracker) 打开该分支最近一次成功的构建，下载页面底部 Artifacts 里的 `DivaModManager-win-x64-…`。如需正式发布版，请看 [Releases](../../releases)。旧版 1.5.0 没有这些新功能。
 2. 关闭游戏和旧管理器。将 ZIP **完整解压**到一个可写目录，让 `x64`、`x86` 两个解压库目录与 `DivaModManager.exe` 保持在一起。
@@ -57,7 +57,7 @@ DivaModManager 是《初音未来 Project DIVA MEGA39+ / Project DIVA Mega Mix+�
 
 一键修复优先使用同版备份。曲包可以从已关联的同版本完整包补齐明确缺损的文件，也会检查可安全调整的选歌起点和基础曲库挂载。普通模组只从匹配的本地备份补齐缺失或空白的受支持资源。选中结果可打开备份或**逐项撤销修复**。详见[曲包排查指南](docs/SongLibrary.md)。
 
-更新结果中有未关联的旧曲包时，点“批量关联”可直接核对当前筛选结果的候选。确认后点“更新已关联”，只重新检查刚关联的目录。找不到候选时可以先同步完整目录，或在“曲包动态”中粘贴发布页地址。曲包动态还可批量关注、标为已读、忽略，或在“已忽略”中恢复。
+更新结果中有未关联的曲包时，点“自动匹配”只处理当前列表中的未关联目录。关联成功后，“更新已关联”会检查当前可见的全部已关联项。可用搜索缩小范围。曲包动态还可批量关注、标为已读、忽略，或在“已忽略”中恢复。
 
 ### 在线模组
 
@@ -69,13 +69,15 @@ DivaModManager 是《初音未来 Project DIVA MEGA39+ / Project DIVA Mega Mix+�
 
 在 **本地模组 → 曲包动态** 中检查 GameBanana 的 MEGA39+ Custom Songs 和 Diva 云盘（Diva Mod Archive，简称 DMA）的 Song 分类。也可右键本地模组选择“曲包动态与版本关联”，或从“GameBanana”“Diva 云盘”的曲包卡片进入。
 
-1. **先对上旧包。** “已安装”从 `mod.json` 识别发布页，从 `config.toml` 读取版本。手动安装的包较多时，点“同步完整目录 → 批量关联”。逐项核对候选的标题、作者、目录、发布页和 PV 重合数，勾选确认后才保存。单个包也能点“关联发布页”，粘贴地址或输入编号。纯数字表示 GameBanana，Diva 云盘用 `DMA:134` 这样的格式。
+1. **先对上旧包。** 点“自动匹配”核对两站的发布页。勾选目录时只处理勾选项，搜索时只处理当前结果。都没有时检查所有未关联目录。可靠且唯一的结果直接保存，其余候选在“待确认”中等你勾选。没找到的可从“无候选 → 选发布页”搜索或粘贴地址。纯数字表示 GameBanana，Diva 云盘可输入 `DMA:134`。
 2. **记下实际版本。** 关联不会自动记为最新版。“有新版”表示可比较的版本号更高。“日期待核对”只有旧版元数据日期佐证。“公告有变动”可能来自同版本的文件或公告变化。“记录已装版本”可选择作者当前发布、上一条带版本号的公告或自填旧版本。看不出版本时可以保留“待核对”。
 3. **挑选新包。** GameBanana 按首次发布时间显示未读项，初次从最近 30 天开始。DMA 目录提供的是变动时间，第一次同步会记下已有编号，之后只把高于已知最高编号的新条目列为新发布。原有曲包后续变化会进入“近期更新”。已有条目可在“Diva 云盘”中找到。“关注”可跟踪未安装的包。“标为已读”仅移出新发布，“忽略曲包”可在“已忽略”中撤销。
 4. **下载并安装或更新。** 在“新发布”“待更新”或“Diva 云盘”选择曲包，在所需的**完整包**旁点“下载并安装”或“下载并更新”。支持公开的 Google Drive 文件和两站的站内压缩包。文件夹链接点“选择文件”，可进入子目录查找文件。若作者的地址没被识别，可点“添加网盘链接”保存到该发布页。
 5. **查看结果。** 下载进度和速度显示在底部。通过检查后自动安装、记录版本和来源。Google Drive 要求确认无法扫描的大文件时，在窗口里确认即可。版本或名称不符、来源日期较早、歌曲减少、重装、插件、原有覆盖冲突或选歌音频异常时会暂停核对。点击“取消下载”会清理临时文件，不推进版本。
 
-**更新提醒。** 使用曲包动态后，启动和切换游戏只在后台刷新曲包数字，不再弹出旧管理器、模组和加载器的自动更新提示。主窗口的“检查更新”可主动检查曲包、普通模组和已安装的 DivaModLoader。“跳过本次”保留原安装记录，下次发布再提醒。两站独立缓存，单站暂时无法访问时仍可查看上次的记录。两个站点具有明确跨站链接、名称或作者相符、关联唯一且没有各自独立记录时，管理器会合并显示来源，两个站的编号都能搜到。
+**匹配记录。** 进入“已自动关联”可回看依据和两站链接。全部目录都已关联时，入口显示为“匹配记录”。如果来源不对，在“已安装”中选中曲包，点“解除关联”。下次即使仍有同名的候选，也会留给你确认。详见[自动匹配与手动核对](docs/SongLibrary.md#批量核对以前装过的曲包)。
+
+**更新提醒。** 使用曲包动态后，启动和切换游戏只在后台刷新曲包数字，不再弹出旧管理器、模组和加载器的自动更新提示。主窗口的“检查更新”可主动检查曲包、普通模组和已安装的 DivaModLoader。“跳过本次”保留原安装记录，下次发布再提醒。两站独立缓存，单站暂时无法访问时仍可查看上次的记录。两站的重复发布经过交叉核对后可合并显示，两个站的编号都能搜到。
 
 **下载限制。** 仅下载用户选择的文件，不读取浏览器 Cookie，不登录网盘。需要授权、超出配额、分享失效或公开页面没有列出文件时，可选择其他来源，或点 ↗ 在浏览器打开并加入“待导入”。下载后也可拖入 ZIP、7z、RAR 或已解压目录。压缩包临时保存在 Mods 同级，需给下载和解压留出空间。文件不超过 100 GiB。中途断流且服务器能验证文件未变化时，当前任务最多尝试两次续传。主动取消或关闭后不会保留下载进度。
 
@@ -135,7 +137,7 @@ DivaModManager 是《初音未来 Project DIVA MEGA39+ / Project DIVA Mega Mix+�
 ```powershell
 dotnet test DivaModManager.sln -c Release
 dotnet run --project scripts/ZhAudit/ZhAudit.csproj -c Release -- --check
-./scripts/pack-release.ps1 -Version 1.6.0-preview.7
+./scripts/pack-release.ps1 -Version 1.6.0-preview.8
 ```
 
 打包脚本会重新生成 `artifacts/publish` 与 `artifacts/release`，执行依赖审计、测试和[中文界面检查](scripts/ZhAudit/README.md)，并启动打包后的 EXE 验证主窗口资源、图片和解压库。可在刚完成测试后加 `-SkipTests` 跳过重复测试。`artifacts/release` 下的 `*-win-x64.zip` 可直接分发，另有调试符号和 `SHA256SUMS.txt`。`BUILD-INFO.txt` 记录提交和实际内置的运行时版本。
@@ -149,7 +151,7 @@ dotnet run --project scripts/ZhAudit/ZhAudit.csproj -c Release -- --check
 社区 fork 可以在打包时指定自己的 GitHub Release 仓库。
 
 ```powershell
-./scripts/pack-release.ps1 -Version 1.6.0-preview.7 `
+./scripts/pack-release.ps1 -Version 1.6.0-preview.8 `
   -UpdateOwner YOUR_GITHUB_OWNER -UpdateRepository YOUR_REPOSITORY
 ```
 
@@ -158,6 +160,7 @@ dotnet run --project scripts/ZhAudit/ZhAudit.csproj -c Release -- --check
 ## 发布与许可
 
 - 版本记录：[CHANGELOG.md](CHANGELOG.md)
+- 1.6.0-preview.8 [自动匹配曲包发布页](docs/RELEASE_NOTES_1.6.0-preview.8.md)
 - 1.6.0-preview.7 [多选、一键更新与一键修复](docs/RELEASE_NOTES_1.6.0-preview.7.md)
 - 1.6.0-preview.6 [简体中文界面与升级说明](docs/RELEASE_NOTES_1.6.0-preview.6.md)
 - 1.5.0 发布说明：[docs/RELEASE_NOTES_1.5.0.md](docs/RELEASE_NOTES_1.5.0.md)

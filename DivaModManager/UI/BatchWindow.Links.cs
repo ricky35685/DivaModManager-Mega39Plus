@@ -26,60 +26,63 @@ namespace DivaModManager.UI
             Progress.IsIndeterminate = true;
             UpdateSummary();
             Status.Text = "正在核对本地目录、作者和曲目编号…";
+            var automatic = 0;
+            var manual = 0;
+            string Saved() => automatic + manual == 0 ? "" :
+                $"已保留自动关联 {automatic} 个、手动关联 {manual} 个。可切换到“已关联”查看。";
             try
             {
                 var token = current.Token;
-                var candidates = await session.BatchLinksAsync(scope, token);
-                token.ThrowIfCancellationRequested();
-                if (candidates.Length == 0)
+                var progress = new Progress<string>(text =>
                 {
-                    if (ManagerPrompt.Show(this,
-                        "缓存中没有找到候选。要同步 GameBanana 和 Diva 云盘的完整曲包目录后再匹配吗？\n同步只读取发布信息，不会下载曲包或自动关联。",
-                        "同步完整目录", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK)
-                    {
-                        Status.Text = "未保存关联。也可以在曲包动态中手动填写发布页。";
-                        return;
-                    }
-                    var progress = new Progress<string>(text =>
-                    {
-                        if (operation == current && !current.IsCancellationRequested)
-                            Status.Text = text;
-                    });
-                    await session.SyncLinkCatalogAsync(progress, token);
-                    candidates = await session.BatchLinksAsync(scope, token);
-                    token.ThrowIfCancellationRequested();
-                    if (candidates.Length == 0)
-                    {
-                        Status.Text = (String.IsNullOrWhiteSpace(session.Warning) ? "" : session.Warning + " ") +
-                            "未找到候选，请在曲包动态中手动关联发布页。";
-                        return;
-                    }
-                }
-                var dialog = new PackLinkWindow(this, candidates, scope.Count, OpenRelease, session.PvNote);
-                if (dialog.ShowDialog() != true || dialog.Selected.Length == 0)
-                {
-                    Status.Text = "未保存新的关联。";
-                    return;
-                }
-                var chosen = dialog.Selected;
-                await session.LinkManyAsync(chosen, token);
-                foreach (var link in chosen)
+                    if (operation == current && !token.IsCancellationRequested)
+                        Status.Text = text;
+                });
+                var review = await session.MatchAndLinkAsync(scope, progress, token);
+                automatic = review.Automatic.Length;
+                void MarkLinked(PackLinkSuggestion link)
                 {
                     var row = table[link.Local.Folder];
                     var version = link.Local.Version ?? "未填版本";
                     row.Set(new BatchResult(BatchState.Linked,
                         $"{link.Release.Title}  ·  本地 {version}  ·  发布 {link.Release.VersionLabel}  ·  尚未更新"));
                 }
+                foreach (var link in review.Automatic)
+                    MarkLinked(link);
+                token.ThrowIfCancellationRequested();
+                var dialog = new PackLinkWindow(this, review, session, OpenRelease, scope);
+                var chosen = dialog.ShowDialog() == true ? dialog.Selected : Array.Empty<PackLinkSuggestion>();
+                if (chosen.Length > 0)
+                {
+                    Status.Text = "正在复查手动选择的发布页…";
+                    await session.LinkManyAsync(chosen, token);
+                    manual = chosen.Length;
+                    foreach (var link in chosen)
+                        MarkLinked(link);
+                }
+                var linked = chosen.Concat(review.Automatic).ToArray();
+                if (linked.Length == 0)
+                {
+                    Status.Text = "未新增关联，可稍后继续核对。";
+                    return;
+                }
                 UpdateSummary();
-                Search.Clear();
                 ResultFilter.SelectedIndex = 7;
-                var first = table[chosen[0].Local.Folder];
-                Queue.SelectedItem = first;
-                Queue.ScrollIntoView(first);
-                Status.Text = $"已关联 {chosen.Length} 个目录，未修改曲包。点“更新已关联”可单独检查这些目录。";
+                var first = table[linked[0].Local.Folder];
+                Render();
+                if (Queue.Items.Contains(first))
+                {
+                    Queue.SelectedItem = first;
+                    Queue.ScrollIntoView(first);
+                }
+                Status.Text = $"本次自动关联 {automatic} 个，手动确认 {manual} 个。“更新已关联”会检查当前列表中所有可见的已关联项。";
             }
-            catch (OperationCanceledException) when (current.IsCancellationRequested) { Status.Text = "已取消匹配。"; }
-            catch (Exception error) { Status.Text = UserErrorMessage.From(error); }
+            catch (OperationCanceledException) when (current.IsCancellationRequested) { Status.Text = "已取消后续匹配。" + Saved(); }
+            catch (Exception error)
+            {
+                Status.Text = automatic > 0 && manual == 0 ? Saved() + "手动选择未保存，请重新核对。" :
+                    Saved() + UserErrorMessage.From(error);
+            }
             finally
             {
                 operation = null;

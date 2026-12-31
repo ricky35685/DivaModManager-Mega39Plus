@@ -203,6 +203,8 @@ namespace DivaModManager.UI
                 id = found.Id;
                 if (link != null)
                 {
+                    if (!SongPackSession.AvailableForLink(found))
+                        throw new InvalidOperationException("该发布页不可用、已忽略或已关联其他目录。请先恢复或解除原关联。");
                     if (!ConfirmLink(release, link))
                     {
                         Status("未更改曲包关联。");
@@ -232,31 +234,52 @@ namespace DivaModManager.UI
         {
             if (operation != null || session.Refreshing || loading)
                 return;
-            StartOperation("正在核对未关联目录和已缓存的发布页…");
+            var targets = MatchTargets();
+            var scope = targets.SelectMany(r => r.Locals)
+                .Select(l => l.Folder).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (scope.Count == 0)
+                return;
+            if (!targets.Any(r => r.Id == 0 && r.Local != null))
+            {
+                var records = new PackLinkReview([], [], [], "仅显示已保存的关联。如需解除，可在曲包详情中选择“解除关联”。");
+                new PackLinkWindow(this, records, session, OpenWeb, scope).ShowDialog();
+                return;
+            }
+            StartOperation("正在准备自动匹配发布页…");
+            var current = operation;
+            var saved = 0;
             try
             {
-                var token = operation.Token;
-                await session.ScanAsync(token);
-                token.ThrowIfCancellationRequested();
-                var rows = session.Rows;
-                Status("正在读取 Diva 云盘 PV 登记表并在本机匹配曲目…");
-                var matches = await session.SuggestLinksAsync(token);
-                token.ThrowIfCancellationRequested();
-                var dialog = new PackLinkWindow(this, matches, rows.Count(r => r.Id == 0), OpenWeb, session.PvNote);
-                if (dialog.ShowDialog() != true)
+                var token = current.Token;
+                var progress = new Progress<string>(message =>
                 {
-                    Status("未保存新的关联。同步完整目录后可再次匹配。");
-                    return;
+                    if (current == operation && !token.IsCancellationRequested)
+                        Status(message);
+                });
+                var review = await session.MatchAndLinkAsync(scope, progress, token);
+                saved = review.Automatic.Length;
+                token.ThrowIfCancellationRequested();
+                Status($"已自动关联 {saved} 个目录。请核对其余候选。");
+                var dialog = new PackLinkWindow(this, review, session, OpenWeb, scope);
+                var selected = dialog.ShowDialog() == true ? dialog.Selected : Array.Empty<PackLinkSuggestion>();
+                if (selected.Length > 0)
+                {
+                    Status("正在复查你选择的关联…");
+                    await session.LinkManyAsync(selected, token);
                 }
-                var selected = dialog.Selected;
-                if (selected.Length == 0)
-                    return;
-                await session.LinkManyAsync(selected, token);
-                Navigate(PackView.Installed, selected[0].Release.Id.ToString());
-                var updated = session.Rows.Count(row => row.UpdateAvailable && selected.Any(m => m.Release.Id == row.Id));
-                Status($"已关联 {selected.Length} 个目录，其中 {updated} 个有更新。可在“已安装”逐项核对或解除关联。");
+                var linked = selected.Concat(review.Automatic).Select(m => m.Release.Id).ToHashSet();
+                if (linked.Count > 0)
+                    Navigate(PackView.Installed, linked.First().ToString());
+                var updated = session.Rows.Count(row => row.UpdateAvailable && linked.Contains(row.Id));
+                Status($"自动关联 {saved} 个，手动确认 {selected.Length} 个，仍未关联 {review.Total - linked.Count} 个。" +
+                    (updated > 0 ? $"其中 {updated} 个有更新，尚未下载。" : "未修改曲包。"));
             }
-            catch (Exception ex) { Report(ex); }
+            catch (Exception ex)
+            {
+                Report(ex);
+                if (saved > 0)
+                    Status($"已保留 {saved} 个自动关联。手动选择未保存，请重新核对。", true);
+            }
             finally { EndOperation(); }
         }
 
@@ -267,21 +290,20 @@ namespace DivaModManager.UI
             {
                 if (row.Id == 0)
                 {
-                    var options = session.Rows.Where(r => r.Release != null && !r.Installed && !r.Unavailable && !r.Preference.Ignored)
+                    var options = session.Rows.Where(SongPackSession.AvailableForLink)
                         .OrderByDescending(r => SimilarName(r.Title, row.Local.Name)).ThenBy(r => r.Title)
                         .Select(r => new PackOption(r.Title, $"{r.Author}   ·   {PackPage.Label(r.Id)}   ·   {r.RemoteText}", r.Id)).ToArray();
                     var dialog = new SongPackDialog(this, "关联曲包发布页",
                         $"{row.Local.Folder}\n搜索名称、作者，或粘贴 GameBanana、Diva 云盘地址。", "核对关联", "", options, true);
                     if (dialog.ShowDialog() == true)
                     {
-                        var id = PackPage.TryParseInput(dialog.Answer, out var input) ? input : (int)dialog.Selected;
-                        await LocateAsync(id, false, row.Local);
+                        await LocateAsync(dialog.SelectedPageId, false, row.Local);
                     }
                 }
-                else if (row.Installed)
+                else if (!String.IsNullOrWhiteSpace(row.Preference.LinkedFolder))
                 {
                     session.Link(row.Id, null);
-                    Navigate(PackView.Installed, "local:" + row.Local.Folder);
+                    Navigate(PackView.Installed, "local:" + row.Preference.LinkedFolder);
                     Status("已解除关联，保留原文件。");
                 }
                 else

@@ -112,6 +112,8 @@ namespace DivaModManager.Batch
             var reason = NetworkBlock(row, current, clients);
             if (reason != null)
                 return BatchResult.Review(issue ?? reason);
+            if (PackLinkMatcher.VerifyIdentity(row, pack.Root, token) is { } changed)
+                return BatchResult.Review(changed);
             target.Verify(token);
             using var client = clients();
             var source = await BatchPackSource.ResolveAsync(row, client, token);
