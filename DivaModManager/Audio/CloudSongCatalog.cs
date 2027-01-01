@@ -50,13 +50,13 @@ namespace DivaModManager.Audio
             {
                 var pool = new Dictionary<long, CloudRecording>();
                 var alternatives = song.Names.SelectMany(Variants).Select(PublishedSong.WithoutVocal).Where(n => n.Length > 0)
-                    .DistinctBy(PublishedSong.Key).Take(2).ToArray();
+                    .DistinctBy(PublishedSong.Key).Take(4).ToArray();
                 if (alternatives.Length == 0)
                     return Array.Empty<CloudRecording>();
                 var queries = alternatives.Select(n => String.IsNullOrWhiteSpace(song.Artist) ? n : $"{n} {song.Artist}")
                     .Append(song.Artist.Length > 0 ? alternatives[0] : $"{alternatives[0]} {Miku}")
                     .Distinct(StringComparer.OrdinalIgnoreCase);
-                foreach (var query in queries.Distinct(StringComparer.OrdinalIgnoreCase).Take(3))
+                foreach (var query in queries.Distinct(StringComparer.OrdinalIgnoreCase).Take(5))
                 {
                     deadline.Token.ThrowIfCancellationRequested();
                     var songs = await SearchAsync(query, deadline.Token).ConfigureAwait(false);
@@ -67,8 +67,16 @@ namespace DivaModManager.Audio
                     if (ranked.Length != 0)
                         return ranked;
                 }
-                var resolved = await VocalSongNames.ResolveAsync(http, song, deadline.Token).ConfigureAwait(false);
-                deadline.Token.ThrowIfCancellationRequested();
+                PublishedSong resolved = null;
+                foreach (var candidate in alternatives.Take(2))
+                {
+                    var probe = PublishedSong.Key(candidate) == PublishedSong.Key(song.Name)
+                        ? song : song with { Names = [candidate] };
+                    resolved = await VocalSongNames.ResolveAsync(http, probe, deadline.Token).ConfigureAwait(false);
+                    deadline.Token.ThrowIfCancellationRequested();
+                    if (resolved != null)
+                        break;
+                }
                 if (resolved == null)
                     return Array.Empty<CloudRecording>();
                 var credited = Rank(resolved, pool.Values);

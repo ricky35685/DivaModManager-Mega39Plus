@@ -90,6 +90,27 @@ public sealed class CloudSongCatalogTests
     }
 
     [Fact]
+    public async Task ResolvesANameVariantThroughVocaDbBeforeGivingUp()
+    {
+        using var metadata = new Metadata((request, _) =>
+            HttpUtility.ParseQueryString(request.RequestUri!.Query)["s"] == "脳内革命ガール MARETU"
+                ? Json("""[{"id":100,"name":"脳内革命ガール","ar":[{"name":"MARETU"},{"name":"初音ミク"}]}]""")
+                : Json("[]"))
+        {
+            AliasJson = """
+            {"items":[
+              {"name":"脳内革命ガール","songType":"Original","names":[{"value":"Brain revolution girl"}],"artists":[{"categories":"Producer","name":"MARETU"}]}
+            ]}
+            """
+        };
+        using var http = new HttpClient(metadata);
+        var song = new PublishedSong(0, ["Brain revolution girl Sekai ver"], "", "登记");
+        var result = await new CloudSongCatalog(http).MatchAsync(song, default);
+        Assert.Equal(100, Assert.Single(result).Id);
+        Assert.Contains("Brain revolution girl", metadata.AliasQueries);
+    }
+
+    [Fact]
     public async Task TriesAnAlternativeTitleWithoutFollowingUrlsOrAcceptingPartialNames()
     {
         var count = 0;
