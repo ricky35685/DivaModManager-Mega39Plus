@@ -8,6 +8,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using DivaModManager.Audio;
 using DivaModManager.SongPacks;
 
 namespace DivaModManager.UI
@@ -105,6 +106,7 @@ namespace DivaModManager.UI
             InitializeComponent();
             PackSearchInput.Attach(this, Search, Packs);
             this.session = session;
+            OnlinePlayer = new CloudSongPlayer(preview: onlinePreview.Play, stopPreview: onlinePreview.Stop);
             this.downloadClientFactory = downloadClientFactory ?? (() => new PackDownloadClient());
             initialId = id;
             initialFolder = folder;
@@ -192,6 +194,7 @@ namespace DivaModManager.UI
             session.Changed -= Session_Changed;
             session.ProgressChanged -= ShowProgress;
             lifetime.Cancel();
+            onlinePreview.Dispose();
         }
 
         private void Session_Changed()
@@ -332,6 +335,8 @@ namespace DivaModManager.UI
             var remote = row.Release;
             var preference = row.Preference;
             var usable = remote != null && !preference.Ignored && !row.Unavailable;
+            PackCover.Source = remote?.Cover is Uri cover ? new System.Windows.Media.Imaging.BitmapImage(cover) : null;
+            PackCoverFrame.Visibility = Show(remote?.Cover != null);
             Subtitle.Text = remote == null ? $"{row.Author}  ·  {row.Status}" :
                 remote.Published == 0 ? $"{row.Author}  ·  云盘变动于 {row.UpdatedText}" :
                 $"{row.Author}  ·  发布于 {row.PublishedText}  ·  更新于 {row.UpdatedText}";
@@ -386,6 +391,12 @@ namespace DivaModManager.UI
             ImportHint.Text = sources.Any(item => item.CanDownload)
                 ? row.Installed ? "更新前会完整备份旧包" : "已有本地完整包？"
                 : "已下载？可将完整包拖到此窗口";
+        }
+
+        private void PackCover_Failed(object sender, ExceptionRoutedEventArgs e)
+        {
+            PackCover.Source = null;
+            PackCoverFrame.Visibility = Visibility.Collapsed;
         }
 
         private static string DescribeLocal(SongPackRow row)

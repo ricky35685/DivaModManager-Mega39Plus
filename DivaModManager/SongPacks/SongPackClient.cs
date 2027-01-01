@@ -23,7 +23,7 @@ namespace DivaModManager.SongPacks
         private const int PageSize = 50;
         private const string Properties = "_idRow,_sName,_sVersion,_aSubmitter,_tsDateUpdated,_tsDateAdded," +
             "_aCategory,_aRootCategory,_aGame,_bIsNsfw,_aAlternateFileSources,_aLatestUpdates,_aFiles,_sDescription,_sText," +
-            "_aStudio,_aCredits";
+            "_aStudio,_aCredits,_aPreviewMedia";
 
         internal static readonly HttpClient Shared = new HttpClient(new HttpClientHandler
         {
@@ -269,6 +269,7 @@ namespace DivaModManager.SongPacks
                 Description = PackSource.PlainText(String.IsNullOrWhiteSpace(description) ? body : description),
                 TrackNotes = PublishedSong.TrackListText(body, description),
                 TrackSheet = TrackSheetClient.Find(body),
+                Cover = ImageUrl(Field(row, "_aPreviewMedia")),
                 UpdateTitle = PackSource.PlainText(Text(update, "_sTitle"), 260),
                 Changes = PackSource.PlainText(changeText),
                 Sources = sources.DistinctBy(source => source.Url).OrderByDescending(source => source.IsDrive)
@@ -296,6 +297,25 @@ namespace DivaModManager.SongPacks
 
         private static JsonElement Field(JsonElement row, string key) =>
             row.ValueKind == JsonValueKind.Object && row.TryGetProperty(key, out var value) ? value : default;
+
+        private static Uri ImageUrl(JsonElement media)
+        {
+            foreach (var item in media.ValueKind == JsonValueKind.Array ? media.EnumerateArray() : Enumerable.Empty<JsonElement>())
+            {
+                if (!String.Equals(Text(item, "_sType"), "image", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (PackSource.TryParse(Text(item, "_sUrl"), out var direct))
+                    return direct;
+                if (!PackSource.TryParse(Text(item, "_sBaseUrl"), out var root))
+                    continue;
+                var file = Text(item, "_sFile");
+                if (file is not { Length: > 0 } || !Uri.TryCreate(root, file.TrimStart('/'), out var image) ||
+                    !PackSource.IsWebUrl(image))
+                    continue;
+                return image;
+            }
+            return null;
+        }
         private static IEnumerable<JsonElement> Rows(JsonElement row, string key)
         {
             var field = Field(row, key);

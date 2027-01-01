@@ -41,6 +41,7 @@ namespace DivaModManager.UI
             var prior = matching;
             matching = null;
             prior?.Cancel();
+            onlinePlayer?.StopPreview();
             version = 0;
             CloudAnother.Visibility = Visibility.Collapsed;
             CloudPlay.Content = "▶  播放";
@@ -66,10 +67,9 @@ namespace DivaModManager.UI
             var token = request.Token;
             CloudPlay.Content = "取消";
             CloudAnother.Visibility = Visibility.Collapsed;
-            SetCloudStatus("正在匹配网易云音乐曲目…");
+            SetCloudStatus("正在匹配网易云音乐，找不到时自动尝试其他平台…");
             try
             {
-                onlinePlayer.RequireClient();
                 var song = track.Published;
                 if (!found.TryGetValue(song, out var options))
                 {
@@ -90,7 +90,9 @@ namespace DivaModManager.UI
                     version = (version + 1) % options.Count;
                 var recording = options[version];
                 onlinePlayer.Play(recording);
-                SetCloudStatus("已发送至网易云音乐  ·  " + recording.Label);
+                SetCloudStatus(recording.PreviewUrl == null
+                    ? "已发送至网易云音乐  ·  " + recording.Label
+                    : "正在播放 " + recording.Provider + " 试听  ·  " + recording.Label);
                 CloudAnother.Visibility = options.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }

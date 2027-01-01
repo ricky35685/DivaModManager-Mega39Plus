@@ -47,7 +47,7 @@ namespace DivaModManager.UI
                     (online > 0 ? $"   ·   在线匹配 {online} 首" : "") +
                     (added > 0 ? $"   ·   新增 PV {added} 个" : "");
                 Notice.Text = online == 0 ? "以下歌曲均可用本地音轨试听。公开曲目可能不完整。" :
-                    "公开曲目可能不完整。网易云音乐上的版本可能与游戏内剪辑不同。";
+                    "公开曲目可能不完整。在线试听会先查网易云音乐，找不到时自动尝试其他平台。";
                 Notice.Visibility = Visibility.Visible;
                 if (playlist.Tracks.Count == 1)
                 {
@@ -69,7 +69,7 @@ namespace DivaModManager.UI
                     "部分配置或数据库未能读取，仅显示已识别的曲目。";
                 Notice.Visibility = Visibility.Visible;
             }
-            Hint.Text = online > 0 ? "点 ▶ 或按空格直接播放，无需下载曲包。在线歌曲可在网易云音乐中暂停。" :
+            Hint.Text = online > 0 ? "点 ▶ 或按空格直接播放，无需下载曲包。在线歌曲会自动选择可用平台。" :
                 "选中歌曲后按空格播放或暂停，双击曲名也可试听。";
             AddedFilter.Visibility = added > 0 ? Visibility.Visible : Visibility.Collapsed;
             AddedFilter.Content = $"只看新增  {added}";

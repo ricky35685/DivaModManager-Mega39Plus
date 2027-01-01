@@ -17,6 +17,10 @@ public sealed class SongPackClientTests
             _idRow = "222", _sName = "Name &amp; more",
             _aGame = new { _idRow = 16522 }, _aRootCategory = new { _idRow = 17345 },
             _aCategory = new { _idRow = 49046, _sName = "Edit Ports" },
+            _aPreviewMedia = new[]
+            {
+                new { _sType = "image", _sBaseUrl = "https://images.gamebanana.com/img/ss/mods/", _sFile = "cover.png" }
+            },
             _tsDateAdded = 200, _tsDateUpdated = 400,
             _aSubmitter = new { _sName = "Person" },
             _sText = "<a href=\"https://drive.google.com/drive/folders/ABC?resourcekey=1&amp;usp=share\">Mirror</a>" +
@@ -47,6 +51,7 @@ public sealed class SongPackClientTests
         Assert.Equal("1.0", record.Previous.Label);
         Assert.Equal(210, record.Previous.Updated);
         Assert.Equal("Patch", record.UpdateTitle);
+        Assert.Equal("https://images.gamebanana.com/img/ss/mods/cover.png", record.Cover.AbsoluteUri);
         Assert.StartsWith("New\n", record.Changes);
         Assert.Collection(record.Sources,
             mirror => { Assert.True(mirror.IsDrive); Assert.Equal("Full version", mirror.Label); },
@@ -58,6 +63,24 @@ public sealed class SongPackClientTests
                 Assert.Contains("小文件", file.Label);
                 Assert.Equal("https://gamebanana.com/dl/999", file.Url);
             });
+    }
+
+    [Fact]
+    public void ExtractsDivaCoverFromCommonImageFields()
+    {
+        using var json = JsonDocument.Parse(JsonSerializer.Serialize(new
+        {
+            id = 345, post_type = "Song", time = "2026-12-31T12:00:00Z", name = "Diva pack",
+            image = new { url = "https://divamodarchive.com/uploads/covers/345.webp" },
+            authors = new[] { new { display_name = "作者", name = "Author" } },
+            files = Array.Empty<string>(), file_names = Array.Empty<string>(), file_sizes = Array.Empty<long>()
+        }));
+
+        var record = DivaPackClient.Parse(json.RootElement);
+
+        Assert.NotNull(record);
+        Assert.Equal(-345, record.Id);
+        Assert.Equal("https://divamodarchive.com/uploads/covers/345.webp", record.Cover.AbsoluteUri);
     }
 
     [Theory]

@@ -150,6 +150,7 @@ namespace DivaModManager.SongPacks
                     PackSource.PlainText(text),
                 TrackNotes = PublishedSong.TrackListText(text, null),
                 TrackSheet = TrackSheetClient.Find(text),
+                Cover = ImageUrl(row),
                 LinkedGameBananaId = banana.Length == 1 ? banana[0] : 0,
                 Sources = sources.DistinctBy(s => s.Url).ToArray()
             };
@@ -161,6 +162,21 @@ namespace DivaModManager.SongPacks
 
         private static bool Flag(JsonElement row, string name) =>
             row.TryGetProperty(name, out var field) && field.ValueKind == JsonValueKind.True;
+
+        private static Uri ImageUrl(JsonElement row)
+        {
+            foreach (var name in new[] { "image", "image_url", "thumbnail", "thumbnail_url", "cover", "cover_url", "icon" })
+            {
+                if (!row.TryGetProperty(name, out var field))
+                    continue;
+                var raw = field.ValueKind == JsonValueKind.String ? field.GetString() :
+                    field.ValueKind == JsonValueKind.Object && field.TryGetProperty("url", out var url) &&
+                    url.ValueKind == JsonValueKind.String ? url.GetString() : null;
+                if (PackSource.TryParse(raw, out var image))
+                    return image;
+            }
+            return null;
+        }
 
         private static IEnumerable<JsonElement> Elements(JsonElement row, string name) =>
             row.TryGetProperty(name, out var field) && field.ValueKind == JsonValueKind.Array

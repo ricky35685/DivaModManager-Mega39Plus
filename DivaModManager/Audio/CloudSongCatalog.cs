@@ -12,7 +12,8 @@ using System.Threading.Tasks;
 
 namespace DivaModManager.Audio
 {
-    internal sealed record CloudRecording(long Id, string Title, string[] Artists, string[] Aliases, int Popularity = 0)
+    internal sealed record CloudRecording(long Id, string Title, string[] Artists, string[] Aliases, int Popularity = 0,
+        string Provider = "网易云音乐", Uri PreviewUrl = null, Uri ArtworkUrl = null, Uri PageUrl = null)
     {
         internal string Label => Artists.Length == 0 ? Title : $"{Title}  ·  {String.Join("、", Artists)}";
     }
@@ -21,6 +22,8 @@ namespace DivaModManager.Audio
     internal sealed class CloudSongCatalog
     {
         private const string Miku = "初音ミク";
+        private const string Apple = "Apple Music 试听";
+        private const string Deezer = "Deezer 试听";
         private static readonly HttpClient Shared = new(new HttpClientHandler
         {
             AllowAutoRedirect = false, UseCookies = false, AutomaticDecompression = DecompressionMethods.All
@@ -77,32 +80,37 @@ namespace DivaModManager.Audio
                     if (resolved != null)
                         break;
                 }
-                if (resolved == null)
-                    return Array.Empty<CloudRecording>();
-                var credited = Rank(resolved, pool.Values);
-                if (credited.Length != 0)
-                    return credited;
-                var expanded = $"{resolved.Name} {resolved.Artist}".Trim();
-                if (queries.Contains(expanded, StringComparer.OrdinalIgnoreCase))
-                    return Array.Empty<CloudRecording>();
-                var extra = await SearchAsync(expanded, deadline.Token).ConfigureAwait(false);
-                deadline.Token.ThrowIfCancellationRequested();
-                return Rank(resolved, extra);
+                if (resolved != null)
+                {
+                    var credited = Rank(resolved, pool.Values);
+                    if (credited.Length != 0)
+                        return credited;
+                    var expanded = $"{resolved.Name} {resolved.Artist}".Trim();
+                    if (!queries.Contains(expanded, StringComparer.OrdinalIgnoreCase))
+                    {
+                        var extra = await SearchAsync(expanded, deadline.Token).ConfigureAwait(false);
+                        deadline.Token.ThrowIfCancellationRequested();
+                        var ranked = Rank(resolved, extra);
+                        if (ranked.Length != 0)
+                            return ranked;
+                    }
+                }
+                return await SearchOtherPlatformsAsync(resolved ?? song, deadline.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (!token.IsCancellationRequested)
             {
-                throw new InvalidDataException("网易云音乐查询超时，请稍后重试。");
+                throw new InvalidDataException("在线曲目查询超时，请稍后重试。");
             }
             catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException)
             {
                 token.ThrowIfCancellationRequested();
-                throw new InvalidDataException("暂时无法查询网易云音乐，请检查网络后重试。");
+                throw new InvalidDataException("暂时无法查询在线曲目，请检查网络后重试。");
             }
         }
 
         private async Task<CloudRecording[]> SearchAsync(string name, CancellationToken token)
         {
-            var key = PublishedSong.Key(name);
+            var key = "netease:" + PublishedSong.Key(name);
             if (key.Length == 0)
                 return Array.Empty<CloudRecording>();
             if (ReferenceEquals(http, Shared))
@@ -151,7 +159,7 @@ namespace DivaModManager.Audio
                 response.EnsureSuccessStatusCode();
                 if (value != 200 || !root.TryGetProperty("result", out var result) ||
                     result.ValueKind != JsonValueKind.Object)
-                    throw new InvalidDataException("网易云音乐暂未返回曲目信息，请稍后重试。");
+                    throw new InvalidDataException("在线曲目暂未返回信息，请稍后重试。");
                 var items = Items(result, "songs").Take(20).Select(Read).Where(r => r != null).ToArray();
                 if (ReferenceEquals(http, Shared))
                 {
@@ -166,6 +174,106 @@ namespace DivaModManager.Audio
             }
             return Array.Empty<CloudRecording>();
         }
+
+        private async Task<CloudRecording[]> SearchOtherPlatformsAsync(PublishedSong song, CancellationToken token)
+        {
+            var terms = song.Names.SelectMany(Variants).Select(PublishedSong.WithoutVocal)
+                .Where(n => n.Length > 0).DistinctBy(PublishedSong.Key).Take(3).ToArray();
+            foreach (var provider in new[] { "apple", "deezer" })
+                foreach (var term in terms.Take(2))
+                {
+                    var query = String.IsNullOrWhiteSpace(song.Artist) ? term : $"{term} {song.Artist}";
+                    var candidates = await SearchPlatformAsync(provider, query, token).ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                    var ranked = Rank(song, candidates);
+                    if (ranked.Length != 0)
+                        return ranked;
+                }
+            return Array.Empty<CloudRecording>();
+        }
+
+        private async Task<CloudRecording[]> SearchPlatformAsync(string provider, string name, CancellationToken token)
+        {
+            var clean = PublishedSong.Key(name);
+            if (clean.Length == 0)
+                return Array.Empty<CloudRecording>();
+            var key = provider + ":" + clean;
+            if (ReferenceEquals(http, Shared))
+            {
+                lock (SearchCacheLock)
+                    if (SearchCache.TryGetValue(key, out var cached) &&
+                        DateTimeOffset.UtcNow - cached.Time < SearchCacheLife)
+                        return cached.Items;
+            }
+
+            try
+            {
+                await WaitForSearchSlot(token).ConfigureAwait(false);
+                var address = provider == "apple"
+                    ? "https://itunes.apple.com/search?media=music&entity=song&limit=25&term=" + Uri.EscapeDataString(name)
+                    : "https://api.deezer.com/search?limit=25&q=" + Uri.EscapeDataString(name);
+                using var request = new HttpRequestMessage(HttpMethod.Get, address);
+                request.Headers.UserAgent.ParseAdd("DivaModManager/1.6");
+                request.Headers.Accept.ParseAdd("application/json");
+                using var response = await http.SendAsync(request, token).ConfigureAwait(false);
+                if (!response.IsSuccessStatusCode)
+                    return Array.Empty<CloudRecording>();
+                using var json = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false),
+                    new JsonDocumentOptions { MaxDepth = 32 });
+                var root = json.RootElement;
+                var items = provider == "apple"
+                    ? Items(root, "results").Select(ReadApplePreview).Where(r => r != null).ToArray()
+                    : Items(root, "data").Select(ReadDeezerPreview).Where(r => r != null).ToArray();
+                if (ReferenceEquals(http, Shared))
+                {
+                    lock (SearchCacheLock)
+                    {
+                        if (SearchCache.Count >= SearchCacheLimit)
+                            SearchCache.Remove(SearchCache.Keys.First());
+                        SearchCache[key] = (DateTimeOffset.UtcNow, items);
+                    }
+                }
+                return items;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException)
+            {
+                token.ThrowIfCancellationRequested();
+                return Array.Empty<CloudRecording>();
+            }
+        }
+
+        private static CloudRecording ReadApplePreview(JsonElement item)
+        {
+            if (!item.TryGetProperty("trackId", out var id) || !id.TryGetInt64(out var number) || number <= 0 ||
+                !item.TryGetProperty("trackName", out var title) || Text(title).Length == 0 ||
+                !item.TryGetProperty("previewUrl", out var preview) || !Uri.TryCreate(Text(preview), UriKind.Absolute, out var previewUrl) ||
+                !OnlinePreviewPlayer.IsAllowedPreview(previewUrl))
+                return null;
+            var artists = StringField(item, "artistName") is { Length: > 0 } artist ? new[] { artist } : Array.Empty<string>();
+            Uri.TryCreate(StringField(item, "artworkUrl100"), UriKind.Absolute, out var artwork);
+            Uri.TryCreate(StringField(item, "trackViewUrl"), UriKind.Absolute, out var page);
+            return new CloudRecording(number, Text(title), artists, Array.Empty<string>(), 0, Apple, previewUrl, artwork, page);
+        }
+
+        private static CloudRecording ReadDeezerPreview(JsonElement item)
+        {
+            if (!item.TryGetProperty("id", out var id) || !id.TryGetInt64(out var number) || number <= 0 ||
+                !item.TryGetProperty("title", out var title) || Text(title).Length == 0 ||
+                !item.TryGetProperty("preview", out var preview) || !Uri.TryCreate(Text(preview), UriKind.Absolute, out var previewUrl) ||
+                !OnlinePreviewPlayer.IsAllowedPreview(previewUrl))
+                return null;
+            var artist = item.TryGetProperty("artist", out var artistObject) ? Text(artistObject) : "";
+            var artists = artist.Length > 0 ? new[] { artist } : Array.Empty<string>();
+            var popularity = item.TryGetProperty("rank", out var rank) && rank.TryGetInt32(out var value) ? Math.Clamp(value, 0, 1000) : 0;
+            Uri.TryCreate(StringField(item, "link"), UriKind.Absolute, out var page);
+            Uri artwork = null;
+            if (item.TryGetProperty("album", out var album) && album.ValueKind == JsonValueKind.Object)
+                Uri.TryCreate(StringField(album, "cover_medium"), UriKind.Absolute, out artwork);
+            return new CloudRecording(number, Text(title), artists, Array.Empty<string>(), popularity, Deezer, previewUrl, artwork, page);
+        }
+
+        private static string StringField(JsonElement item, string name) =>
+            item.ValueKind == JsonValueKind.Object && item.TryGetProperty(name, out var value) ? Text(value) : "";
 
         private async Task WaitForSearchSlot(CancellationToken token)
         {

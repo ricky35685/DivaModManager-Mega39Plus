@@ -17,6 +17,8 @@ public sealed class CloudSongCatalogTests
         public List<string> Queries { get; } = [];
         public List<string> AliasQueries { get; } = [];
         public string AliasJson { get; init; } = """{"items":[]}""";
+        public string AppleJson { get; init; } = """{"resultCount":0,"results":[]}""";
+        public string DeezerJson { get; init; } = """{"data":[]}""";
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             Assert.Equal(HttpMethod.Get, request.Method);
@@ -32,6 +34,10 @@ public sealed class CloudSongCatalogTests
                 AliasQueries.Add(fields["query"]!);
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(AliasJson) });
             }
+            if (address.IdnHost == "itunes.apple.com")
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(AppleJson) });
+            if (address.IdnHost == "api.deezer.com")
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(DeezerJson) });
             Assert.Equal("https://music.163.com/api/cloudsearch/pc", address.GetLeftPart(UriPartial.Path));
             Assert.Null(request.Headers.Authorization);
             Assert.False(request.Headers.Contains("Cookie"));
@@ -87,6 +93,29 @@ public sealed class CloudSongCatalogTests
         using var http = new HttpClient(metadata);
         var result = await new CloudSongCatalog(http).MatchAsync(Song("Ai Kotoba 5"), default);
         Assert.Equal(99, Assert.Single(result).Id);
+    }
+
+    [Fact]
+    public async Task UsesAnApplePreviewWhenNeteaseHasNoTrustedMatch()
+    {
+        using var metadata = new Metadata((_, _) => Json("[]"))
+        {
+            AppleJson = """
+            {"resultCount":1,"results":[
+              {"trackId":501,"trackName":"试听曲","artistName":"示例作者",
+               "previewUrl":"https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview123.m4a",
+               "artworkUrl100":"https://is1-ssl.mzstatic.com/image/thumb/example/100x100bb.jpg",
+               "trackViewUrl":"https://music.apple.com/us/album/example"}
+            ]}
+            """
+        };
+        using var http = new HttpClient(metadata);
+        var result = await new CloudSongCatalog(http).MatchAsync(Song("试听曲"), default);
+        var recording = Assert.Single(result);
+        Assert.Equal("Apple Music 试听", recording.Provider);
+        Assert.Equal(501, recording.Id);
+        Assert.NotNull(recording.PreviewUrl);
+        Assert.Equal("audio-ssl.itunes.apple.com", recording.PreviewUrl.Host);
     }
 
     [Fact]
@@ -288,7 +317,7 @@ public sealed class CloudSongCatalogTests
         using var http = new HttpClient(metadata);
         var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
             new CloudSongCatalog(http).MatchAsync(Song("标题甲"), default));
-        Assert.Contains("网易云", error.Message);
+        Assert.Contains(code == 429 ? "网易云" : "在线曲目", error.Message);
         Assert.DoesNotContain("标题甲", error.Message);
         if (code == 429)
             Assert.Equal(2, metadata.Queries.Count);
@@ -336,4 +365,23 @@ public sealed class CloudSongCatalogTests
         var failed = new CloudSongPlayer(connected: () => true, launch: _ => throw new InvalidOperationException("private"));
         Assert.DoesNotContain("private", Assert.Throws<InvalidDataException>(() => failed.Play(Match(1, "示例", "样例"))).Message);
     }
+
+    [Fact]
+    public void PreviewRecordingUsesTheApplicationPlayerWithoutRequiringNetease()
+    {
+        var played = new List<Uri>();
+        var player = new CloudSongPlayer(preview: played.Add, connected: () => false);
+        var recording = new CloudRecording(7, "试听", ["作者"], [], PreviewUrl:
+            new Uri("https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview123.m4a"));
+        player.Play(recording);
+        Assert.Equal(recording.PreviewUrl, Assert.Single(played));
+    }
+
+    [Theory]
+    [InlineData("https://audio-ssl.itunes.apple.com/preview.m4a", true)]
+    [InlineData("https://cdnt-preview.dzcdn.net/preview.mp3", true)]
+    [InlineData("https://example.org/preview.mp3", false)]
+    [InlineData("http://audio-ssl.itunes.apple.com/preview.m4a", false)]
+    public void OnlyKnownPreviewHostsAreAccepted(string address, bool expected) =>
+        Assert.Equal(expected, OnlinePreviewPlayer.IsAllowedPreview(new Uri(address)));
 }

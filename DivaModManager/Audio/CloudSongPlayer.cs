@@ -14,12 +14,17 @@ namespace DivaModManager.Audio
         internal CloudSongCatalog Catalog { get; }
         private readonly Func<bool> connected;
         private readonly Action<string> launch;
+        private readonly Action<Uri> preview;
+        private readonly Action stopPreview;
 
-        internal CloudSongPlayer(CloudSongCatalog catalog = null, Func<bool> connected = null, Action<string> launch = null)
+        internal CloudSongPlayer(CloudSongCatalog catalog = null, Func<bool> connected = null, Action<string> launch = null,
+            Action<Uri> preview = null, Action stopPreview = null)
         {
             Catalog = catalog ?? new CloudSongCatalog();
             this.connected = connected ?? Installed;
             this.launch = launch ?? Open;
+            this.preview = preview;
+            this.stopPreview = stopPreview;
         }
 
         internal static bool Installed()
@@ -54,6 +59,17 @@ namespace DivaModManager.Audio
 
         internal void Play(CloudRecording recording)
         {
+            if (recording?.PreviewUrl is Uri previewUrl)
+            {
+                if (preview == null)
+                    throw new InvalidDataException("当前窗口没有可用的应用内试听播放器。");
+                try { preview(previewUrl); }
+                catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+                {
+                    throw new InvalidDataException("未能开始在线试听，请稍后重试。");
+                }
+                return;
+            }
             RequireClient();
             try { launch(Command(recording.Id)); }
             catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
@@ -61,6 +77,8 @@ namespace DivaModManager.Audio
                 throw new InvalidDataException("未能唤起网易云音乐，请检查桌面客户端的安装和链接关联。");
             }
         }
+
+        internal void StopPreview() => stopPreview?.Invoke();
 
         private static void Open(string command)
         {

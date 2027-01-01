@@ -114,7 +114,7 @@
                             <Setter TargetName="CloudArt" Property="Visibility" Value="Visible"/>
                         </DataTrigger>
                         <DataTrigger Binding="{Binding Online}" Value="True">
-                            <Setter TargetName="ListenButton" Property="ToolTip" Value="自动匹配歌曲并交给网易云音乐播放"/>
+                            <Setter TargetName="ListenButton" Property="ToolTip" Value="自动匹配歌曲，网易云无结果时尝试其他平台"/>
                             <Setter TargetName="ListenButton" Property="AutomationProperties.Name" Value="{Binding Title, StringFormat='在线播放 {0}'}"/>
                             <Setter TargetName="LevelTag" Property="Background" Value="{StaticResource SelectedRow}"/>
                             <Setter TargetName="Level" Property="Foreground" Value="{StaticResource Accent}"/>
@@ -162,7 +162,7 @@
                         <Button x:Name="CloudPrevious" Style="{StaticResource Link}" FontFamily="Segoe MDL2 Assets"
                                 Content="&#xE892;" Click="CloudPrevious_Click" ToolTip="上一首" AutomationProperties.Name="上一首"/>
                         <Button x:Name="CloudPlay" Style="{StaticResource Primary}" MinWidth="88" Content="▶  播放"
-                                Click="CloudPlay_Click" Padding="12,7" ToolTip="按曲名自动匹配并由网易云音乐客户端播放"/>
+                                Click="CloudPlay_Click" Padding="12,7" ToolTip="按曲名自动匹配并直接试听，不下载完整曲包"/>
                         <Button x:Name="CloudNext" Style="{StaticResource Link}" FontFamily="Segoe MDL2 Assets"
                                 Content="&#xE893;" Click="CloudNext_Click" ToolTip="下一首" AutomationProperties.Name="下一首"/>
                     </StackPanel>

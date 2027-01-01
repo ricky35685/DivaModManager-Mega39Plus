@@ -10,7 +10,8 @@ namespace DivaModManager.UI
 {
     public partial class SongPackWindow
     {
-        internal CloudSongPlayer OnlinePlayer { get; init; } = new();
+        private readonly OnlinePreviewPlayer onlinePreview = new();
+        internal CloudSongPlayer OnlinePlayer { get; init; }
 
         private async void Online_Click(object sender, RoutedEventArgs e)
         {

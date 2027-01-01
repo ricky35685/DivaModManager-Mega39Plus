@@ -76,6 +76,13 @@ internal static class Contracts
         if (IsSiteMetadata(f, c, m, v)) return "站点接口字段、分类键和协议名";
         if (f == "Audio/CloudSongCatalog.cs")
         {
+            if (m == "Apple" && c == "Var:Apple" || m == "Deezer" && c == "Var:Deezer" ||
+                m == "SearchAsync" && c == "Var:key" && v == "netease:" ||
+                m == "SearchOtherPlatformsAsync" && c == "Declare" && v is "apple" or "deezer" ||
+                m == "SearchPlatformAsync" && c == "Call:Items" && v is "results" or "data" ||
+                m == "ReadApplePreview" && c == "Call:StringField" && v is "artistName" or "artworkUrl100" or "trackViewUrl" ||
+                m == "ReadDeezerPreview" && c == "Call:StringField" && v is "link" or "cover_medium")
+                return "音乐平台接口字段或内部键";
             if (c == "Call:Items" && (m == "SearchAsync" && v == "songs" ||
                 m == "Read" && v is "artists" or "ar" or "alias" or "alia" or "transNames" or "tns")) return "网易云音乐曲目字段";
             if (m == "ArtistKeys" && c == "Call:Regex.Split") return "歌手署名分隔正则";
@@ -86,6 +93,9 @@ internal static class Contracts
             m == "Resolve" && (c == "Call:Items" && v is "names" or "artists" ||
                 c == "Call:Field" && v is "songType" or "value" or "defaultName" or "name" or "categories")))
             return "曲目别名和作者原始字段";
+        if (f == "SongPacks/DivaPackClient.cs" && m == "ImageUrl" && c == "Declare" &&
+            v is "image" or "image_url" or "thumbnail" or "thumbnail_url" or "cover" or "cover_url" or "icon")
+            return "Diva 云盘封面字段";
         if (f == "Audio/CloudSongPlayer.cs" && (m == "Installed" && c == "Call:.GetValue" && v == "URL Protocol" ||
             m == "Command" && (c == "Call:JsonSerializer.SerializeToUtf8Bytes" && v is "song" or "play" ||
                 c == "Return" && v == "orpheus://"))) return "网易云音乐桌面客户端协议";
