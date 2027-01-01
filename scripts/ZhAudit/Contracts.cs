@@ -77,7 +77,8 @@ internal static class Contracts
         if (f == "Audio/CloudSongCatalog.cs")
         {
             if (c == "Call:Items" && (m == "SearchAsync" && v == "songs" ||
-                m == "Read" && v is "artists" or "ar" or "alias" or "transNames")) return "网易云音乐曲目字段";
+                m == "Read" && v is "artists" or "ar" or "alias" or "alia" or "transNames" or "tns")) return "网易云音乐曲目字段";
+            if (m == "ArtistKeys" && c == "Call:Regex.Split") return "歌手署名分隔正则";
             if (m == "VoiceNames" && c == "Call:.Select" && v is "Hatsune Miku" or "KAITO" or "MEIKO" or "GUMI"
                 or "IA" or "重音Teto" or "flower" or "V flower") return "歌手署名匹配词";
         }
