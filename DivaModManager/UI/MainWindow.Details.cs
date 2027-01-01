@@ -18,6 +18,7 @@ namespace DivaModManager
     public partial class MainWindow
     {
         private CancellationTokenSource metadataCancellationSource;
+        private readonly ModPreviewResolver remotePreview = new();
 
         private static FlowDocument Details() => new()
         {
@@ -103,7 +104,7 @@ namespace DivaModManager
                 if (DisplayLinks.IsWeb(metadata?.homepage))
                     Field(doc, "发布页", metadata.homepage.AbsoluteUri);
 
-                var preview = ShowPreviewAsync(info, token);
+                var preview = ShowPreviewAsync(info, folder, token);
                 var classification = await Task.Run(() => ModClassifier.Classify(root, token), token);
                 token.ThrowIfCancellationRequested();
                 Field(doc, "本地识别", classification.IsUnknown ? "未识别" : classification.DisplayPrimaryCategory);
@@ -171,37 +172,62 @@ namespace DivaModManager
             return new(metadata, Value("description"), Value("date"), file);
         }
 
-        private async Task ShowPreviewAsync(ModDetails info, CancellationToken token)
+        private async Task ShowPreviewAsync(ModDetails info, string folder, CancellationToken token)
         {
             try
             {
                 BitmapSource image = null;
                 if (info.PreviewFile != null)
                 {
-                    var file = info.PreviewFile;
-                    if (new FileInfo(file).Length > RemotePreview.MaxBytes)
-                        throw new InvalidDataException("本地预览图文件过大。");
-                    var bytes = await File.ReadAllBytesAsync(file, token);
-                    image = await Task.Run(() => RemotePreview.Decode(new MemoryStream(bytes, false), 960), token);
-                    token.ThrowIfCancellationRequested();
-                    if (Path.GetExtension(file).Equals(".gif", StringComparison.OrdinalIgnoreCase))
+                    try
                     {
-                        var gif = new BitmapImage();
-                        gif.BeginInit();
-                        gif.StreamSource = new MemoryStream(bytes, false);
-                        gif.CacheOption = BitmapCacheOption.OnLoad;
-                        gif.EndInit();
-                        ImageBehavior.SetAnimatedSource(Preview, gif);
+                        var file = info.PreviewFile;
+                        if (new FileInfo(file).Length > RemotePreview.MaxBytes)
+                            throw new InvalidDataException("本地预览图文件过大。");
+                        var bytes = await File.ReadAllBytesAsync(file, token);
+                        image = await Task.Run(() => RemotePreview.Decode(new MemoryStream(bytes, false), 960), token);
+                        token.ThrowIfCancellationRequested();
+                        if (Path.GetExtension(file).Equals(".gif", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var gif = new BitmapImage();
+                            gif.BeginInit();
+                            gif.StreamSource = new MemoryStream(bytes, false);
+                            gif.CacheOption = BitmapCacheOption.OnLoad;
+                            gif.EndInit();
+                            ImageBehavior.SetAnimatedSource(Preview, gif);
+                        }
+                    }
+                    catch (Exception error) when (RemotePreview.IsImageError(error) || error is InvalidDataException)
+                    {
+                        image = null;
                     }
                 }
-                else if (info.Metadata?.preview is Uri uri)
+                if (image == null && info.Metadata?.preview is Uri uri)
                 {
-                    if (!uri.IsAbsoluteUri)
-                        Uri.TryCreate("https://" + uri.OriginalString.TrimStart('/'), UriKind.Absolute, out uri);
-                    image = await RemotePreview.LoadAsync(uri, 960, token);
+                    try
+                    {
+                        if (!uri.IsAbsoluteUri)
+                            Uri.TryCreate("https://" + uri.OriginalString.TrimStart('/'), UriKind.Absolute, out uri);
+                        image = await RemotePreview.LoadAsync(uri, 960, token);
+                    }
+                    catch (Exception error) when (RemotePreview.IsImageError(error) || error is InvalidDataException)
+                    {
+                        image = null;
+                    }
+                }
+                if (image == null)
+                {
+                    PreviewLabel.Text = "正在查找发布页预览图…";
+                    var remoteUri = await remotePreview.ResolveAsync(folder, info.Metadata, token);
+                    if (remoteUri is Uri remote)
+                        image = await RemotePreview.LoadAsync(remote, 960, token);
                 }
                 if (image == null || token.IsCancellationRequested)
+                {
+                    if (!token.IsCancellationRequested)
+                        PreviewLabel.Text = "暂无预览图";
                     return;
+                }
                 if (ImageBehavior.GetAnimatedSource(Preview) == null)
                     Preview.Source = image;
                 PreviewBG.Source = image;
