@@ -17,9 +17,21 @@ public sealed class SongPackClientTests
             _idRow = "222", _sName = "Name &amp; more",
             _aGame = new { _idRow = 16522 }, _aRootCategory = new { _idRow = 17345 },
             _aCategory = new { _idRow = 49046, _sName = "Edit Ports" },
-            _aPreviewMedia = new[]
+            _aPreviewMedia = new
             {
-                new { _sType = "image", _sBaseUrl = "https://images.gamebanana.com/img/ss/mods/", _sFile = "cover.png" }
+                _aImages = new[]
+                {
+                    new
+                    {
+                        _sType = "screenshot", _sBaseUrl = "https://images.gamebanana.com/img/ss/mods",
+                        _sFile = "cover.png", _sFile530 = "530-90_cover.png", _sFile220 = ""
+                    },
+                    new
+                    {
+                        _sType = "screenshot", _sBaseUrl = "https://images.gamebanana.com/img/ss/mods",
+                        _sFile = "second.png", _sFile530 = "", _sFile220 = "220-90_second.png"
+                    }
+                }
             },
             _tsDateAdded = 200, _tsDateUpdated = 400,
             _aSubmitter = new { _sName = "Person" },

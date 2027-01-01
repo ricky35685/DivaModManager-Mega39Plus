@@ -300,19 +300,36 @@ namespace DivaModManager.SongPacks
 
         private static Uri ImageUrl(JsonElement media)
         {
-            foreach (var item in media.ValueKind == JsonValueKind.Array ? media.EnumerateArray() : Enumerable.Empty<JsonElement>())
+            // GameBanana returns preview media as an object containing an
+            // `_aImages` gallery. Older responses and a few mirrors returned
+            // the gallery array directly, so keep accepting both shapes.
+            var items = media.ValueKind == JsonValueKind.Object && media.TryGetProperty("_aImages", out var gallery) &&
+                gallery.ValueKind == JsonValueKind.Array
+                ? gallery.EnumerateArray()
+                : media.ValueKind == JsonValueKind.Array
+                    ? media.EnumerateArray()
+                    : Enumerable.Empty<JsonElement>();
+            foreach (var item in items)
             {
-                if (!String.Equals(Text(item, "_sType"), "image", StringComparison.OrdinalIgnoreCase))
+                var type = Text(item, "_sType");
+                if (!String.IsNullOrWhiteSpace(type) &&
+                    !String.Equals(type, "image", StringComparison.OrdinalIgnoreCase) &&
+                    !String.Equals(type, "screenshot", StringComparison.OrdinalIgnoreCase))
                     continue;
+                // `_sFile` is the original preview. `_sFile220`, `_sFile530`
+                // and `_sFile100` are gallery thumbnails and should not be
+                // used for the large cover shown in the pack details.
+                var file = Text(item, "_sFile");
+                if (PackSource.TryParse(file, out var absolute))
+                    return absolute;
+                if (PackSource.TryParse(Text(item, "_sBaseUrl"), out var root) && file is { Length: > 0 } &&
+                    Uri.TryCreate(root.AbsoluteUri.TrimEnd('/') + "/" + file.TrimStart('/'), UriKind.Absolute, out var image) &&
+                    PackSource.IsWebUrl(image))
+                    return image;
+                // A few legacy API responses only expose a fully-qualified
+                // `_sUrl`; use it as a final fallback after the original file.
                 if (PackSource.TryParse(Text(item, "_sUrl"), out var direct))
                     return direct;
-                if (!PackSource.TryParse(Text(item, "_sBaseUrl"), out var root))
-                    continue;
-                var file = Text(item, "_sFile");
-                if (file is not { Length: > 0 } || !Uri.TryCreate(root, file.TrimStart('/'), out var image) ||
-                    !PackSource.IsWebUrl(image))
-                    continue;
-                return image;
             }
             return null;
         }
