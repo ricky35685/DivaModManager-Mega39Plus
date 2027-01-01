@@ -386,8 +386,71 @@ namespace DivaModManager.UI
             await AudioBar.ToggleAsync();
         }
 
+        private async void JumpToGame_Click(object sender, RoutedEventArgs e)
+        {
+            if (SongGrid.SelectedItem is SongRow row)
+                await JumpToGameAsync(row);
+        }
+
+        private async Task JumpToGameAsync(SongRow row)
+        {
+            if (row == null || row.IsOrphanResourceEntry || row.PvId <= 0 || isBusy || jumpInProgress)
+                return;
+
+            jumpInProgress = true;
+            JumpToGameButton.IsEnabled = false;
+            var previous = StatusText.Text;
+            StatusText.Text = $"正在跳转到 PV {row.PvId}…";
+            try
+            {
+                await AudioBar.StopAsync();
+                var result = await quickSongJumpService.JumpAsync(row.PvId);
+                if (result.Success)
+                {
+                    StatusText.Text = $"已跳转到《{row.SongName}》  ·  PV {row.PvId}";
+                    Global.logger?.WriteLine(StatusText.Text, LoggerType.Info);
+                }
+                else
+                {
+                    var message = result.ToString();
+                    StatusText.Text = message;
+                    ManagerPrompt.Show(this, message, "快速跳转歌曲", MessageBoxButton.OK,
+                        result.Status == QuickSongJumpStatus.GameNotRunning
+                            ? MessageBoxImage.Information
+                            : MessageBoxImage.Warning);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                StatusText.Text = "已取消歌曲跳转。";
+            }
+            catch (Exception exception)
+            {
+                StatusText.Text = UserErrorMessage.From(exception);
+                ManagerPrompt.Show(this, StatusText.Text, "快速跳转歌曲", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            finally
+            {
+                jumpInProgress = false;
+                if (IsLoaded)
+                {
+                    UpdateSelectionDetails(SongGrid.SelectedItem as SongRow);
+                    if (String.IsNullOrWhiteSpace(StatusText.Text))
+                        StatusText.Text = previous;
+                }
+            }
+        }
+
         private async void SongGrid_KeyDown(object sender, KeyEventArgs e)
         {
+            if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Control &&
+                !isBusy && Keyboard.FocusedElement is not Button && SongGrid.SelectedItem is SongRow jumpRow)
+            {
+                e.Handled = true;
+                if (!e.IsRepeat)
+                    await JumpToGameAsync(jumpRow);
+                return;
+            }
             if (e.Key is not (Key.Space or Key.Enter) || Keyboard.Modifiers != ModifierKeys.None ||
                 isBusy || Keyboard.FocusedElement is Button || SongGrid.SelectedItem is not SongRow { Playable: true })
                 return;

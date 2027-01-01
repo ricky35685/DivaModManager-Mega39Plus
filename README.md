@@ -18,7 +18,7 @@ DivaModManager 是《初音未来 Project DIVA MEGA39+ / Project DIVA Mega Mix+�
 
 ## 下载与安装
 
-当前源码为 **1.6.0-preview.17**。Windows x64 包内置 **.NET 10 LTS 桌面运行时**，无需另外安装 .NET。升级不会主动修改游戏或曲包。详细用法见[本机主题](#本机主题)、[批量管理](#批量管理)、[曲包动态](#曲包动态)和[曲包排查指南](docs/SongLibrary.md)。
+当前源码为 **1.6.0-preview.18**。Windows x64 包内置 **.NET 10 LTS 桌面运行时**，无需另外安装 .NET。升级不会主动修改游戏或曲包。详细用法见[本机主题](#本机主题)、[批量管理](#批量管理)、[曲包动态](#曲包动态)和[曲包排查指南](docs/SongLibrary.md)。
 
 1. 预览版可登录 GitHub，在 [Build and test](https://github.com/ricky35685/DivaModManager-Mega39Plus/actions/workflows/build-singlefile.yml?query=branch%3Afeature%2Fsong-pack-tracker) 打开该分支最近一次成功的构建，下载页面底部 Artifacts 里的 `DivaModManager-win-x64-…`。如需正式发布版，请看 [Releases](../../releases)。旧版 1.5.0 没有这些新功能。
 2. 关闭游戏和旧管理器。将 ZIP **完整解压**到一个可写目录，让 `x64`、`x86` 两个解压库目录与 `DivaModManager.exe` 保持在一起。
@@ -110,6 +110,8 @@ DivaModManager 是《初音未来 Project DIVA MEGA39+ / Project DIVA Mega Mix+�
 
 在 **本地模组** 点击 **曲包管理**查看全部曲包，或右键本地模组选择“曲包管理与歌曲检查”。左侧选曲包，中间搜歌名、作者、PV 编号或文件，右侧可试听、查看检查结果、图片和资源，或编辑歌曲。即使没读到歌曲，能找到数据库的异常目录也会留在列表里。
 
+- 选中歌曲后点“快速跳转”，或按 `Ctrl+Enter`，可将 PV 编号直接写入正在运行的 MEGA39+ 选歌界面。它沿用旧版快捷选歌工具和 DIVA-live 的内存切歌顺序，不需要手动输入编号。请先启动 `DivaMegaMix.exe` 并停在选歌界面。管理器会先确认进程和选歌状态，无法确认当前游戏版本时会停止写入。游戏以管理员权限运行时，管理器也需要以相同权限运行。
+
 - 曲库和安装前的试听列表会在歌名旁显示预览图。鼠标停留可看大图和来源。优先取封面，再尝试小图标和背景。能看到图片时仍可能缺少其他槽位。
 - 读取传统谱面（Legacy）和新经典谱面（New Classics） 的歌曲、谱面、星级及演唱版本。试听支持 Ogg Vorbis、WAV、进度拖动、音量、切歌和切换人声。作者提供了有效的选歌起点时可以从该位置开始。管理器只播放可读取的本地音轨，不从游戏 CPK 提取音乐。
 - 未挂载的子目录可用“查看未加载曲目与试听”先核对内容。缺少曲目、只剩安装记录的目录会单独提示。再次打开或刷新会复用未变动的图集结构，按住 Ctrl 点击“刷新”可全部重读。
@@ -156,7 +158,7 @@ DivaModManager 是《初音未来 Project DIVA MEGA39+ / Project DIVA Mega Mix+�
 ```powershell
 dotnet test DivaModManager.sln -c Release
 dotnet run --project scripts/ZhAudit/ZhAudit.csproj -c Release -- --check
-./scripts/pack-release.ps1 -Version 1.6.0-preview.17
+./scripts/pack-release.ps1 -Version 1.6.0-preview.18
 ```
 
 打包脚本会重新生成 `artifacts/publish` 与 `artifacts/release`，执行依赖审计、测试和[中文界面检查](scripts/ZhAudit/README.md)，并启动打包后的 EXE 验证主窗口资源、图片和解压库。可在刚完成测试后加 `-SkipTests` 跳过重复测试。`artifacts/release` 下的 `*-win-x64.zip` 可直接分发，另有调试符号和 `SHA256SUMS.txt`。`BUILD-INFO.txt` 记录提交和实际内置的运行时版本。
@@ -170,7 +172,7 @@ dotnet run --project scripts/ZhAudit/ZhAudit.csproj -c Release -- --check
 社区 fork 可以在打包时指定自己的 GitHub Release 仓库。
 
 ```powershell
-./scripts/pack-release.ps1 -Version 1.6.0-preview.17 `
+./scripts/pack-release.ps1 -Version 1.6.0-preview.18 `
   -UpdateOwner YOUR_GITHUB_OWNER -UpdateRepository YOUR_REPOSITORY
 ```
 
@@ -180,6 +182,7 @@ dotnet run --project scripts/ZhAudit/ZhAudit.csproj -c Release -- --check
 
 - 版本记录：[CHANGELOG.md](CHANGELOG.md)
 - 1.6.0-preview.17 [自动补齐本地模组缺失的发布页预览图](docs/RELEASE_NOTES_1.6.0-preview.17.md)
+- 1.6.0-preview.18 [按旧版工具原理快速跳转歌曲](docs/RELEASE_NOTES_1.6.0-preview.18.md)
 - 1.6.0-preview.16 [使用 GameBanana 主预览图显示曲包封面](docs/RELEASE_NOTES_1.6.0-preview.16.md)
 - 1.6.0-preview.15 [曲包动态详情显示封面](docs/RELEASE_NOTES_1.6.0-preview.15.md)
 - 1.6.0-preview.14 [自动平台试听与曲包封面](docs/RELEASE_NOTES_1.6.0-preview.14.md)

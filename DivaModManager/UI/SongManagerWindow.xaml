@@ -612,6 +612,19 @@
                                            TextWrapping="Wrap"
                                            Visibility="Collapsed" />
                              </StackPanel>
+                            <DockPanel Margin="0,0,0,5">
+                                <Button x:Name="JumpToGameButton"
+                                        DockPanel.Dock="Right"
+                                        Content="⤴  快速跳转"
+                                        Click="JumpToGame_Click"
+                                        Padding="10,4"
+                                        MinWidth="110"
+                                        ToolTip="将这首歌写入正在运行的 MEGA39+ 选歌界面（Ctrl+Enter）" />
+                                <TextBlock Text="游戏运行后可直接跳到当前歌曲"
+                                           Foreground="{StaticResource Muted}"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,8,0" />
+                            </DockPanel>
                             <ui:SongAudioBar x:Name="AudioBar" Margin="0,6,0,5" Visibility="Collapsed"/>
                             <DockPanel Margin="0,1,0,6">
                                 <Button x:Name="LocateAudio" DockPanel.Dock="Right" Style="{StaticResource Link}"

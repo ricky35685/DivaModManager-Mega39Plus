@@ -22,6 +22,7 @@ namespace DivaModManager.UI
         private IReadOnlyList<InterruptedRepair> interrupted = Array.Empty<InterruptedRepair>();
         private readonly SongEditService editService = new SongEditService();
         private readonly SongRunStatusOverrideStore runStatusOverrideStore = new SongRunStatusOverrideStore();
+        private readonly GameQuickSongJumpService quickSongJumpService = new GameQuickSongJumpService();
         private SongArtworkService artworkService;
         internal SongArtworkService.ArchiveCache ArchiveCache { get; set; }
         internal string ArtworkCachePath { get; set; }
@@ -38,6 +39,7 @@ namespace DivaModManager.UI
         private bool isBusy;
         private bool writeOperationInProgress;
         private bool closeRequested;
+        private bool jumpInProgress;
 
         public SongManagerWindow()
             : this(GetConfiguredModsFolder(), null)
@@ -375,6 +377,10 @@ namespace DivaModManager.UI
             OpenFolderButton.IsEnabled = hasSelection;
             DeleteSongButton.IsEnabled = hasSelection && !isReadOnlyEntry;
             ArtworkControlsPanel.IsEnabled = hasSelection && !isOrphanResourceEntry;
+            JumpToGameButton.IsEnabled = hasSelection && !isOrphanResourceEntry && !jumpInProgress && row.PvId > 0;
+            JumpToGameButton.ToolTip = hasSelection
+                ? "将这首歌写入正在运行的 MEGA39+ 选歌界面（Ctrl+Enter）"
+                : "先选择一首歌曲";
 
             const string patchProtectionMessage =
                 "这是歌曲补丁，会复用或扩展其他歌曲。为避免破坏补丁与原曲的关系，不能修改歌名或删除；仍可预览图片并打开目录。";
@@ -402,6 +408,8 @@ namespace DivaModManager.UI
                 DetailsMetaText.Text = "请从左侧列表中选择歌曲";
                 DetailsAuthorText.Text = String.Empty;
                 DetailsAuthorText.Visibility = Visibility.Collapsed;
+                JumpToGameButton.IsEnabled = false;
+                JumpToGameButton.ToolTip = "先选择一首歌曲";
                 SongNameBox.Clear();
                 SongNameEnglishBox.Clear();
                 SongNameReadingBox.Clear();
