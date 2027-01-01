@@ -12,7 +12,7 @@ using System.Threading.Tasks;
 
 namespace DivaModManager.Audio
 {
-    internal sealed record CloudRecording(long Id, string Title, string[] Artists, string[] Aliases)
+    internal sealed record CloudRecording(long Id, string Title, string[] Artists, string[] Aliases, int Popularity = 0)
     {
         internal string Label => Artists.Length == 0 ? Title : $"{Title}  ·  {String.Join("、", Artists)}";
     }
@@ -30,6 +30,14 @@ namespace DivaModManager.Audio
             Timeout = TimeSpan.FromSeconds(8)
         };
         private readonly HttpClient http;
+        private static readonly SemaphoreSlim SearchGate = new(1, 1);
+        private static readonly object SearchCacheLock = new();
+        private static readonly Dictionary<string, (DateTimeOffset Time, CloudRecording[] Items)> SearchCache =
+            new(StringComparer.OrdinalIgnoreCase);
+        private static DateTimeOffset NextSearch = DateTimeOffset.MinValue;
+        private const int SearchCacheLimit = 320;
+        private static readonly TimeSpan SearchCacheLife = TimeSpan.FromMinutes(20);
+        private static readonly TimeSpan SearchInterval = TimeSpan.FromMilliseconds(520);
 
         internal CloudSongCatalog(HttpClient http = null) => this.http = http ?? Shared;
 
@@ -41,14 +49,14 @@ namespace DivaModManager.Audio
             try
             {
                 var pool = new Dictionary<long, CloudRecording>();
-                var alternatives = song.Names.Select(PublishedSong.WithoutVocal).Where(n => n.Length > 0)
+                var alternatives = song.Names.SelectMany(Variants).Select(PublishedSong.WithoutVocal).Where(n => n.Length > 0)
                     .DistinctBy(PublishedSong.Key).Take(2).ToArray();
                 if (alternatives.Length == 0)
                     return Array.Empty<CloudRecording>();
                 var queries = alternatives.Select(n => String.IsNullOrWhiteSpace(song.Artist) ? n : $"{n} {song.Artist}")
                     .Append(song.Artist.Length > 0 ? alternatives[0] : $"{alternatives[0]} {Miku}")
                     .Distinct(StringComparer.OrdinalIgnoreCase);
-                foreach (var query in queries)
+                foreach (var query in queries.Distinct(StringComparer.OrdinalIgnoreCase).Take(3))
                 {
                     deadline.Token.ThrowIfCancellationRequested();
                     var songs = await SearchAsync(query, deadline.Token).ConfigureAwait(false);
@@ -86,22 +94,127 @@ namespace DivaModManager.Audio
 
         private async Task<CloudRecording[]> SearchAsync(string name, CancellationToken token)
         {
-            var address = "https://music.163.com/api/search/get/web?type=1&limit=20&offset=0&s=" + Uri.EscapeDataString(name);
-            using var request = new HttpRequestMessage(HttpMethod.Get, address);
-            request.Headers.Referrer = new Uri("https://music.163.com/");
-            request.Headers.Accept.ParseAdd("application/json");
-            using var response = await http.SendAsync(request, token).ConfigureAwait(false);
-            if ((int)response.StatusCode == 429)
-                throw new InvalidDataException("网易云音乐查询过于频繁，请稍后再试。");
-            response.EnsureSuccessStatusCode();
-            var bytes = await response.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false);
-            using var json = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 32 });
-            var root = json.RootElement;
-            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("code", out var code) ||
-                code.ValueKind != JsonValueKind.Number || !code.TryGetInt32(out var value) || value != 200 ||
-                !root.TryGetProperty("result", out var result) || result.ValueKind != JsonValueKind.Object)
-                throw new InvalidDataException("网易云音乐暂未返回曲目信息，请稍后重试。");
-            return Items(result, "songs").Take(20).Select(Read).Where(r => r != null).ToArray();
+            var key = PublishedSong.Key(name);
+            if (key.Length == 0)
+                return Array.Empty<CloudRecording>();
+            if (ReferenceEquals(http, Shared))
+            {
+                lock (SearchCacheLock)
+                    if (SearchCache.TryGetValue(key, out var cached) &&
+                        DateTimeOffset.UtcNow - cached.Time < SearchCacheLife)
+                        return cached.Items;
+            }
+
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                await WaitForSearchSlot(token).ConfigureAwait(false);
+                // cloudsearch/pc is the public catalogue endpoint. The older
+                // search/get/web route starts returning code 405 after a few
+                // harmless metadata requests from one desktop IP.
+                var address = "https://music.163.com/api/cloudsearch/pc?type=1&limit=20&offset=0&s=" + Uri.EscapeDataString(name);
+                using var request = new HttpRequestMessage(HttpMethod.Get, address);
+                request.Headers.Referrer = new Uri("https://music.163.com/");
+                request.Headers.UserAgent.ParseAdd("DivaModManager/1.6");
+                request.Headers.Accept.ParseAdd("application/json");
+                using var response = await http.SendAsync(request, token).ConfigureAwait(false);
+                var bytes = await response.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false);
+                if ((int)response.StatusCode == 429)
+                {
+                    if (attempt == 0)
+                    {
+                        await Task.Delay(TimeSpan.FromMilliseconds(1350), token).ConfigureAwait(false);
+                        continue;
+                    }
+                    throw new InvalidDataException("网易云音乐查询过于频繁，请稍后再试。");
+                }
+                using var json = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 32 });
+                var root = json.RootElement;
+                var value = root.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.Number &&
+                    code.TryGetInt32(out var parsed) ? parsed : 0;
+                if (value is 405 or 429)
+                {
+                    if (attempt == 0)
+                    {
+                        await Task.Delay(TimeSpan.FromMilliseconds(1350), token).ConfigureAwait(false);
+                        continue;
+                    }
+                    throw new InvalidDataException("网易云音乐查询过于频繁，请稍后再试。");
+                }
+                response.EnsureSuccessStatusCode();
+                if (value != 200 || !root.TryGetProperty("result", out var result) ||
+                    result.ValueKind != JsonValueKind.Object)
+                    throw new InvalidDataException("网易云音乐暂未返回曲目信息，请稍后重试。");
+                var items = Items(result, "songs").Take(20).Select(Read).Where(r => r != null).ToArray();
+                if (ReferenceEquals(http, Shared))
+                {
+                    lock (SearchCacheLock)
+                    {
+                        if (SearchCache.Count >= SearchCacheLimit)
+                            SearchCache.Remove(SearchCache.Keys.First());
+                        SearchCache[key] = (DateTimeOffset.UtcNow, items);
+                    }
+                }
+                return items;
+            }
+            return Array.Empty<CloudRecording>();
+        }
+
+        private async Task WaitForSearchSlot(CancellationToken token)
+        {
+            if (!ReferenceEquals(http, Shared))
+                return;
+            await SearchGate.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                var wait = NextSearch - DateTimeOffset.UtcNow;
+                if (wait > TimeSpan.Zero)
+                    await Task.Delay(wait, token).ConfigureAwait(false);
+                NextSearch = DateTimeOffset.UtcNow + SearchInterval;
+            }
+            finally { SearchGate.Release(); }
+        }
+
+        private static IEnumerable<string> Variants(string value)
+        {
+            if (String.IsNullOrWhiteSpace(value))
+                yield break;
+            yield return value.Trim();
+            var simplified = Regex.Replace(value, @"\s*[\[(（【][^()\[\]（）【】]{1,100}[\])）】]\s*$", "").Trim();
+            if (simplified.Length > 1 && !String.Equals(simplified, value.Trim(), StringComparison.Ordinal))
+                yield return simplified;
+            var suffix = Regex.Replace(simplified,
+                @"\s+(?:remix|mix|edit|version|ver\.?|cover|instrumental|off[\s_-]*vocal|short|long|sekai)\b.*$",
+                "", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant).Trim();
+            if (suffix.Length > 1 && !String.Equals(suffix, simplified, StringComparison.Ordinal))
+                yield return suffix;
+            var numbered = Regex.Replace(suffix, @"\s+\d{1,2}$", "").Trim();
+            if (numbered.Length > 1 && !String.Equals(numbered, suffix, StringComparison.Ordinal))
+                yield return numbered;
+        }
+
+        private static IEnumerable<string> TitleKeys(string value) =>
+            Variants(value).Select(PublishedSong.WithoutVocal).Select(PublishedSong.Key)
+                .Where(k => k.Length > 0).Distinct();
+
+        private static IEnumerable<string> CandidateTitleKeys(string value)
+        {
+            if (String.IsNullOrWhiteSpace(value))
+                yield break;
+            yield return PublishedSong.Key(PublishedSong.WithoutVocal(value));
+            if (Regex.IsMatch(value, @"(?i)\b(?:remix|mix|edit|cover|karaoke|instrumental|off[\s_-]*vocal|inst\.?|version|ver\.?)\b|伴奏|翻唱|カラオケ|歌ってみた"))
+                yield break;
+            var bracket = Regex.Replace(value, @"\s*[\[(（【][^()\[\]（）【】]{1,100}[\])）】]\s*$", "").Trim();
+            if (bracket.Length > 1)
+                yield return PublishedSong.Key(PublishedSong.WithoutVocal(bracket));
+        }
+
+        private static string[] ArtistKeys(string value)
+        {
+            if (String.IsNullOrWhiteSpace(value))
+                return Array.Empty<string>();
+            return Regex.Split(value, @"\s*(?:,|，|、|/|＆|&|\+|×|\band\b|\bwith\b)\s*",
+                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+                .Append(value).Select(PublishedSong.Key).Where(k => k.Length > 1).Distinct().ToArray();
         }
 
         private static IEnumerable<JsonElement> Items(JsonElement parent, string name) =>
@@ -127,9 +240,12 @@ namespace DivaModManager.Audio
                 return null;
             var artists = Items(song, "artists").Concat(Items(song, "ar")).Take(12).Select(Text)
                 .Where(n => n.Length > 0).Distinct().ToArray();
-            var aliases = Items(song, "alias").Concat(Items(song, "transNames")).Take(10).Select(Text)
+            var aliases = Items(song, "alias").Concat(Items(song, "alia")).Concat(Items(song, "transNames"))
+                .Concat(Items(song, "tns")).Take(10).Select(Text)
                 .Where(n => n.Length > 0).Distinct().ToArray();
-            return new CloudRecording(id, title, artists, aliases);
+            var popularity = song.TryGetProperty("pop", out var pop) && pop.ValueKind == JsonValueKind.Number &&
+                pop.TryGetDouble(out var value) ? Math.Clamp((int)Math.Round(value), 0, 1000) : 0;
+            return new CloudRecording(id, title, artists, aliases, popularity);
         }
 
         private static readonly HashSet<string> VoiceNames = new(new[] {
@@ -142,30 +258,41 @@ namespace DivaModManager.Audio
         // alias, and refuse ambiguous names without independent evidence.
         internal static CloudRecording[] Rank(PublishedSong song, IEnumerable<CloudRecording> candidates)
         {
-            static string Key(string name) => PublishedSong.Key(PublishedSong.WithoutVocal(name));
-            var names = song.Names.Select(Key).Where(n => n.Length != 0).ToHashSet();
-            var artist = PublishedSong.Key(song.Artist);
+            var names = song.Names.SelectMany(TitleKeys).ToHashSet();
+            var rawNames = song.Names.SelectMany(Variants).ToArray();
+            var artists = ArtistKeys(song.Artist);
             var matches = new List<(CloudRecording Track, int Score)>();
             foreach (var item in candidates)
             {
-                var title = Key(item.Title);
-                var direct = names.Contains(title);
+                var titleKeys = CandidateTitleKeys(item.Title).Where(k => k.Length > 0).Distinct().ToArray();
+                var direct = titleKeys.Any(names.Contains);
+                if (!direct)
+                    direct = names.Any(name => name.Length >= 5 && titleKeys.Any(title => title.Length >= 5 &&
+                        (title.Contains(name, StringComparison.Ordinal) || name.Contains(title, StringComparison.Ordinal)) &&
+                        Math.Abs(title.Length - name.Length) <= 16 &&
+                        (Math.Min(title.Length, name.Length) * 100 >= Math.Max(title.Length, name.Length) * 72 ||
+                         rawNames.Any(raw => item.Title.Contains(raw, StringComparison.OrdinalIgnoreCase)))));
                 var people = item.Artists.Select(PublishedSong.Key).ToArray();
                 var vocal = people.Any(VoiceNames.Contains);
-                if (!direct && song.UnorderedCredit && artist.Length > 0 && title == artist && people.Any(names.Contains))
+                if (!direct && song.UnorderedCredit && artists.Length > 0 &&
+                    titleKeys.Any(title => artists.Contains(title)) && people.Any(names.Contains))
                 {
                     matches.Add((item, 26 + (vocal ? 8 : 0)));
                     continue;
                 }
+                var alias = item.Aliases.SelectMany(TitleKeys).Any(names.Contains);
+                var aliasCredible = alias && (vocal || item.Popularity >= 20);
                 // Alias fields sometimes contain the original title even on a
                 // cover or backing track. Only accept such edits by direct name.
-                if (!direct && (!item.Aliases.Any(n => names.Contains(Key(n))) ||
+                if (!direct && (!aliasCredible ||
                     Regex.IsMatch(item.Title, @"(?i)\b(?:remix|cover|karaoke|instrumental|off[\s_-]*vocal|inst\.?)\b|伴奏|翻唱|カラオケ|歌ってみた")))
                     continue;
-                var credited = artist.Length != 0 && people.Contains(artist);
-                if (artist.Length != 0 && !credited || !direct && !credited && !vocal)
+                var credited = artists.Length != 0 && people.Any(artists.Contains);
+                if (artists.Length != 0 && !credited || !direct && !credited && !vocal && !aliasCredible)
                     continue;
-                matches.Add((item, (credited ? 20 : 0) + (direct ? 6 : 0) + (vocal ? 8 : 0)));
+                matches.Add((item, (credited ? 20 : 0) + (direct ? 6 + Math.Min(item.Popularity / 5, 6) :
+                    4 + Math.Min(item.Popularity / 5, 6)) +
+                    (vocal ? 8 : 0)));
             }
 
             var ordered = matches.OrderByDescending(p => p.Score).ToArray();

@@ -116,7 +116,7 @@ public sealed partial class WorkspaceFlow
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             Interlocked.Increment(ref Calls);
-            Assert.Equal("https://music.163.com/api/search/get/web", request.RequestUri!.GetLeftPart(UriPartial.Path));
+            Assert.Equal("https://music.163.com/api/cloudsearch/pc", request.RequestUri!.GetLeftPart(UriPartial.Path));
             var name = HttpUtility.ParseQueryString(request.RequestUri.Query)["s"];
             if (name == "未完成的歌")
             {

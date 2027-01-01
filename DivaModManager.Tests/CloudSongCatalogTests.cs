@@ -32,7 +32,7 @@ public sealed class CloudSongCatalogTests
                 AliasQueries.Add(fields["query"]!);
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(AliasJson) });
             }
-            Assert.Equal("https://music.163.com/api/search/get/web", address.GetLeftPart(UriPartial.Path));
+            Assert.Equal("https://music.163.com/api/cloudsearch/pc", address.GetLeftPart(UriPartial.Path));
             Assert.Null(request.Headers.Authorization);
             Assert.False(request.Headers.Contains("Cookie"));
             Assert.Empty(address.Fragment);
@@ -76,6 +76,17 @@ public sealed class CloudSongCatalogTests
         Assert.StartsWith("orpheus://", command);
         Assert.Equal("""{"type":"song","id":3539999987,"cmd":"play"}""",
             Encoding.UTF8.GetString(Convert.FromBase64String(command["orpheus://".Length..])));
+    }
+
+    [Fact]
+    public async Task ReadsCloudSearchAliasAndPopularityFields()
+    {
+        using var metadata = new Metadata((_, _) => Json("""
+            [{"id":99,"name":"愛言葉","alia":["Ai Kotoba"],"pop":25,"ar":[{"name":"DECO*27"}]}]
+            """));
+        using var http = new HttpClient(metadata);
+        var result = await new CloudSongCatalog(http).MatchAsync(Song("Ai Kotoba 5"), default);
+        Assert.Equal(99, Assert.Single(result).Id);
     }
 
     [Fact]
@@ -186,6 +197,28 @@ public sealed class CloudSongCatalogTests
         Assert.Equal([5L, 6L], CloudSongCatalog.Rank(Song("星之旅"), records).Select(s => s.Id));
     }
 
+    [Fact]
+    public void MatchesArrangementSuffixesAndAliasesWithoutTreatingShortTitlesAsFuzzy()
+    {
+        var records = new[]
+        {
+            Match(10, "化けの花 (Bake no hana)", "KAITO"),
+            new CloudRecording(11, "愛言葉", ["DECO*27"], ["Ai Kotoba"], 25),
+            Match(12, "A", "陌生歌手")
+        };
+        Assert.Equal(10, Assert.Single(CloudSongCatalog.Rank(Song("Bake no Hana Remix"), records)).Id);
+        Assert.Equal(11, Assert.Single(CloudSongCatalog.Rank(Song("Ai Kotoba 5"), records)).Id);
+        Assert.Empty(CloudSongCatalog.Rank(Song("A"), [records[2]]));
+    }
+
+    [Fact]
+    public void SplitsMultiplePublishedCreditsBeforeComparingArtists()
+    {
+        var song = Song("BRAIN", "Ado and Kanaria");
+        var records = new[] { Match(13, "BRAIN", "Kanaria") };
+        Assert.Equal(13, Assert.Single(CloudSongCatalog.Rank(song, records)).Id);
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
@@ -236,7 +269,40 @@ public sealed class CloudSongCatalogTests
             new CloudSongCatalog(http).MatchAsync(Song("标题甲"), default));
         Assert.Contains("网易云", error.Message);
         Assert.DoesNotContain("标题甲", error.Message);
-        Assert.Single(metadata.Queries);
+        if (code == 429)
+            Assert.Equal(2, metadata.Queries.Count);
+        else
+            Assert.Single(metadata.Queries);
+    }
+
+    [Fact]
+    public async Task RetriesNeteaseJsonRateLimitOnceAndThenRanksTheResult()
+    {
+        var calls = 0;
+        using var metadata = new Metadata((_, _) => ++calls == 1
+            ? Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"code":405,"msg":"操作频繁"}""")
+            })
+            : Json("""[{"id":77,"name":"标题甲","artists":[{"name":"初音ミク"}]}]"""));
+        using var http = new HttpClient(metadata);
+        var result = await new CloudSongCatalog(http).MatchAsync(Song("标题甲"), default);
+        Assert.Equal(77, Assert.Single(result).Id);
+        Assert.Equal(2, metadata.Queries.Count);
+    }
+
+    [Fact]
+    public async Task GivesTheRateLimitMessageAfterTheAutomaticRetryIsUsed()
+    {
+        using var metadata = new Metadata((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"code":405,"msg":"操作频繁"}""")
+        }));
+        using var http = new HttpClient(metadata);
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            new CloudSongCatalog(http).MatchAsync(Song("标题乙"), default));
+        Assert.Contains("过于频繁", error.Message);
+        Assert.Equal(2, metadata.Queries.Count);
     }
 
     [Fact]
