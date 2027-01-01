@@ -83,6 +83,24 @@ public sealed class SongPackClientTests
         Assert.Equal("https://divamodarchive.com/uploads/covers/345.webp", record.Cover.AbsoluteUri);
     }
 
+    [Fact]
+    public void KeepsCoverWhenOnlyTheMirrorReleaseHasOne()
+    {
+        var banana = new SongPackRelease
+        {
+            Id = 12, Title = "Mirror pack", Author = "作者", Published = 100, Updated = 100
+        };
+        var diva = new SongPackRelease
+        {
+            Id = -34, Title = "Mirror pack", Author = "作者", Updated = 110,
+            Cover = new Uri("https://divamodarchive.com/uploads/covers/34.webp")
+        };
+
+        var joined = PackMirrors.Join(new PackCatalog(), banana, diva, preferDiva: false);
+
+        Assert.Equal(diva.Cover, joined.Cover);
+    }
+
     [Theory]
     [InlineData("file:///C:/Temp/install.bat")]
     [InlineData("javascript:alert(0)")]

@@ -20,6 +20,8 @@
         <Border Background="{StaticResource StageFill}" BorderBrush="{StaticResource StageLine}" BorderThickness="0,0,0,1" Padding="18,12">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="SearchSongsButton" Content="搜索歌曲" Click="SearchSongs_Click" Margin="0,0,8,0"
+                            ToolTip="按歌曲名、PV 编号或曲包搜索本地、GameBanana 和 Diva 云盘歌曲"/>
                     <Button x:Name="MatchButton" Content="自动匹配" Click="Match_Click" Margin="0,0,8,0"
                             ToolTip="核对两站完整目录，自动保存证据充分的唯一关联。其余项目由你确认。已勾选时只处理勾选的目录，不下载或更新文件。"/>
                     <Button x:Name="PreviewArchiveButton" Click="PreviewArchive_Click" Content="试听本地压缩包"
@@ -213,10 +215,14 @@
                                     Style="{StaticResource Link}" VerticalAlignment="Top" Click="Page_Click"/>
                             <Button x:Name="MirrorButton" DockPanel.Dock="Right" Visibility="Collapsed"
                                     Style="{StaticResource Link}" VerticalAlignment="Top" Click="Page_Click"/>
-                            <Border x:Name="PackCoverFrame" DockPanel.Dock="Left" Width="104" Height="64" Margin="0,0,12,8"
+                            <Border x:Name="PackCoverFrame" DockPanel.Dock="Left" Width="148" Height="84" Margin="0,0,12,8"
                                     Background="{StaticResource Surface}" BorderBrush="{StaticResource Rule}" BorderThickness="1"
                                     CornerRadius="7" Visibility="Collapsed">
-                                <Image x:Name="PackCover" Stretch="UniformToFill" ImageFailed="PackCover_Failed"/>
+                                <Grid>
+                                    <Image x:Name="PackCover" Stretch="UniformToFill"/>
+                                    <TextBlock x:Name="PackCoverState" Text="正在读取封面…" Foreground="{StaticResource Muted}"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12"/>
+                                </Grid>
                             </Border>
                             <TextBlock Text="{Binding Title}" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap"
                                        MaxHeight="84" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/>

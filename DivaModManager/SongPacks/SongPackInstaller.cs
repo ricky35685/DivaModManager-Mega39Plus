@@ -56,6 +56,10 @@ namespace DivaModManager.SongPacks
         Func<PackInspection, PackRevision> Confirm)
     {
         internal Action<CancellationToken> VerifyBeforeCommit { get; init; }
+        // When set, the isolated staging copy is reduced to this PV before
+        // validation and installation. The original archive and old install
+        // remain untouched.
+        internal int? SinglePvId { get; init; }
     }
 }
 

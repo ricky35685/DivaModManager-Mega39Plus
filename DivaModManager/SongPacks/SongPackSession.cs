@@ -232,6 +232,35 @@ namespace DivaModManager.SongPacks
             return await Task.Run(() => PackPlaylist.FromPublication(row.Release, songs, installed, token), token);
         }
 
+        // Build the song-level search view from the current local scan and
+        // cached two-site catalogue. Refreshing the optional Diva PV index is
+        // explicit so typing in the search box never starts network traffic on
+        // its own. Callers can request a refresh from their existing sync flow.
+        internal async Task<IReadOnlyList<SongSearchResult>> SearchSongsAsync(
+            SongLibrary local, bool refreshRemote, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (refreshRemote)
+                await UpdatePvIndexAsync(null, token, needTitles: true);
+            var rows = Rows;
+            var index = pvIndex;
+            return await Task.Run(() => SongSearchIndex.Build(local, rows, index), token);
+        }
+
+        internal async Task<IReadOnlyList<SongSearchResult>> SearchSongsAsync(bool refreshRemote,
+            CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            await ScanAsync(token, trackLocal: false).ConfigureAwait(true);
+            if (refreshRemote)
+                await UpdatePvIndexAsync(null, token, needTitles: true).ConfigureAwait(true);
+            var entries = await Task.Run(() => SongCatalogService.ScanModsWithoutArtwork(ModsFolder, token), token)
+                .ConfigureAwait(true);
+            var rows = Rows;
+            var index = pvIndex;
+            return await Task.Run(() => SongSearchIndex.Build(entries, rows, index), token)
+                .ConfigureAwait(true);
+        }
         private async Task<string> UpdatePvIndexAsync(IProgress<string> progress, CancellationToken token, bool needTitles = false)
         {
             pvIndex ??= await Task.Run(store.ReadPvIndex, token);

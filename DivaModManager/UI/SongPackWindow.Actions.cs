@@ -445,7 +445,8 @@ namespace DivaModManager.UI
             finally { EndOperation(); }
         }
 
-        private async Task InstallAsync(SongPackRow row, string path, PackSource downloaded = null, string fileName = null)
+        private async Task InstallAsync(SongPackRow row, string path, PackSource downloaded = null, string fileName = null,
+            int? singlePvId = null)
         {
             PackRevision revision = null;
             PackInspection inspection = null;
@@ -461,7 +462,7 @@ namespace DivaModManager.UI
                     revision = downloaded != null && reason == null
                         ? PackRevision.From(row.Release) : SelectRevision(row, preview, reason, downloaded);
                     return revision;
-                }));
+                })) { SinglePvId = singlePvId };
                 var result = await new SongEditService().ImportTrackedPackAsync(path, session.ModsFolder, request, operation.Token);
                 if (!result.Success)
                 {

@@ -94,6 +94,7 @@ namespace DivaModManager.SongPacks
                 BananaUpdated = banana.HasUpdate,
                 MirrorDivaTime = useDiva ? diva.Updated : 0,
                 DivaChanged = diva.DivaChanged,
+                Cover = available.Cover ?? other.Cover,
                 Published = banana.Published,
                 Version = latest.Version,
                 Updated = useBanana && useDiva ? Math.Max(banana.Updated, diva.Updated) : available.Updated,

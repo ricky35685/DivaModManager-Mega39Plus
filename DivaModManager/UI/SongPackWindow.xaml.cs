@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -92,6 +93,9 @@ namespace DivaModManager.UI
         private bool loading;
         private bool closeAfterOperation;
         private bool cancellingRefresh;
+        private readonly HashSet<int> coverLookupIds = new();
+        private CancellationTokenSource coverCancellation;
+        private int coverRequest;
         private PackView view = PackView.New;
         private IReadOnlyList<SongPackRow> displayedRows;
         private PackView displayedView;
@@ -194,6 +198,7 @@ namespace DivaModManager.UI
             session.Changed -= Session_Changed;
             session.ProgressChanged -= ShowProgress;
             lifetime.Cancel();
+            coverCancellation?.Cancel();
             onlinePreview.Dispose();
         }
 
@@ -297,6 +302,14 @@ namespace DivaModManager.UI
                 ShowDetails();
         }
 
+        private void SearchSongs_Click(object sender, RoutedEventArgs e)
+        {
+            if (operation != null || loading || session.Refreshing)
+                return;
+            var window = new SongSearchWindow(session, DownloadSearchSongAsync, DownloadSearchPackAsync) { Owner = this };
+            window.ShowDialog();
+        }
+
         private void Search_Changed(object sender, TextChangedEventArgs e)
         {
             if (session != null && !rendering)
@@ -329,14 +342,13 @@ namespace DivaModManager.UI
             NoDetail.Visibility = Show(row == null);
             Detail.DataContext = row;
             Scroll.ScrollToTop();
+            ResetPackCover(row);
             if (row == null)
                 return;
 
             var remote = row.Release;
             var preference = row.Preference;
             var usable = remote != null && !preference.Ignored && !row.Unavailable;
-            PackCover.Source = remote?.Cover is Uri cover ? new System.Windows.Media.Imaging.BitmapImage(cover) : null;
-            PackCoverFrame.Visibility = Show(remote?.Cover != null);
             Subtitle.Text = remote == null ? $"{row.Author}  ·  {row.Status}" :
                 remote.Published == 0 ? $"{row.Author}  ·  云盘变动于 {row.UpdatedText}" :
                 $"{row.Author}  ·  发布于 {row.PublishedText}  ·  更新于 {row.UpdatedText}";
@@ -393,10 +405,80 @@ namespace DivaModManager.UI
                 : "已下载？可将完整包拖到此窗口";
         }
 
-        private void PackCover_Failed(object sender, ExceptionRoutedEventArgs e)
+        private void ResetPackCover(SongPackRow row)
         {
+            coverRequest++;
+            coverCancellation?.Cancel();
             PackCover.Source = null;
-            PackCoverFrame.Visibility = Visibility.Collapsed;
+            PackCoverState.Text = row?.Release == null ? "" : "正在读取封面…";
+            PackCoverState.Visibility = row?.Release == null ? Visibility.Collapsed : Visibility.Visible;
+            PackCoverFrame.Visibility = row?.Release == null ? Visibility.Collapsed : Visibility.Visible;
+            if (row?.Release is not { } release)
+                return;
+            if (release.Cover is Uri cover)
+            {
+                _ = LoadPackCoverAsync(coverRequest, cover);
+                return;
+            }
+            _ = LookupPackCoverAsync(release, coverRequest);
+        }
+
+        private async Task LoadPackCoverAsync(int request, Uri cover)
+        {
+            coverCancellation?.Dispose();
+            var current = coverCancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+            try
+            {
+                var image = await RemotePreview.LoadAsync(cover, 320, current.Token);
+                if (request != coverRequest || current.IsCancellationRequested)
+                    return;
+                PackCover.Source = image;
+                PackCoverState.Text = image == null ? "暂无封面" : "";
+                PackCoverState.Visibility = image == null ? Visibility.Visible : Visibility.Collapsed;
+            }
+            catch (OperationCanceledException) when (current.IsCancellationRequested) { }
+            catch (Exception ex) when (RemotePreview.IsImageError(ex) || ex is InvalidDataException)
+            {
+                if (request == coverRequest)
+                {
+                    PackCover.Source = null;
+                    PackCoverState.Text = "封面暂不可用";
+                    PackCoverState.Visibility = Visibility.Visible;
+                }
+            }
+            finally
+            {
+                if (ReferenceEquals(coverCancellation, current))
+                {
+                    coverCancellation = null;
+                    current.Dispose();
+                }
+            }
+        }
+
+        private async Task LookupPackCoverAsync(SongPackRelease release, int request)
+        {
+            var ids = new[] { release.Id, release.MirrorId }.Where(PackPage.IsRemote).Distinct()
+                .Where(coverLookupIds.Add).ToArray();
+            foreach (var id in ids)
+            {
+                try { await session.LookupAsync(id, lifetime.Token); }
+                catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { return; }
+                catch (Exception) { }
+                var current = session.Rows.FirstOrDefault(item => item.MatchesPage(release.Id))?.Release;
+                if (current?.Cover is Uri cover)
+                {
+                    if (request == coverRequest)
+                        _ = LoadPackCoverAsync(request, cover);
+                    return;
+                }
+            }
+            if (request == coverRequest && !lifetime.IsCancellationRequested &&
+                session.Rows.FirstOrDefault(item => item.MatchesPage(release.Id))?.Release?.Cover == null)
+            {
+                PackCoverState.Text = "暂无封面";
+                PackCoverState.Visibility = Visibility.Visible;
+            }
         }
 
         private static string DescribeLocal(SongPackRow row)

@@ -18,7 +18,7 @@ DivaModManager 是《初音未来 Project DIVA MEGA39+ / Project DIVA Mega Mix+�
 
 ## 下载与安装
 
-当前源码为 **1.6.0-preview.14**。Windows x64 包内置 **.NET 10 LTS 桌面运行时**，无需另外安装 .NET。升级不会主动修改游戏或曲包。详细用法见[本机主题](#本机主题)、[批量管理](#批量管理)、[曲包动态](#曲包动态)和[曲包排查指南](docs/SongLibrary.md)。
+当前源码为 **1.6.0-preview.15**。Windows x64 包内置 **.NET 10 LTS 桌面运行时**，无需另外安装 .NET。升级不会主动修改游戏或曲包。详细用法见[本机主题](#本机主题)、[批量管理](#批量管理)、[曲包动态](#曲包动态)和[曲包排查指南](docs/SongLibrary.md)。
 
 1. 预览版可登录 GitHub，在 [Build and test](https://github.com/ricky35685/DivaModManager-Mega39Plus/actions/workflows/build-singlefile.yml?query=branch%3Afeature%2Fsong-pack-tracker) 打开该分支最近一次成功的构建，下载页面底部 Artifacts 里的 `DivaModManager-win-x64-…`。如需正式发布版，请看 [Releases](../../releases)。旧版 1.5.0 没有这些新功能。
 2. 关闭游戏和旧管理器。将 ZIP **完整解压**到一个可写目录，让 `x64`、`x86` 两个解压库目录与 `DivaModManager.exe` 保持在一起。
@@ -96,6 +96,8 @@ DivaModManager 是《初音未来 Project DIVA MEGA39+ / Project DIVA Mega Mix+�
 
 **更新使用完整包替换。** 仅接受可独立验证的单一完整曲包，不合并增量补丁。新旧曲包需有共同的 PV ID。原目录仅剩两份安装配置、且能匹配原发布页时，允许确认后重新安装。新增的歌曲编号冲突会阻止替换，原有冲突需要复核。更新保留目录名、启用状态和原有加载顺序。自改歌名、图片和其他配置不会自动迁移。原目录完整保存在与 Mods 同级的 `.DivaModManager-Backups\SongPacks` 下，可从安装记录打开。失败时管理器会尝试恢复原目录。手动恢复时先退出游戏和管理器，移出新版目录，再将旧目录放回 Mods 的原位置，并核对版本记录。备份占用磁盘空间，请确认新版可用后再自行清理。
 
+**搜索歌曲并下载。** 曲包动态顶部的“搜索歌曲”会索引本地、GameBanana 和 Diva 云盘中的歌曲，显示所属曲包和来源。搜索结果可直接“下载并安装整个曲包”，也可“下载并安装这首歌”。单曲模式会在临时目录筛选音频、谱面、视频、图片及对应数据库记录，安装前仍执行原有核对。
+
 **先试听，再决定是否安装。** 选中发布页，点 **▶ 在线试听**。只识别到一首时直接播放，多首时点曲名旁的 ▶，也可以双击曲名或按空格。无需手动搜歌、选择网盘文件或下载曲包。选中歌曲有同编号、同名的已装音轨时，优先在管理器内播放。
 
 如果发布页缺少带 PV 编号的歌单，管理器也会尝试读取作者链接的公开 Google 表格。歌单可能不完整，表格需登录时会跳过。
@@ -154,7 +156,7 @@ DivaModManager 是《初音未来 Project DIVA MEGA39+ / Project DIVA Mega Mix+�
 ```powershell
 dotnet test DivaModManager.sln -c Release
 dotnet run --project scripts/ZhAudit/ZhAudit.csproj -c Release -- --check
-./scripts/pack-release.ps1 -Version 1.6.0-preview.14
+./scripts/pack-release.ps1 -Version 1.6.0-preview.15
 ```
 
 打包脚本会重新生成 `artifacts/publish` 与 `artifacts/release`，执行依赖审计、测试和[中文界面检查](scripts/ZhAudit/README.md)，并启动打包后的 EXE 验证主窗口资源、图片和解压库。可在刚完成测试后加 `-SkipTests` 跳过重复测试。`artifacts/release` 下的 `*-win-x64.zip` 可直接分发，另有调试符号和 `SHA256SUMS.txt`。`BUILD-INFO.txt` 记录提交和实际内置的运行时版本。
@@ -168,7 +170,7 @@ dotnet run --project scripts/ZhAudit/ZhAudit.csproj -c Release -- --check
 社区 fork 可以在打包时指定自己的 GitHub Release 仓库。
 
 ```powershell
-./scripts/pack-release.ps1 -Version 1.6.0-preview.14 `
+./scripts/pack-release.ps1 -Version 1.6.0-preview.15 `
   -UpdateOwner YOUR_GITHUB_OWNER -UpdateRepository YOUR_REPOSITORY
 ```
 
@@ -177,6 +179,7 @@ dotnet run --project scripts/ZhAudit/ZhAudit.csproj -c Release -- --check
 ## 发布与许可
 
 - 版本记录：[CHANGELOG.md](CHANGELOG.md)
+- 1.6.0-preview.15 [曲包动态详情显示封面](docs/RELEASE_NOTES_1.6.0-preview.15.md)
 - 1.6.0-preview.14 [自动平台试听与曲包封面](docs/RELEASE_NOTES_1.6.0-preview.14.md)
 - 1.6.0-preview.13 [改善在线曲目匹配](docs/RELEASE_NOTES_1.6.0-preview.13.md)
 - 1.6.0-preview.12 [从公开表格补齐曲目](docs/RELEASE_NOTES_1.6.0-preview.12.md)

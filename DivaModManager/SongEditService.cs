@@ -461,6 +461,9 @@ namespace DivaModManager
                 else
                     CopyDirectorySafely(packageRoot, stagingPath, cancellationToken);
 
+                if (request?.SinglePvId is int singlePv)
+                    SongPacks.SongSingleDownloadFilter.Apply(stagingPath, singlePv, cancellationToken);
+
                 // Validate the isolated, final copy so sibling folders cannot supply missing assets.
                 ValidatePackageIncludes(stagingPath);
                 var importedSongs = ValidateSongPackage(stagingPath, cancellationToken);
@@ -580,6 +583,17 @@ namespace DivaModManager
             return JoinLines(lines);
         }
 
+        // Used by the single-song downloader on an isolated staging copy.
+        // Keep non-song/global lines and the selected PV's records intact.
+        internal static string KeepOnlyPvRecord(string text, int pvId, out int removedLineCount)
+        {
+            var lines = SplitLines(text);
+            removedLineCount = lines.RemoveAll(line =>
+                Mega39PvDatabaseSyntax.TryParse(line.Content, out var field) &&
+                field.PvId > 0 && field.PvId != pvId);
+            return JoinLines(lines);
+        }
+
         private static string RemoveNewClassicsSong(string text, int pvId, out int removedBlockCount)
         {
             var lines = SplitLines(text);
@@ -614,6 +628,47 @@ namespace DivaModManager
                 index = end - 1;
             }
 
+            var kept = new List<TextLine>();
+            for (var index = 0; index < lines.Count; index++)
+            {
+                if (!remove[index])
+                    kept.Add(lines[index]);
+            }
+            return JoinLines(kept);
+        }
+
+        // New Classics metadata is arranged in TOML-like song blocks. Remove
+        // every identified block except the selected PV, while preserving
+        // comments and global settings outside those blocks.
+        internal static string KeepOnlyNewClassicsSong(string text, int pvId, out int removedBlockCount)
+        {
+            var lines = SplitLines(text);
+            var remove = new bool[lines.Count];
+            removedBlockCount = 0;
+            for (var index = 0; index < lines.Count; index++)
+            {
+                if (!NewClassicsSongHeaderRegex.IsMatch(lines[index].Content))
+                    continue;
+                var end = index + 1;
+                while (end < lines.Count && !NewClassicsSongHeaderRegex.IsMatch(lines[end].Content))
+                    end++;
+                int? blockId = null;
+                for (var blockIndex = index + 1; blockIndex < end; blockIndex++)
+                {
+                    if (TryParseTomlIdLine(lines[blockIndex].Content, out var parsedId))
+                    {
+                        blockId = parsedId;
+                        break;
+                    }
+                }
+                if (blockId.HasValue && blockId.Value != pvId)
+                {
+                    removedBlockCount++;
+                    for (var blockIndex = index; blockIndex < end; blockIndex++)
+                        remove[blockIndex] = true;
+                }
+                index = end - 1;
+            }
             var kept = new List<TextLine>();
             for (var index = 0; index < lines.Count; index++)
             {

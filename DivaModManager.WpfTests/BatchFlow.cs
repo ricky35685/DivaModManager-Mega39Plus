@@ -168,10 +168,13 @@ public sealed partial class WorkspaceFlow
             CreateBatchPack(mods, name, 96600 + id);
             File.WriteAllText(Path.Combine(mods, name, "config.toml"),
                 $"name='{name}'\nauthor='测试作者'\nversion='1'\nenabled=true\ninclude=['.']\n");
-            catalog.Releases[id] = new SongPackRelease { Id = id, Title = name, Author = "测试作者", Version = "1", Updated = 100 };
+            catalog.Releases[id] = new SongPackRelease { Id = id, Title = name, Author = "测试作者", Version = "1", Updated = 100,
+                Cover = new Uri("https://images.gamebanana.com/img/ss/mods/test-cover.png") };
         }
-        catalog.Releases[-42] = new SongPackRelease { Id = -42, Title = "待关联黄昏", Author = "另一位作者", Updated = 102 };
-        catalog.Releases[-50] = new SongPackRelease { Id = -50, Title = "夜景 39", Author = "另一位作者", Updated = 103 };
+        catalog.Releases[-42] = new SongPackRelease { Id = -42, Title = "待关联黄昏", Author = "另一位作者", Updated = 102,
+            Cover = new Uri("https://images.gamebanana.com/img/ss/mods/test-cover.png") };
+        catalog.Releases[-50] = new SongPackRelease { Id = -50, Title = "夜景 39", Author = "另一位作者", Updated = 103,
+            Cover = new Uri("https://images.gamebanana.com/img/ss/mods/test-cover.png") };
         store.Save(catalog with { CompleteLinks = new LinkCatalogSnapshot(DateTimeOffset.UtcNow, catalog.Releases.Keys.ToArray()) });
         store.Save(new PackPvIndex(DateTimeOffset.UtcNow, new() { [-42] = [96641] })
         {
@@ -421,9 +424,10 @@ public sealed partial class WorkspaceFlow
                 Assert.EndsWith("_csvRowIds=40", request.RequestUri!.Query);
                 return new HttpResponseMessage(HttpStatusCode.OK)
                 {
-                    Content = new StringContent("""
+                        Content = new StringContent("""
                         [{"_idRow":40,"_sName":"待关联晨光","_sVersion":"1","_tsDateAdded":100,"_tsDateUpdated":100,
-                          "_aGame":{"_idRow":16522},"_aRootCategory":{"_idRow":17345}}]
+                          "_aGame":{"_idRow":16522},"_aRootCategory":{"_idRow":17345},
+                          "_aPreviewMedia":[{"_sType":"image","_sBaseUrl":"https://images.gamebanana.com/img/ss/mods/","_sFile":"test-cover.png"}]}]
                         """)
                 };
             }
@@ -431,7 +435,8 @@ public sealed partial class WorkspaceFlow
             {
                 Content = new StringContent("""
                     [{"_idRow":39,"_sName":"示例","_sVersion":"1","_tsDateAdded":100,"_tsDateUpdated":100,
-                      "_aGame":{"_idRow":16522},"_aRootCategory":{"_idRow":17345}}]
+                      "_aGame":{"_idRow":16522},"_aRootCategory":{"_idRow":17345},
+                      "_aPreviewMedia":[{"_sType":"image","_sBaseUrl":"https://images.gamebanana.com/img/ss/mods/","_sFile":"test-cover.png"}]}]
                     """)
             };
         }

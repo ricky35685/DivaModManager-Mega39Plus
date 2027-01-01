@@ -23,6 +23,7 @@ public sealed partial class WorkspaceFlow
         var pack = new SongPackRelease
         {
             Id = 11, Published = published, Updated = published, Author = "制谱者", Title = "星空曲包",
+            Cover = new Uri("https://images.gamebanana.com/img/ss/mods/test-cover.png"),
             Sources = [new PackSource("Google Drive", "https://drive.google.com/file/d/123456789012345/view")]
         };
         var catalog = new PackCatalog { LastRefresh = now, LastDivaRefresh = now };
@@ -51,6 +52,7 @@ public sealed partial class WorkspaceFlow
         };
         feed.Show();
         await UntilAsync(() => feed.OnlineButton.IsEnabled && feed.Packs.Items.Count == 2, "public song catalogue");
+        Assert.True(feed.PackCoverFrame.IsVisible);
 
         async Task<PackPlaylistWindow> Preview(string search)
         {

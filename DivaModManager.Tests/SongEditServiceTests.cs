@@ -1243,6 +1243,30 @@ public sealed class SongEditServiceTests
             Assert.Equal(pair.Value, actual[pair.Key]);
     }
 
+    [Fact]
+    public void KeepOnlyPvRecordRemovesOtherSongFieldsAndPreservesGlobalLines()
+    {
+        var text = "# global\r\npv_0008.song_name=Keep\r\npv_0009.song_name=Remove\r\n";
+        var updated = SongEditService.KeepOnlyPvRecord(text, 8, out var removed);
+
+        Assert.Equal(1, removed);
+        Assert.Contains("# global\r\n", updated);
+        Assert.Contains("pv_0008.song_name=Keep\r\n", updated);
+        Assert.DoesNotContain("pv_0009.song_name=Remove", updated);
+    }
+
+    [Fact]
+    public void KeepOnlyNewClassicsSongRemovesOtherBlocksAndPreservesPreamble()
+    {
+        var text = "style = \"MIXED\"\n[[songs]]\nid = 8\nname = \"Keep\"\n[[songs]]\nid = 9\nname = \"Remove\"\n";
+        var updated = SongEditService.KeepOnlyNewClassicsSong(text, 8, out var removed);
+
+        Assert.Equal(1, removed);
+        Assert.Contains("style = \"MIXED\"", updated);
+        Assert.Contains("id = 8", updated);
+        Assert.DoesNotContain("id = 9", updated);
+    }
+
     private sealed class TemporaryWorkspace : IDisposable
     {
         private int modCounter;
